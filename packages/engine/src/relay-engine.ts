@@ -65,11 +65,16 @@ const DEFAULT_IDLE_TIMEOUT_MS = 10 * 60 * 1_000;
 
 /** Meta key for the repo agents make their worktrees in. */
 const AGENT_REPO_KEY = 'settings.agentRepo';
-/** How often done agents' PRs are checked for a merge. */
+/** How often the PRs of done agents, and of those that need you, are checked for a merge. */
 const DEFAULT_AGENT_PR_POLL_MS = 300_000;
-const AGENT_RESUME_TEXT = 'Se cerró la app mientras trabajabas. Continúa donde lo dejaste.';
+const AGENT_RESUME_TEXT: Partial<Record<Agent['state'], string>> = {
+  interrupted: 'Se cerró la app mientras trabajabas. Continúa donde lo dejaste.',
+  stuck: 'Te quedaste atascado; sigue con la tarea donde la dejaste.',
+};
 const AGENT_FEEDBACK_STATES: Agent['state'][] = ['done', 'needs-you', 'merged'];
 const AGENT_RESUME_STATES: Agent['state'][] = ['interrupted', 'stuck'];
+const AGENT_PR_POLL_STATES: Agent['state'][] = ['done', 'needs-you'];
+const AGENT_RETIRED_ERROR = 'Este agente está retirado';
 
 /** Something about an agent worth telling the user. */
 export type AgentEvent = { kind: 'needs-you' | 'done' | 'stuck'; agent: Agent };
@@ -113,7 +118,7 @@ export interface RelayEngineOptions {
   readCalendar?: ReadCalendar;
   /** Reads Jira; the real one shells out to acli. */
   jira?: JiraClient;
-  /** How often done agents' PRs are checked for a merge. */
+  /** How often the PRs of done agents, and of those that need you, are checked for a merge. */
   agentPrPollMs?: number;
 }
 
@@ -398,6 +403,7 @@ export class RelayEngine {
   /** Sends the user's words as they are to an agent that has finished or is waiting on them. */
   async feedback(agentId: string, text: string): Promise<void> {
     const agent = this.agentOrThrow(agentId);
+    if (agent.state === 'retired') throw new Error(AGENT_RETIRED_ERROR);
     if (!AGENT_FEEDBACK_STATES.includes(agent.state)) {
       throw new Error('Solo se le da feedback a un agente terminado, que te necesita o con el PR fusionado');
     }
@@ -409,7 +415,7 @@ export class RelayEngine {
     const agent = this.agentOrThrow(agentId);
     if (!AGENT_RESUME_STATES.includes(agent.state)) throw new Error('Solo se retoma un agente interrumpido o atascado');
     if (this.desk.waits().some((w) => w.agentId === agentId)) throw new Error('Contesta primero lo que el agente tiene pendiente');
-    await this.sendToAgent(agent, AGENT_RESUME_TEXT);
+    await this.sendToAgent(agent, AGENT_RESUME_TEXT[agent.state]!);
   }
 
   /**
@@ -422,6 +428,7 @@ export class RelayEngine {
   ): Promise<void> {
     const wait = this.desk.waits().find((w) => agentWaitId(w) === waitId);
     if (!wait) throw new Error('Esa espera ya no está');
+    if (this.agentOrThrow(wait.agentId).state === 'retired') throw new Error(AGENT_RETIRED_ERROR);
     let text: string;
     if (wait.kind === 'question' && answer.kind === 'question') {
       if (this.questions.pending().some((q) => q.id === waitId)) return this.questions.answer(waitId, answer.answers);
@@ -441,10 +448,13 @@ export class RelayEngine {
     await this.sendToAgent(this.agentOrThrow(wait.agentId), text, waitId);
   }
 
-  /** Takes an agent off the floor; its worktree and branch stay on disk. */
-  retireAgent(agentId: string): void {
-    this.agentOrThrow(agentId);
+  /** Takes an agent off the floor, stopping its run and dropping its waits; its worktree and branch stay on disk. */
+  async retireAgent(agentId: string): Promise<void> {
+    const agent = this.agentOrThrow(agentId);
     this.desk.update(agentId, { state: 'retired' });
+    for (const w of this.desk.waits()) if (w.agentId === agentId) this.desk.removeWait(agentWaitId(w));
+    // the interrupt withdraws the run's questions and permissions as cancelled, which leave the state alone
+    if (agent.sessionId && this.runners.has(agent.sessionId)) await this.interrupt(agent.sessionId);
   }
 
   /** Removes a retired agent's worktree; git refuses when it holds changes not committed. */
@@ -515,13 +525,14 @@ export class RelayEngine {
     this.emitAgentEvent(state, next);
   }
 
-  /** Done agents whose PR has merged leave the floor as merged. */
+  /** Done agents, and those that need you, whose PR has merged leave the floor as merged. */
   private async pollAgentPrs(): Promise<void> {
     for (const a of this.desk.list()) {
-      if (a.state !== 'done' || !a.pr) continue;
+      if (!AGENT_PR_POLL_STATES.includes(a.state) || !a.pr) continue;
       const pr = await this.gh.viewPr(a.pr.repo, a.pr.number).catch(() => null);
       if (this.closing) return;
-      if (pr?.state === 'MERGED' && this.desk.get(a.id)?.state === 'done') this.desk.update(a.id, { state: 'merged' });
+      const now = this.desk.get(a.id)?.state;
+      if (pr?.state === 'MERGED' && now && AGENT_PR_POLL_STATES.includes(now)) this.desk.update(a.id, { state: 'merged' });
     }
   }
 

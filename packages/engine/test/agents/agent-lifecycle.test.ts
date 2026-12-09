@@ -449,6 +449,74 @@ describe('agent lifecycle', () => {
     expect(removeWorktree).toHaveBeenLastCalledWith(agent.cwd);
   });
 
+  it('retiring an agent that asks you interrupts its run and drops its waits; it stays retired', async () => {
+    await start();
+    engine!.setAgentRepo(repo);
+    const agent = await launch();
+    void client.askTool('AskUserQuestion', ASK);
+    await until(() => engine!.agentWaits().length === 1, 'the wait');
+    await engine!.retireAgent(agent.id);
+    expect(client.interrupts).toBe(1);
+    expect(engine!.agentWaits()).toEqual([]);
+    await until(() => engine!.runState().questions.length === 0, 'the question to be withdrawn');
+    expect(engine!.agents()[0]!.state).toBe('retired');
+  });
+
+  it('retiring an agent drops a wait its gone run left behind', async () => {
+    await start();
+    engine!.setAgentRepo(repo);
+    const agent = await launch();
+    void client.askTool('AskUserQuestion', ASK);
+    await until(() => engine!.agentWaits().length === 1, 'the wait');
+    await transcript('s-agent', agent.cwd!);
+    await restart();
+    await engine!.retireAgent(agent.id);
+    expect(engine!.agentWaits()).toEqual([]);
+    expect(engine!.agents()[0]!.state).toBe('retired');
+  });
+
+  it('refuses answers and feedback to a retired agent', async () => {
+    await start();
+    engine!.setAgentRepo(repo);
+    const agent = await launch();
+    void client.askTool('AskUserQuestion', ASK);
+    await until(() => engine!.agentWaits().length === 1, 'the wait');
+    const id = (engine!.agentWaits()[0] as { question: PendingQuestion }).question.id;
+    await transcript('s-agent', agent.cwd!);
+    await restart();
+    await engine!.retireAgent(agent.id);
+    await expect(engine!.answerAgentWait(id, { kind: 'question', answers: { '¿A o B?': 'B' } })).rejects.toThrow();
+    await expect(engine!.feedback(agent.id, 'Cambia X')).rejects.toThrow('Este agente está retirado');
+    expect(client.received).toEqual([]);
+    expect(engine!.agents()[0]!.state).toBe('retired');
+  });
+
+  it('marks an agent that needs you merged once its PR merges', async () => {
+    await start({ agentPrPollMs: 10 });
+    engine!.setAgentRepo(repo);
+    await launch();
+    gh.found = PR;
+    client.assistant('m1', '¿Uso A o B?');
+    client.result();
+    await until(() => engine!.agents()[0]!.state === 'needs-you', 'needs-you');
+    gh.state = 'MERGED';
+    await until(() => engine!.agents()[0]!.state === 'merged', 'merged');
+  });
+
+  it('resumes a stuck agent telling it it got stuck, not that the app closed', async () => {
+    await start();
+    engine!.setAgentRepo(repo);
+    const agent = await launch();
+    client.result('boom');
+    await until(() => engine!.agents()[0]!.state === 'stuck', 'stuck');
+    await transcript('s-agent', agent.cwd!);
+    await restart();
+    expect(engine!.agents()[0]!.state).toBe('stuck');
+    await engine!.resumeAgent(agent.id);
+    await until(() => client.received.length > 0, 'the message to reach the session');
+    expect(client.received[0]!.text).toBe('Te quedaste atascado; sigue con la tarea donde la dejaste.');
+  });
+
   it('tells agents changes to listeners', async () => {
     await start();
     engine!.setAgentRepo(repo);
