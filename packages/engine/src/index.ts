@@ -41,3 +41,5 @@ export { downloadRelease } from './updates/download';
 export { applyCheckout, inspectCheckout } from './updates/checkout-update';
 export { MeetingWatcher } from './meetings/meeting-watcher';
 export type { MeetingWatcherOptions, ReadCalendar } from './meetings/meeting-watcher';
+export { JiraClient } from './jira/jira-client';
+export type { RunAcli } from './jira/jira-client';
