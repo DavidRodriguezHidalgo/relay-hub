@@ -1,6 +1,6 @@
 # Oficina virtual — Plan 2: agentes sobre issues de Jira
 
-> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
+> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [x]`) syntax for tracking.
 
 **Goal:** Desde la zona de agentes se elige una issue de Jira asignada y se lanza un agente que la resuelve en su propio worktree y abre un PR en borrador; sus preguntas y permisos llegan a tu mesa con notificación, se le da feedback al terminar, sobrevive a cerrar la app como «interrumpido» y se retoma con un clic.
 
@@ -10,7 +10,7 @@
 
 **Spec:** `docs/superpowers/specs/2026-12-09-virtual-office-design.md` (secciones «Jira», «Agentes», «Siempre en marcha», «Ajustes»).
 
-**Base:** rama `feat/virtual-office` (Plan 1, PR #14). **Fuera de este plan:** Plan 3 — PRs en tu mesa (CI rojo en todos tus PRs y en el puesto del agente, reviews pedidas), estado de conexiones en Ajustes y README.
+**Base:** `main` @ 80657f0 (Plan 1, PR #14, ya fusionado). **Fuera de este plan:** Plan 3 — PRs en tu mesa (CI rojo en todos tus PRs y en el puesto del agente, reviews pedidas), estado de conexiones en Ajustes y README.
 
 ## Global Constraints
 
@@ -46,7 +46,7 @@
 - Produces (shared): `interface JiraIssue { key: string; summary: string; status: string; url: string }`, `interface JiraIssueDetail extends JiraIssue { description: string }`, `type IssuesState = { issues: JiraIssue[]; error: string | null }`.
 - Produces (engine): `type RunAcli = (args: string[]) => Promise<string>`; `class JiraClient { constructor(opts: { run?: RunAcli; site?: string }); listAssigned(): Promise<JiraIssue[]>; issue(key: string): Promise<JiraIssueDetail> }`. `site` por defecto `factorialmakers.atlassian.net`; `url = https://<site>/browse/<key>`. Errores de `acli` se relanzan como `Error('Jira no responde: <mensaje>. Comprueba «acli jira auth status» en la terminal.')`.
 
-- [ ] **Step 1: Write the failing test** con un `run` falso que devuelve el JSON real de `acli` (forma: array de `{ key, fields: { summary, status: { name } } }`; en `view`, `fields.description` en ADF):
+- [x] **Step 1: Write the failing test** con un `run` falso que devuelve el JSON real de `acli` (forma: array de `{ key, fields: { summary, status: { name } } }`; en `view`, `fields.description` en ADF):
 
 ```ts
 it('lists assigned open issues with the exact JQL, newest first', async () => {
@@ -73,10 +73,10 @@ it('explains how to fix acli when it fails', async () => {
 });
 ```
 
-- [ ] **Step 2:** Run `pnpm --filter @relay/engine test jira-client` — Expected: FAIL (module not found).
-- [ ] **Step 3:** Implement. `issue` usa `['jira','workitem','view',key,'--fields','summary,status,description','--json']`. El `run` real es `execFile('acli', args, { timeout: 20_000, maxBuffer: 10 MB })` devolviendo stdout. ADF → texto: recorrido recursivo; `text` añade su texto, `hardBreak` → `\n`, cada bloque (`paragraph`, `heading`, `codeBlock`, `listItem`) termina en línea propia, `listItem` antepone `- `; colapsar líneas vacías repetidas y recortar.
-- [ ] **Step 4:** Run `pnpm --filter @relay/engine test jira-client` — Expected: PASS.
-- [ ] **Step 5: Commit** — `git commit -m "Read assigned Jira issues through acli"`
+- [x] **Step 2:** Run `pnpm --filter @relay/engine test jira-client` — Expected: FAIL (module not found).
+- [x] **Step 3:** Implement. `issue` usa `['jira','workitem','view',key,'--fields','summary,status,description','--json']`. El `run` real es `execFile('acli', args, { timeout: 20_000, maxBuffer: 10 MB })` devolviendo stdout. ADF → texto: recorrido recursivo; `text` añade su texto, `hardBreak` → `\n`, cada bloque (`paragraph`, `heading`, `codeBlock`, `listItem`) termina en línea propia, `listItem` antepone `- `; colapsar líneas vacías repetidas y recortar.
+- [x] **Step 4:** Run `pnpm --filter @relay/engine test jira-client` — Expected: PASS.
+- [x] **Step 5: Commit** — `git commit -m "Read assigned Jira issues through acli"`
 
 ---
 
@@ -92,7 +92,7 @@ it('explains how to fix acli when it fails', async () => {
 - Produces (engine): `PermissionOutcome` pasa a `{ behavior: 'allow'; updatedInput?: Record<string, unknown> } | { behavior: 'deny'; message: string }`, y `sdk-agent-client` reenvía `updatedInput` al SDK. `class QuestionQueue extends EventEmitter<{ pending: [PendingQuestion]; resolved: [string] }> { ask(sessionId: string, input: Record<string, unknown>, signal: AbortSignal): Promise<PermissionOutcome>; answer(id: string, answers: Record<string, string>): void; pending(): PendingQuestion[] }`. `RelayEngine.answer(questionId: string, answers: Record<string, string>): void`.
 - Routing: en el `canUseTool` que construyen `SessionRunner` y `aside`, `toolName === 'AskUserQuestion'` va a `QuestionQueue.ask`; el resto sigue a `ApprovalQueue.request`.
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 ```ts
 it('holds an AskUserQuestion call until answered, then allows it with the answers in the input', async () => {
@@ -111,10 +111,10 @@ it('denies malformed input instead of holding it', async () => { /* input withou
 it('passes updatedInput from an allow outcome to the SDK', async () => { /* scripted queryFn's canUseTool result has updatedInput */ });
 ```
 
-- [ ] **Step 2:** Run `pnpm --filter @relay/engine test question-queue sdk-agent-client` — Expected: FAIL.
-- [ ] **Step 3:** Implement `QuestionQueue` siguiendo la forma de `ApprovalQueue` (mapa de esperas, `signal` que libera con deny). El motor crea una instancia, publica `question`/`question-resolved` como `RunnerEvent` y la incluye en `runState()`.
-- [ ] **Step 4:** Run `pnpm --filter @relay/engine test` — Expected: PASS.
-- [ ] **Step 5: Commit** — `git commit -m "Bring the agent's questions to the app instead of failing them"`
+- [x] **Step 2:** Run `pnpm --filter @relay/engine test question-queue sdk-agent-client` — Expected: FAIL.
+- [x] **Step 3:** Implement `QuestionQueue` siguiendo la forma de `ApprovalQueue` (mapa de esperas, `signal` que libera con deny). El motor crea una instancia, publica `question`/`question-resolved` como `RunnerEvent` y la incluye en `runState()`.
+- [x] **Step 4:** Run `pnpm --filter @relay/engine test` — Expected: PASS.
+- [x] **Step 5: Commit** — `git commit -m "Bring the agent's questions to the app instead of failing them"`
 
 ---
 
@@ -139,7 +139,7 @@ it('passes updatedInput from an allow outcome to the SDK', async () => { /* scri
   ```
 - Produces (engine): `SessionStore` gana tabla `agents (id text primary key, agent text not null)` y `agent_waits (id text primary key, agent_id text not null, wait text not null)` con `loadAgents(): Agent[]`, `saveAgent(a: Agent): void`, `loadWaits(): AgentWait[]`, `saveWait(id: string, w: AgentWait): void`, `deleteWait(id: string): void`. `class AgentDesk extends EventEmitter<{ changed: [Agent[]] }> { constructor(store: SessionStore, now: () => Date); list(): Agent[]; get(id): Agent | null; bySession(sessionId): Agent | null; create(issue: { key: string; summary: string }, note: string | null, branch: string): Agent; update(id: string, patch: Partial<Agent>): Agent; activeFor(issueKey: string): Agent | null; interruptAll(): void; waits(): AgentWait[]; addWait(w: AgentWait): void; removeWait(id: string): void }`. `create` lanza `Error('FCT-1 ya tiene un agente')` si `activeFor` devuelve algo. `interruptAll` pasa `starting`, `working` y `needs-you` a `interrupted`.
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 ```ts
 it('refuses a second active agent for the same issue, but allows one after retiring', () => { /* create twice → throws 'FCT-1 ya tiene un agente'; update state retired → create ok */ });
@@ -148,10 +148,10 @@ it('keeps agents and their waits across a reopened store', () => { /* new Sessio
 it('emits changed on create and update', () => {});
 ```
 
-- [ ] **Step 2:** Run `pnpm --filter @relay/engine test agent-desk session-store` — Expected: FAIL.
-- [ ] **Step 3:** Implement. Clave de wait = id de la pregunta o aprobación.
-- [ ] **Step 4:** Run `pnpm --filter @relay/engine test` — Expected: PASS.
-- [ ] **Step 5: Commit** — `git commit -m "Keep agents and what they wait on in the store"`
+- [x] **Step 2:** Run `pnpm --filter @relay/engine test agent-desk session-store` — Expected: FAIL.
+- [x] **Step 3:** Implement. Clave de wait = id de la pregunta o aprobación.
+- [x] **Step 4:** Run `pnpm --filter @relay/engine test` — Expected: PASS.
+- [x] **Step 5: Commit** — `git commit -m "Keep agents and what they wait on in the store"`
 
 ---
 
@@ -175,13 +175,13 @@ it('emits changed on create and update', () => {});
 - Fin de turno de la sesión de un agente: error → `stuck` con el fallo clasificado; abortado por cerrar → nada; si no, `findPrForBranch` → `pr`, `summary` = último texto del agente, estado = `turnOutcome(...)`, y emite `AgentEvent`.
 - Pregunta o permiso de la sesión de un agente → `needs-you`, se guarda como `AgentWait` y emite `AgentEvent('needs-you')`; al resolverse se borra la espera y vuelve a `working`.
 - Arranque: `AgentDesk.interruptAll()`; las esperas guardadas se cargan y se muestran, no se re-piden.
-- `answerAgentWait` sobre una espera viva → `QuestionQueue.answer` / `decide`. Sobre una espera de un agente `interrupted` → se borra y retoma con `send` con el texto: pregunta → `Respuesta a tu pregunta «<q>»: <a>` (una línea por pregunta); permiso aprobado → se recuerda el patrón para esa sesión (como `allow-always`) y `Te doy permiso para: <summary>. Continúa.`; denegado → `No te doy permiso para: <summary>. Sigue sin ello.`
+- `answerAgentWait` sobre una espera viva → `QuestionQueue.answer` / `decide`. Sobre una espera de un agente `interrupted` → se borra y retoma con `send` con el texto: pregunta → `Respuesta a tu pregunta «<q>»: <a>` (una línea por pregunta); permiso aprobado → `Te doy permiso para: <summary>. Continúa.`; solo «Permitir siempre este tipo» recuerda el patrón para esa sesión, «Permitir una vez» contesta sin recordarlo; denegado → `No te doy permiso para: <summary>. Sigue sin ello.`
 - `resumeAgent` (sin esperas) → `send(sessionId, 'Se cerró la app mientras trabajabas. Continúa donde lo dejaste.')` y `working`. Solo se permite desde `interrupted` o `stuck`.
 - `feedback` → `send` del texto tal cual; solo desde `done`, `needs-you` o `merged`; pasa a `working`.
 - Cada 5 min, agentes `done` con `pr` → `viewPr(pr.repo, pr.number)`; `MERGED` → `merged`.
 - `retireAgent` → `retired`, sin tocar disco. `deleteAgentWorktree` → solo si está `retired`; `git worktree remove` sin `--force` (si hay cambios sin guardar, falla y se dice).
 
-- [ ] **Step 1: Write the failing tests.** `turn-outcome.test.ts` (tabla: con PR y «Listo, PR abierto.» → done; con PR y «¿Uso A o B?» → needs-you; sin PR → needs-you; texto null → needs-you). `agent-lifecycle.test.ts` con el `AgentClient` guionizado y los `Worktrees`/`GhClient` falsos que ya usa `relay-engine.test.ts`; un test por cada viñeta de arriba, incluido:
+- [x] **Step 1: Write the failing tests.** `turn-outcome.test.ts` (tabla: con PR y «Listo, PR abierto.» → done; con PR y «¿Uso A o B?» → needs-you; sin PR → needs-you; texto null → needs-you). `agent-lifecycle.test.ts` con el `AgentClient` guionizado y los `Worktrees`/`GhClient` falsos que ya usa `relay-engine.test.ts`; un test por cada viñeta de arriba, incluido:
 
 ```ts
 it('launches one agent when the same issue is launched twice at once', async () => {
@@ -195,10 +195,10 @@ it('keeps an unanswered question across a restart and resumes the session with t
 });
 ```
 
-- [ ] **Step 2:** Run `pnpm --filter @relay/engine test agents` — Expected: FAIL.
-- [ ] **Step 3:** Implement en `relay-engine.ts` uniendo las piezas; `turn-outcome.ts` y `agent-prompt.ts` son funciones puras.
-- [ ] **Step 4:** Run `pnpm --filter @relay/engine test` — Expected: PASS.
-- [ ] **Step 5: Commit** — `git commit -m "Launch agents on Jira issues and track them to done, stuck or interrupted"`
+- [x] **Step 2:** Run `pnpm --filter @relay/engine test agents` — Expected: FAIL.
+- [x] **Step 3:** Implement en `relay-engine.ts` uniendo las piezas; `turn-outcome.ts` y `agent-prompt.ts` son funciones puras.
+- [x] **Step 4:** Run `pnpm --filter @relay/engine test` — Expected: PASS.
+- [x] **Step 5: Commit** — `git commit -m "Launch agents on Jira issues and track them to done, stuck or interrupted"`
 
 ---
 
@@ -214,11 +214,11 @@ it('keeps an unanswered question across a restart and resumes the session with t
 - `agentNotification(e: AgentEvent): { title: string; body: string }`: needs-you → `{ title: 'FCT-1 te necesita', body: <pregunta, permiso o último mensaje, 120 car.> }`; done → `{ title: 'FCT-1 ha terminado', body: summary }`; stuck → `{ title: 'FCT-1 se ha atascado', body: failure.message }`.
 - En `main.ts`: `engine.onAgentEvent` muestra la notificación (mismo `liveNotifications` que las reuniones); clic → mostrar ventana y enviar `focusAgent`.
 
-- [ ] **Step 1:** Tests de `agentNotification` (los tres casos, recorte a 120 caracteres con `…`) y de que `ipc.ts` expone los canales nuevos.
-- [ ] **Step 2:** Run `pnpm --filter @relay/desktop test agent-notification ipc` — Expected: FAIL.
-- [ ] **Step 3:** Implement; construir `JiraClient` en `main.ts` y pasarlo a `RelayEngine.start`.
-- [ ] **Step 4:** Run `pnpm typecheck && pnpm --filter @relay/desktop test` — Expected: PASS.
-- [ ] **Step 5: Commit** — `git commit -m "Wire agents to the window and notify when one needs you"`
+- [x] **Step 1:** Tests de `agentNotification` (los tres casos, recorte a 120 caracteres con `…`) y de que `ipc.ts` expone los canales nuevos.
+- [x] **Step 2:** Run `pnpm --filter @relay/desktop test agent-notification ipc` — Expected: FAIL.
+- [x] **Step 3:** Implement; construir `JiraClient` en `main.ts` y pasarlo a `RelayEngine.start`.
+- [x] **Step 4:** Run `pnpm typecheck && pnpm --filter @relay/desktop test` — Expected: PASS.
+- [x] **Step 5: Commit** — `git commit -m "Wire agents to the window and notify when one needs you"`
 
 ---
 
@@ -236,18 +236,18 @@ it('keeps an unanswered question across a restart and resumes the session with t
 - `DeskWaits`: en «Tu mesa», cada espera con su clave de issue: `QuestionCard` (opciones como botones, multiselección con casillas, campo «Otra respuesta») o `ApprovalCard`. Clic en la clave selecciona el puesto.
 - Ajustes, sección «Agentes»: ruta del repo con botón «Elegir carpeta…» (`pickAgentRepo` + `setAgentRepo`).
 
-- [ ] **Step 1:** Tests de componente:
+- [x] **Step 1:** Tests de componente:
   - el puesto ＋ abre el selector; una issue con agente activo sale deshabilitada; «Lanzar agente» llama `launchAgent('FCT-1', 'solo backend')`;
   - error de Jira visible en el selector («Jira no responde: …»);
   - `QuestionCard` responde `{ '¿A o B?': 'B' }` al pulsar B, y con «Otra respuesta» manda el texto escrito;
   - `AgentSeat` interrumpido muestra «Retomar» y no «Enviar feedback»; terminado muestra el resumen, el PR y «Enviar feedback»;
   - «Borrar carpeta…» no llama a nada si se cancela el `confirm`;
   - `focusAgent` selecciona el puesto.
-- [ ] **Step 2:** Run `pnpm --filter @relay/desktop test` — Expected: FAIL en los nuevos.
-- [ ] **Step 3:** Implement. Estilo dentro de la dirección C de Plan 1 (clases `floor__*`); color por estado: «Te necesita» ámbar, «Atascado» rojo, «Terminado» verde.
-- [ ] **Step 4:** Run `pnpm typecheck && pnpm test` — Expected: PASS.
-- [ ] **Step 5:** Run `pnpm --filter @relay/desktop test:e2e` — Expected: PASS; añadir a `smoke.spec.ts` que el puesto ＋ abre el selector.
-- [ ] **Step 6: Commit** — `git commit -m "Show agents on the floor, launch them from Jira and answer them from your desk"`
+- [x] **Step 2:** Run `pnpm --filter @relay/desktop test` — Expected: FAIL en los nuevos.
+- [x] **Step 3:** Implement. Estilo dentro de la dirección C de Plan 1 (clases `floor__*`); color por estado: «Te necesita» ámbar, «Atascado» rojo, «Terminado» verde.
+- [x] **Step 4:** Run `pnpm typecheck && pnpm test` — Expected: PASS.
+- [x] **Step 5:** Run `pnpm --filter @relay/desktop test:e2e` — Expected: PASS; añadir a `smoke.spec.ts` que el puesto ＋ abre el selector.
+- [x] **Step 6: Commit** — `git commit -m "Show agents on the floor, launch them from Jira and answer them from your desk"`
 
 ---
 
@@ -257,7 +257,7 @@ it('keeps an unanswered question across a restart and resumes the session with t
 - Delete: `apps/desktop/src/ui/{SessionList,SessionPanel,TranscriptView,NewSessionForm,SlashMenu,Screenshots,WorkStanding,Accomplished,ContextMeter,ModelPicker,WorkingLine,ColumnResizer}.tsx`, sus tests y los helpers que solo ellos usan (`groupSessions`, `recentSessions`, `sessionLinks`, `slashRouting`, `columnWidths`, `mergeEntries`, `fileDrop`, `collisions`, `checkoutStanding`, `useFollowBottom`, `sessionDot`, `dismissed`, `matchModels` si quedan sin uso), y el perfil `orchestrator` de `agent-client.ts`/`sdk-agent-client.ts` con la clase CSS `.orchestrator`.
 - Modify: `apps/desktop/src/ui/App.tsx` (sin botón «Sesiones»), canales IPC y métodos del motor que solo servían a esa vista (`aside`, `listCommands`, `screenshots`, `contextUse`, `sessionStatus`, `accomplished`, `listModels`, `setModel`, `watchCreate`, `watchDelete`, `listProjects`), sus tests, e2e.
 
-- [ ] **Step 1:** Borrar y quitar usos hasta que `pnpm typecheck` compile. Antes de borrar cada helper, `grep` que no lo use nada de Tasks 1–6. Se conservan `send`, `createSession`, `interrupt`, `decide`, el índice de sesiones y `PrWatcher` (los usa el Plan 3).
-- [ ] **Step 2:** Run `pnpm typecheck && pnpm test && pnpm --filter @relay/desktop test:e2e` — Expected: PASS.
-- [ ] **Step 3:** Run `pnpm dev` y comprobar a mano: la ventana solo muestra la planta; lanzar un agente sobre una issue real termina en un PR en borrador; contestarle una pregunta; Cmd+Q, reabrir, «Retomar».
-- [ ] **Step 4: Commit** — `git commit -m "Remove the old sessions view now the floor covers agents"`
+- [x] **Step 1:** Borrar y quitar usos hasta que `pnpm typecheck` compile. Antes de borrar cada helper, `grep` que no lo use nada de Tasks 1–6. Se conservan `send`, `createSession`, `interrupt`, `decide`, el índice de sesiones y `PrWatcher` (los usa el Plan 3).
+- [x] **Step 2:** Run `pnpm typecheck && pnpm test && pnpm --filter @relay/desktop test:e2e` — Expected: PASS.
+- [x] **Step 3:** Run `pnpm dev` y comprobar a mano: la ventana solo muestra la planta; lanzar un agente sobre una issue real termina en un PR en borrador; contestarle una pregunta; Cmd+Q, reabrir, «Retomar».
+- [x] **Step 4: Commit** — `git commit -m "Remove the old sessions view now the floor covers agents"`
