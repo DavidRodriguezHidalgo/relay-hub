@@ -1,5 +1,5 @@
 import { _electron as electron, test, type Page } from '@playwright/test';
-import { IPC, type Agent, type AgentWait, type AccountUsage, type CalendarEvent } from '@relay/shared';
+import { IPC, type Agent, type AgentWait, type AccountUsage, type CalendarEvent, type ModelChoice, type NewSessionModel } from '@relay/shared';
 import { execFileSync } from 'node:child_process';
 import { mkdir, rm, writeFile } from 'node:fs/promises';
 import { delimiter, join, resolve } from 'node:path';
@@ -77,6 +77,13 @@ const waits: AgentWait[] = [
 
 // titles the stub acli gives the issues a demo agent can be launched on
 const titles: Record<string, string> = { 'DEMO-5': 'Modo oscuro en el panel de ajustes', 'DEMO-6': 'Traducir los correos de bienvenida' };
+
+// the model list Claude Code would offer; no Claude Code runs here to ask
+const models: ModelChoice[] = [
+  { id: 'default', name: 'Default (recommended)', description: '', resolvedModel: 'claude-opus-5', current: true },
+  { id: 'sonnet', name: 'Sonnet', description: '', resolvedModel: 'claude-sonnet-5', current: false },
+];
+const newSessionModel: NewSessionModel = { id: 'default', resolvedModel: 'claude-opus-5', source: 'recommended' };
 
 const usage: AccountUsage = {
   available: true,
@@ -169,6 +176,8 @@ test('records the office walkthrough for the README', async () => {
       answer(demo.ipc.agents, () => state.agents);
       answer(demo.ipc.agentWaits, () => state.waits);
       answer(demo.ipc.accountUsage, () => demo.usage);
+      answer(demo.ipc.availableModels, () => demo.models);
+      answer(demo.ipc.newSessionModel, () => demo.newSessionModel);
       answer(demo.ipc.answerAgentWait, (id: string) => {
         const wait = state.waits.find((w) => w.kind === 'question' && w.question.id === id);
         state = {
@@ -194,7 +203,7 @@ test('records the office walkthrough for the README', async () => {
         return launched;
       });
     },
-    { agents, waits, usage, titles, ipc: IPC },
+    { agents, waits, usage, titles, models, newSessionModel, ipc: IPC },
   );
   await page.reload();
   const floor = page.locator('.floor');
