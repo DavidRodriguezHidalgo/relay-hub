@@ -34,21 +34,21 @@ const CALENDAR: Record<CalendarAccess, ConnectionCheck> = {
   unavailable: { ok: false, detail: 'No disponible', fix: 'El lector del calendario no está; reinstala Relay Hub' },
 };
 
-/** Exit code 0 is a session; a missing binary asks for an install; anything else asks for a login. */
-async function loggedIn(run: RunCommand, cmd: string, args: string[], loginFix: string): Promise<ConnectionCheck> {
+/** Exit code 0 is a session; a missing binary asks for `installFix`; anything else asks for `loginFix`. */
+async function loggedIn(run: RunCommand, cmd: string, args: string[], installFix: string, loginFix: string): Promise<ConnectionCheck> {
   try {
     const { code } = await run(cmd, args);
     return code === 0 ? { ok: true, detail: 'Sesión iniciada' } : { ok: false, detail: 'Sin sesión', fix: loginFix };
   } catch (e) {
-    if ((e as NodeJS.ErrnoException).code === 'ENOENT') return { ok: false, detail: 'No está instalado', fix: `brew install ${cmd}` };
+    if ((e as NodeJS.ErrnoException).code === 'ENOENT') return { ok: false, detail: 'No está instalado', fix: installFix };
     return { ok: false, detail: 'Sin sesión', fix: loginFix };
   }
 }
 
 export async function checkConnections(run: RunCommand, calendar: CalendarAccess): Promise<ConnectionsState> {
   const [gh, acli] = await Promise.all([
-    loggedIn(run, 'gh', ['auth', 'status', '--hostname', 'github.com'], 'Ejecuta gh auth login'),
-    loggedIn(run, 'acli', ['jira', 'auth', 'status'], 'Ejecuta acli jira auth login'),
+    loggedIn(run, 'gh', ['auth', 'status', '--hostname', 'github.com'], 'brew install gh', 'Ejecuta gh auth login'),
+    loggedIn(run, 'acli', ['jira', 'auth', 'status'], 'brew tap atlassian/homebrew-acli && brew install acli', 'Ejecuta acli jira auth login'),
   ]);
   return { calendar: CALENDAR[calendar], gh, acli };
 }

@@ -65,6 +65,12 @@ describe('Floor', () => {
     expect(screen.getByRole('region', { name: 'Tu mesa' })).toHaveTextContent('demo/relay#9');
   });
 
+  it('does not say nothing is pending while GitHub cannot be read', () => {
+    renderFloor({ prs: { prs: [], error: 'gh: not logged in', checkedAt: null } });
+    expect(screen.queryByText('Nada pendiente')).not.toBeInTheDocument();
+    expect(screen.getByRole('region', { name: 'Tu mesa' })).toHaveTextContent('No se pudo leer GitHub');
+  });
+
   it('the ＋ seat opens the issue picker', async () => {
     const api = agentApi();
     renderFloor({ agentApi: api });

@@ -44,7 +44,7 @@ export function Floor({ meetings, prs, approvals, sessions, onDecide, agents, wa
         <h2 className="floor__heading">
           <span aria-hidden="true">📥</span> Tu mesa
         </h2>
-        {sessionApprovals.length === 0 && waits.length === 0 && deskPrs.length === 0 && <p className="meeting-room__note">Nada pendiente</p>}
+        {sessionApprovals.length === 0 && waits.length === 0 && deskPrs.length === 0 && !prs?.error && <p className="meeting-room__note">Nada pendiente</p>}
         {waits.length > 0 && <DeskWaits waits={waits} agents={agents} answer={agentApi.answerAgentWait} onSelect={select} />}
         <ApprovalsDrawer approvals={sessionApprovals} sessions={sessions} onDecide={onDecide} />
         <DeskPrs state={prs} />

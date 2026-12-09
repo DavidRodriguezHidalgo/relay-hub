@@ -3,7 +3,7 @@
   "productName": "Relay Hub",
   "version": "0.1.0",
   "repository": "github:DavidRodriguezHidalgo/relay-hub",
-  "description": "One place for all your Claude Code sessions",
+  "description": "A virtual office for your Claude Code agents, meetings, PRs and Jira issues",
   "main": ".vite/build/main.js",
   "private": true,
   "scripts": {

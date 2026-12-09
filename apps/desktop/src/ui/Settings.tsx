@@ -1,5 +1,5 @@
 import type { Agent, CheckoutPlan, CheckoutResult, ConnectionCheck, ConnectionsState, MeetingsState, UpdateCheck, UpdateMode } from '@relay/shared';
-import { modelLabel, newSessionModelSentence, type ModelChoice, type NewSessionModel } from '@relay/shared';
+import { modelLabel, newSessionModelSentence, RECOMMENDED_MODEL_ID, type ModelChoice, type NewSessionModel } from '@relay/shared';
 import { useState } from 'react';
 import type { AccountUsage } from '@relay/shared';
 import { UsageTab } from './UsageTab';
@@ -183,7 +183,7 @@ export function Settings(p: Props) {
               {!p.models.some((m) => m.id === p.newSessionModel?.id) && <option value="">—</option>}
               {p.models.map((m) => (
                 <option key={m.id} value={m.id}>
-                  {m.name}
+                  {m.id === RECOMMENDED_MODEL_ID ? 'Predeterminado (recomendado)' : m.name}
                 </option>
               ))}
             </select>
@@ -297,8 +297,8 @@ export function Settings(p: Props) {
           </p>
           {p.updateMode === 'checkout' && (
             <p className="settings__note">
-              Un checkout también da a cada sesión su propia caja de mensajes y su menú «/». Una versión
-              instalada no: allí las sesiones se manejan desde el chat de Relay.
+              Un checkout se actualiza trayendo los commits de su rama; una versión instalada, descargando la
+              versión nueva.
             </p>
           )}
           {p.update && (

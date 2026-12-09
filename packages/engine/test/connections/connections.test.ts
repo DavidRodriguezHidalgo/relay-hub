@@ -22,7 +22,7 @@ describe('checkConnections › calendario', () => {
 
 describe.each([
   ['gh', 'brew install gh', 'Ejecuta gh auth login'],
-  ['acli', 'brew install acli', 'Ejecuta acli jira auth login'],
+  ['acli', 'brew tap atlassian/homebrew-acli && brew install acli', 'Ejecuta acli jira auth login'],
 ] as const)('checkConnections › %s', (tool, install, login) => {
   it('is ok with exit code 0', async () => {
     expect((await check(exits(0)))[tool]).toEqual({ ok: true, detail: 'Sesión iniciada' });

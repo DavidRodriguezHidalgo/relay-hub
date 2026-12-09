@@ -197,16 +197,17 @@ describe('Settings in a git working copy', () => {
 });
 
 describe('Settings says which kind of copy this is', () => {
-  it('names a checkout, and what a checkout gives you that a build does not', () => {
+  it('names a checkout, and how a checkout updates', () => {
     render(<Settings {...base} initialTab="about" updateMode="checkout" />);
     expect(screen.getByText('ejecutando desde un checkout')).toBeInTheDocument();
-    expect(screen.getByText(/su propia caja de mensajes/)).toBeInTheDocument();
+    expect(screen.getByText(/se actualiza trayendo los commits de su rama/)).toBeInTheDocument();
+    expect(screen.queryByText(/chat de Relay/)).not.toBeInTheDocument();
   });
 
   it('names an installed build, without the checkout note', () => {
     render(<Settings {...base} initialTab="about" updateMode="packaged" />);
     expect(screen.getByText('versión instalada')).toBeInTheDocument();
-    expect(screen.queryByText(/su propia caja de mensajes/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/se actualiza trayendo los commits de su rama/)).not.toBeInTheDocument();
   });
 });
 
@@ -264,6 +265,12 @@ describe('Settings and the model new sessions start on', () => {
     const picker = screen.getByLabelText('Modelo para sesiones nuevas');
     expect(picker).toHaveValue('default');
     expect([...picker.querySelectorAll('option')].map((o) => o.value)).toEqual(['default', 'sonnet']);
+  });
+
+  it('names the recommended option in Spanish, and the others as the source does', () => {
+    render(<Settings {...base} models={MODELS} newSessionModel={RECOMMENDED} />);
+    const picker = screen.getByLabelText('Modelo para sesiones nuevas');
+    expect([...picker.querySelectorAll('option')].map((o) => o.textContent)).toEqual(['Predeterminado (recomendado)', 'Sonnet']);
   });
 
   it('lets a model be chosen for new sessions', async () => {
