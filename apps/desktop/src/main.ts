@@ -1,7 +1,9 @@
 import { app, BrowserWindow, dialog, Notification, shell } from 'electron';
+import type { Meeting } from '@relay/shared';
 import { applyCheckout, downloadRelease, inspectCheckout, repoFromPackage } from '@relay/engine';
 import { existsSync, readFileSync } from 'node:fs';
-import { writeFile } from 'node:fs/promises';
+import { readFile, rm, writeFile } from 'node:fs/promises';
+import { randomUUID } from 'node:crypto';
 import { ipcMain } from 'electron';
 import { IPC } from '@relay/shared';
 import { execFile } from 'node:child_process';
@@ -11,11 +13,21 @@ import { join } from 'node:path';
 import { RelayEngine } from '@relay/engine';
 import { registerEngineIpc } from './ipc';
 import { loadWhenServing } from './dev-server-load';
+import { createCalendarReader } from './calendar-reader';
+import { meetingNotification } from './meeting-notification';
+import { createTray } from './tray';
 import { startCrashReporting, reportingChoice, setReportingChoice } from './telemetry';
 
 // MAIN_WINDOW_VITE_DEV_SERVER_URL and MAIN_WINDOW_VITE_NAME are declared by forge.env.d.ts.
 
 let engine: RelayEngine | null = null;
+// Notifications stay referenced until clicked or closed; Electron drops the handlers of collected ones.
+const liveNotifications = new Set<Notification>();
+
+/** A bundled file: in the app's Resources folder when packaged, under apps/desktop when run from the checkout. */
+function bundledFile(checkoutPath: string, name: string): string {
+  return app.isPackaged ? join(process.resourcesPath, name) : join(__dirname, '..', '..', checkoutPath, name);
+}
 
 /**
  * Crash reporting starts before anything else, because a failure during startup is exactly the
@@ -67,6 +79,14 @@ function showDockIcon(): void {
   if (existsSync(icon)) app.dock.setIcon(icon);
 }
 
+function showWindow(): void {
+  const win = BrowserWindow.getAllWindows()[0];
+  if (!win) return createWindow();
+  if (win.isMinimized()) win.restore();
+  win.show();
+  win.focus();
+}
+
 function createWindow(): void {
   const win = new BrowserWindow({
     width: 1400,
@@ -86,18 +106,27 @@ function createWindow(): void {
 }
 
 async function start(): Promise<void> {
+  const runCommand = promisify(execFile);
   engine = await RelayEngine.start({
     projectsDir: process.env.RELAY_PROJECTS_DIR ?? join(homedir(), '.claude', 'projects'),
     dbPath: join(app.getPath('userData'), 'relay.db'),
     updates: releasesFor(app),
     // transcripts of the removed central chat
     hiddenCwds: [join(app.getPath('userData'), 'orchestrator')],
+    readCalendar: createCalendarReader({
+      helperApp: bundledFile('native/build', 'RelayCalendar.app'),
+      exec: async (cmd, args, timeoutMs) => {
+        await runCommand(cmd, args, { timeout: timeoutMs, killSignal: 'SIGKILL' });
+      },
+      readFile: (path) => readFile(path, 'utf8'),
+      removeFile: (path) => rm(path, { force: true }),
+      tempFile: () => join(app.getPath('temp'), `relay-calendar-${randomUUID()}.json`),
+    }),
   });
   engine.onError((err) => console.error('[relay] indexing problem:', err.message));
   registerEngineIpc(engine);
   // unsigned builds cannot install over themselves, so this fetches the build and shows it
   // a working copy updates by pulling; a packaged build by being replaced
-  const runCommand = promisify(execFile);
   const checkoutDir = app.getAppPath();
   const run = async (cmd: string, args: string[], cwd: string) => {
     const { stdout } = await runCommand(cmd, args, { cwd, timeout: 300_000, maxBuffer: 16 * 1024 * 1024 });
@@ -146,6 +175,31 @@ async function start(): Promise<void> {
       new Notification({ title: 'Relay Hub: session error', body: event.error ?? 'unknown error' }).show();
     }
   });
+  engine.onReminder((reminder) => {
+    const current = engine;
+    if (!current) return;
+    const { title, body } = meetingNotification(reminder, current.settings().meetingLeadMinutes);
+    const notification = new Notification({ title, body });
+    const release = () => liveNotifications.delete(notification);
+    notification.on('click', () => {
+      release();
+      if (reminder.meeting.link) void shell.openExternal(reminder.meeting.link);
+      else showWindow();
+    });
+    notification.on('close', release);
+    liveNotifications.add(notification);
+    notification.show();
+  });
+  const tray = createTray({ icon: bundledFile('assets', 'trayTemplate.png'), onOpen: showWindow, onQuit: () => app.quit() });
+  let next: Meeting | null = engine.meetings().next;
+  tray.setNext(next);
+  engine.onMeetings((state) => {
+    next = state.next;
+    tray.setNext(next);
+  });
+  // the shown meeting rolls over as time passes without any calendar change
+  setInterval(() => tray.setNext(next), 60_000);
+  if (app.isPackaged) app.setLoginItemSettings({ openAtLogin: true });
   showDockIcon();
   createWindow();
   app.on('activate', () => {

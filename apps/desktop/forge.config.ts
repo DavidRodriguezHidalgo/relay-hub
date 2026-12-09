@@ -6,7 +6,7 @@ import { FuseV1Options, FuseVersion } from '@electron/fuses';
 
 const config: ForgeConfig = {
   // the extension is left off on purpose: packager appends .icns on macOS, .ico on Windows
-  packagerConfig: { asar: true, icon: './assets/icon', extraResource: ['./native/build/RelayCalendar.app'] },
+  packagerConfig: { asar: true, icon: './assets/icon', extraResource: ['./native/build/RelayCalendar.app', './assets/trayTemplate.png', './assets/trayTemplate@2x.png'] },
   rebuildConfig: {},
   makers: [new MakerZIP({}, ['darwin'])],
   plugins: [
