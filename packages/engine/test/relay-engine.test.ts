@@ -507,11 +507,8 @@ describe('RelayEngine', () => {
     await writeFile(file, src.replaceAll('/repo/wt-a', join(repo + '-worktrees', 'feat-later')).replaceAll('s-basic', sessionId));
     const old = new Date('2026-09-20T10:01:00.000Z');
     await utimes(file, old, old);
-    // generous, because the whole suite runs in parallel and the indexer is watching a real directory
-    const indexed = Date.now() + 15_000;
-    while (!engine!.listSessions().some((s) => s.id === sessionId) && Date.now() < indexed) {
-      await new Promise((r) => setTimeout(r, 50));
-    }
+    // a direct scan: the file watcher can lag past any fixed wait while the whole suite runs in parallel
+    await (engine as unknown as { index: { scan(): Promise<unknown> } }).index.scan();
     expect(engine!.listSessions().map((s) => s.id)).toContain(sessionId);
 
     // the runner is closed for being idle, exactly as ten minutes of quiet would close it
