@@ -1,0 +1,384 @@
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { mkdir, mkdtemp, readFile, realpath, rm, utimes, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import type { PendingQuestion } from '@relay/shared';
+import { RelayEngine } from '../../src/relay-engine';
+import { JiraClient } from '../../src/jira/jira-client';
+import type { GhClient, PrData, PrRef } from '../../src/pr/gh-client';
+import { FakeAgentClient } from '../runner/fake-agent-client';
+
+const PR: PrRef = { repo: 'org/repo', number: 7, url: 'https://github.com/org/repo/pull/7' };
+const ASK = {
+  questions: [{ question: '¿A o B?', header: 'Elige', options: [{ label: 'A', description: '' }, { label: 'B', description: '' }], multiSelect: false }],
+};
+
+class FakeGh implements GhClient {
+  found: PrRef | null = null;
+  state: PrData['state'] = 'OPEN';
+  async viewer() {
+    return 'me';
+  }
+  async viewPr(_repo: string, number: number): Promise<PrData> {
+    return {
+      number, url: PR.url, title: 'T', state: this.state, headRefName: 'b', headRefOid: 'h', baseRefName: 'main',
+      mergeable: 'MERGEABLE', mergeStateStatus: 'CLEAN', checks: [], feedback: [],
+    };
+  }
+  async findPrForBranch() {
+    return this.found;
+  }
+  async listMyPrs() {
+    return [];
+  }
+}
+
+const until = async (cond: () => boolean, what = 'condition') => {
+  const end = Date.now() + 15_000;
+  while (!cond()) {
+    if (Date.now() > end) throw new Error(`timed out waiting for ${what}`);
+    await new Promise((r) => setTimeout(r, 5));
+  }
+};
+
+describe('agent lifecycle', () => {
+  let root: string;
+  let repo: string;
+  let engine: RelayEngine | null = null;
+  let client: FakeAgentClient;
+  let gh: FakeGh;
+  let jiraRun: (args: string[]) => Promise<string>;
+  const removeWorktree = vi.fn(async (_path: string) => undefined);
+
+  afterEach(async () => {
+    await engine?.close();
+    engine = null;
+    removeWorktree.mockReset();
+    await rm(root, { recursive: true, force: true });
+  });
+
+  async function start(opts: { agentPrPollMs?: number; fresh?: boolean } = {}) {
+    if (opts.fresh !== false) {
+      root = await realpath(await mkdtemp(join(tmpdir(), 'relay-agents-')));
+      repo = join(root, 'repo');
+      await mkdir(join(repo, '.git'), { recursive: true });
+      await mkdir(join(root, 'projects', 'p'), { recursive: true });
+      gh = new FakeGh();
+      jiraRun = async (args) =>
+        JSON.stringify({ key: args[3], fields: { summary: 'Arreglar el PO', status: { name: 'To Do' }, description: null } });
+    }
+    client = new FakeAgentClient();
+    engine = await RelayEngine.start({
+      projectsDir: join(root, 'projects'),
+      dbPath: join(root, 'relay.db'),
+      git: { inspect: async () => ({ branch: null, repo: null }) },
+      agent: client,
+      registry: { foreignHolders: async () => [] },
+      gh,
+      jira: new JiraClient({ run: (args) => jiraRun(args) }),
+      worktrees: {
+        repoRoot: async (cwd) => (cwd === repo ? repo : null),
+        createWorktree: async (r, branch) => {
+          const dir = join(`${r}-worktrees`, branch.replaceAll('/', '-'));
+          await mkdir(dir, { recursive: true });
+          return dir;
+        },
+        removeWorktree,
+      },
+      agentPrPollMs: opts.agentPrPollMs,
+    });
+    return engine;
+  }
+
+  /** Launches an agent and lets its session report `sessionId`. */
+  async function launch(sessionId = 's-agent', key = 'FCT-1') {
+    const before = client.starts.length;
+    const launching = engine!.launchAgent(key, null);
+    await until(() => client.starts.length > before, 'the session to start');
+    client.init(sessionId);
+    return launching;
+  }
+
+  /**
+   * The session's transcript on disk, as Claude Code would have written it, so later sends can find it.
+   * Only a restart's scan is relied on to read it: the file watcher is too slow under a parallel run.
+   */
+  async function transcript(sessionId: string, cwd: string) {
+    const src = await readFile(fileURLToPath(new URL('../fixtures/basic.jsonl', import.meta.url)), 'utf8');
+    const file = join(root, 'projects', 'p', `${sessionId}.jsonl`);
+    await writeFile(file, src.replaceAll('/repo/wt-a', cwd).replaceAll('s-basic', sessionId));
+    const old = new Date('2026-09-20T10:01:00.000Z');
+    await utimes(file, old, old);
+  }
+
+
+  async function restart() {
+    await engine!.close();
+    return start({ fresh: false });
+  }
+
+  it('refuses to launch until a repo is chosen, without creating an agent', async () => {
+    await start();
+    await expect(engine!.launchAgent('FCT-1', null)).rejects.toThrow('Elige en Ajustes el repo donde trabajan los agentes');
+    expect(engine!.agents()).toEqual([]);
+  });
+
+  it('only accepts a git repo as the agents’ repo, and keeps it in settings', async () => {
+    await start();
+    expect(() => engine!.setAgentRepo(root)).toThrow();
+    engine!.setAgentRepo(repo);
+    expect(engine!.settings().agentRepo).toBe(repo);
+    engine!.setAgentRepo(null);
+    expect(engine!.settings().agentRepo).toBeNull();
+  });
+
+  it('launches an agent in a new worktree with the issue in its prompt, and marks it working', async () => {
+    await start();
+    engine!.setAgentRepo(repo);
+    const agent = await launch();
+    expect(agent).toMatchObject({ issueKey: 'FCT-1', issueTitle: 'Arreglar el PO', state: 'working', sessionId: 's-agent' });
+    expect(agent.branch).toBe(`agent/fct-1-${agent.id.slice(0, 6)}`);
+    expect(agent.cwd).toBe(join(`${repo}-worktrees`, agent.branch.replaceAll('/', '-')));
+    expect(client.lastOpts).toMatchObject({ sessionId: null, cwd: agent.cwd });
+    expect(client.received[0]?.text).toContain('Arreglar el PO');
+  });
+
+  it('launches one agent when the same issue is launched twice at once', async () => {
+    await start();
+    engine!.setAgentRepo(repo);
+    const both = Promise.allSettled([engine!.launchAgent('FCT-1', null), engine!.launchAgent('FCT-1', null)]);
+    await until(() => client.starts.length > 0, 'the session to start');
+    client.init('s-agent');
+    const [a, b] = await both;
+    expect([a.status, b.status].sort()).toEqual(['fulfilled', 'rejected']);
+    expect(engine!.agents()).toHaveLength(1);
+  });
+
+  it('marks the agent stuck, with the reason, when the issue cannot be read', async () => {
+    await start();
+    engine!.setAgentRepo(repo);
+    jiraRun = async () => {
+      throw new Error('unauthorized');
+    };
+    const events: string[] = [];
+    engine!.onAgentEvent((e) => events.push(e.kind));
+    const agent = await engine!.launchAgent('FCT-1', null);
+    expect(agent.state).toBe('stuck');
+    expect(agent.failure?.message).toContain('Jira no responde');
+    expect(agent.cwd).toBeNull();
+    expect(events).toEqual(['stuck']);
+  });
+
+  it('keeps the worktree when the session fails to start', async () => {
+    await start();
+    engine!.setAgentRepo(repo);
+    const launching = engine!.launchAgent('FCT-1', null);
+    await until(() => client.starts.length > 0, 'the session to start');
+    client.result('Not logged in');
+    const agent = await launching;
+    expect(agent.state).toBe('stuck');
+    expect(agent.cwd).toBe(join(`${repo}-worktrees`, agent.branch.replaceAll('/', '-')));
+  });
+
+  it('is done when the turn leaves an open PR and does not end in a question', async () => {
+    await start();
+    engine!.setAgentRepo(repo);
+    const agent = await launch();
+    const events: { kind: string; state: string }[] = [];
+    engine!.onAgentEvent((e) => events.push({ kind: e.kind, state: e.agent.state }));
+    gh.found = PR;
+    client.assistant('m1', 'Listo, PR abierto.');
+    client.result();
+    await until(() => engine!.agents()[0]!.state !== 'working', 'the turn to be judged');
+    expect(engine!.agents()[0]).toMatchObject({ id: agent.id, state: 'done', summary: 'Listo, PR abierto.', pr: PR });
+    expect(events).toEqual([{ kind: 'done', state: 'done' }]);
+  });
+
+  it('needs you when the turn ends in a question, even with a PR open', async () => {
+    await start();
+    engine!.setAgentRepo(repo);
+    await launch();
+    gh.found = PR;
+    client.assistant('m1', '¿Uso A o B?');
+    client.result();
+    await until(() => engine!.agents()[0]!.state !== 'working', 'the turn to be judged');
+    expect(engine!.agents()[0]).toMatchObject({ state: 'needs-you', summary: '¿Uso A o B?' });
+  });
+
+  it('is stuck with the classified failure when the turn errors', async () => {
+    await start();
+    engine!.setAgentRepo(repo);
+    await launch();
+    const events: string[] = [];
+    engine!.onAgentEvent((e) => events.push(e.kind));
+    client.result('boom');
+    await until(() => engine!.agents()[0]!.state === 'stuck', 'the agent to be stuck');
+    expect(engine!.agents()[0]!.failure).toMatchObject({ message: 'boom' });
+    expect(events).toEqual(['stuck']);
+  });
+
+  it('turns a question into a saved wait, and goes back to work once it is answered', async () => {
+    await start();
+    engine!.setAgentRepo(repo);
+    const agent = await launch();
+    const events: string[] = [];
+    engine!.onAgentEvent((e) => events.push(e.kind));
+    const asked = client.askTool('AskUserQuestion', ASK);
+    await until(() => engine!.agentWaits().length === 1, 'the wait');
+    const wait = engine!.agentWaits()[0]!;
+    expect(wait).toMatchObject({ kind: 'question', agentId: agent.id });
+    expect(engine!.agents()[0]!.state).toBe('needs-you');
+    expect(events).toEqual(['needs-you']);
+    const id = (wait as { question: PendingQuestion }).question.id;
+    await engine!.answerAgentWait(id, { kind: 'question', answers: { '¿A o B?': 'B' } });
+    expect(await asked).toMatchObject({ behavior: 'allow', updatedInput: { answers: { '¿A o B?': 'B' } } });
+    expect(engine!.agentWaits()).toEqual([]);
+    expect(engine!.agents()[0]!.state).toBe('working');
+  });
+
+  it('turns a permission request into a saved wait, decided through the approval queue', async () => {
+    await start();
+    engine!.setAgentRepo(repo);
+    await launch();
+    const asked = client.askTool('Bash', { command: 'git push --force' });
+    await until(() => engine!.agentWaits().length === 1, 'the wait');
+    const wait = engine!.agentWaits()[0]!;
+    expect(wait.kind).toBe('approval');
+    expect(engine!.agents()[0]!.state).toBe('needs-you');
+    const id = wait.kind === 'approval' ? wait.approval.id : '';
+    await engine!.answerAgentWait(id, { kind: 'approval', decision: { kind: 'allow-once' } });
+    expect(await asked).toEqual({ behavior: 'allow' });
+    expect(engine!.agentWaits()).toEqual([]);
+    expect(engine!.agents()[0]!.state).toBe('working');
+  });
+
+  it('keeps an unanswered question across a restart and resumes the session with the answer', async () => {
+    await start();
+    engine!.setAgentRepo(repo);
+    const agent = await launch();
+    void client.askTool('AskUserQuestion', ASK);
+    await until(() => engine!.agentWaits().length === 1, 'the wait');
+    await transcript('s-agent', agent.cwd!);
+    await restart();
+    expect(engine!.agents()[0]!.state).toBe('interrupted');
+    const waits = engine!.agentWaits();
+    expect(waits).toHaveLength(1);
+    expect(engine!.runState().questions).toEqual([]); // shown from the store, not asked again
+    const id = (waits[0] as { question: PendingQuestion }).question.id;
+    await engine!.answerAgentWait(id, { kind: 'question', answers: { '¿A o B?': 'B' } });
+    expect(client.starts[0]).toMatchObject({ sessionId: 's-agent', cwd: agent.cwd });
+    await until(() => client.received.length > 0, 'the answer to reach the session');
+    expect(client.received[0]!.text).toBe('Respuesta a tu pregunta «¿A o B?»: B');
+    expect(engine!.agentWaits()).toEqual([]);
+    expect(engine!.agents()[0]!.state).toBe('working');
+  });
+
+  it('after a restart, an approved permission is told to the session and remembered for it', async () => {
+    await start();
+    engine!.setAgentRepo(repo);
+    const agent = await launch();
+    void client.askTool('Bash', { command: 'git push --force' });
+    await until(() => engine!.agentWaits().length === 1, 'the wait');
+    await transcript('s-agent', agent.cwd!);
+    await restart();
+    const w = engine!.agentWaits()[0]!;
+    await engine!.answerAgentWait(w.kind === 'approval' ? w.approval.id : '', { kind: 'approval', decision: { kind: 'allow-once' } });
+    await until(() => client.received.length > 0, 'the answer to reach the session');
+    expect(client.received[0]!.text).toBe('Te doy permiso para: git push --force. Continúa.');
+    expect(await client.askTool('Bash', { command: 'git push --force' })).toEqual({ behavior: 'allow' });
+    expect(engine!.agents()[0]!.state).toBe('working');
+  });
+
+  it('after a restart, a denied permission is told to the session', async () => {
+    await start();
+    engine!.setAgentRepo(repo);
+    const agent = await launch();
+    void client.askTool('Bash', { command: 'git push --force' });
+    await until(() => engine!.agentWaits().length === 1, 'the wait');
+    await transcript('s-agent', agent.cwd!);
+    await restart();
+    const w = engine!.agentWaits()[0]!;
+    await engine!.answerAgentWait(w.kind === 'approval' ? w.approval.id : '', { kind: 'approval', decision: { kind: 'deny' } });
+    await until(() => client.received.length > 0, 'the answer to reach the session');
+    expect(client.received[0]!.text).toBe('No te doy permiso para: git push --force. Sigue sin ello.');
+    expect(engine!.agentWaits()).toEqual([]);
+  });
+
+  it('resumes an interrupted agent in the same session, and only an interrupted or stuck one', async () => {
+    await start();
+    engine!.setAgentRepo(repo);
+    const agent = await launch();
+    await transcript('s-agent', agent.cwd!);
+    await restart();
+    expect(engine!.agents()[0]!.state).toBe('interrupted');
+    await engine!.resumeAgent(agent.id);
+    await until(() => client.received.length > 0, 'the message to reach the session');
+    expect(client.starts[0]).toMatchObject({ sessionId: 's-agent', cwd: agent.cwd });
+    expect(client.received[0]!.text).toBe('Se cerró la app mientras trabajabas. Continúa donde lo dejaste.');
+    expect(engine!.agents()[0]!.state).toBe('working');
+    await expect(engine!.resumeAgent(agent.id)).rejects.toThrow();
+  });
+
+  it('sends feedback as is to a finished agent and sets it working; not while it works', async () => {
+    await start();
+    engine!.setAgentRepo(repo);
+    const agent = await launch();
+    await expect(engine!.feedback(agent.id, 'Cambia X')).rejects.toThrow();
+    gh.found = PR;
+    client.assistant('m1', 'Listo.');
+    client.result();
+    await until(() => engine!.agents()[0]!.state === 'done', 'done');
+    await transcript('s-agent', agent.cwd!);
+    await restart();
+    expect(engine!.agents()[0]!.state).toBe('done'); // finished work is not cut off by quitting
+    await engine!.feedback(agent.id, 'Cambia X');
+    await until(() => client.received.length > 0, 'the feedback to reach the session');
+    expect(client.starts[0]).toMatchObject({ sessionId: 's-agent', cwd: agent.cwd });
+    expect(client.received[0]!.text).toBe('Cambia X');
+    expect(engine!.agents()[0]!.state).toBe('working');
+  });
+
+  it('marks a done agent merged once its PR merges', async () => {
+    await start({ agentPrPollMs: 10 });
+    engine!.setAgentRepo(repo);
+    await launch();
+    gh.found = PR;
+    client.assistant('m1', 'Listo.');
+    client.result();
+    await until(() => engine!.agents()[0]!.state === 'done', 'done');
+    gh.state = 'MERGED';
+    await until(() => engine!.agents()[0]!.state === 'merged', 'merged');
+  });
+
+  it('retires without touching disk, and deletes the worktree only once retired', async () => {
+    await start();
+    engine!.setAgentRepo(repo);
+    const agent = await launch();
+    await expect(engine!.deleteAgentWorktree(agent.id)).rejects.toThrow();
+    engine!.retireAgent(agent.id);
+    expect(engine!.agents()[0]!.state).toBe('retired');
+    expect(removeWorktree).not.toHaveBeenCalled();
+    removeWorktree.mockRejectedValueOnce(new Error('contains modified or untracked files'));
+    await expect(engine!.deleteAgentWorktree(agent.id)).rejects.toThrow('contains modified or untracked files');
+    await engine!.deleteAgentWorktree(agent.id);
+    expect(removeWorktree).toHaveBeenLastCalledWith(agent.cwd);
+  });
+
+  it('tells agents changes to listeners', async () => {
+    await start();
+    engine!.setAgentRepo(repo);
+    const seen: string[][] = [];
+    engine!.onAgents((a) => seen.push(a.map((x) => x.state)));
+    await launch();
+    expect(seen.at(-1)).toEqual(['working']);
+  });
+
+  it('reports Jira failures as state, never as a throw', async () => {
+    await start();
+    jiraRun = async () => 'not json';
+    expect(await engine!.issues()).toMatchObject({ issues: [], error: expect.stringContaining('Jira no responde') });
+    jiraRun = async () => JSON.stringify([{ key: 'FCT-1', fields: { summary: 'S', status: { name: 'X' } } }]);
+    expect((await engine!.issues()).issues.map((i) => i.key)).toEqual(['FCT-1']);
+  });
+});

@@ -61,7 +61,7 @@ describe('RelayEngine', () => {
       more?: boolean;
       noPr?: boolean;
       gh?: GhClient;
-      worktrees?: { repoRoot(cwd: string): Promise<string | null>; createWorktree(root: string, branch: string): Promise<string> };
+      worktrees?: { repoRoot(cwd: string): Promise<string | null>; createWorktree(root: string, branch: string): Promise<string>; removeWorktree(path: string): Promise<void> };
       createTimeoutMs?: number;
       workState?: () => Promise<import('../src/git/work-state').WorkState>;
       branchWork?: () => Promise<import('../src/git/branch-work').BranchWork>;
@@ -503,6 +503,7 @@ describe('RelayEngine', () => {
         created.push(dir);
         return dir;
       },
+      removeWorktree: async () => undefined,
     };
   }
 

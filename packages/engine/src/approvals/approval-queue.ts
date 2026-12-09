@@ -111,6 +111,14 @@ export class ApprovalQueue extends EventEmitter<QueueEvents> {
     }
   }
 
+  /** Allows again what an approval asked by an earlier run asked for, as `allow-pattern` would have. */
+  allowLike(a: PendingApproval): void {
+    const verdict = classifyToolUse(a.toolName, a.input, a.cwd, a.reason === 'blocked-path' ? a.summary : undefined);
+    if (verdict.outcome !== 'ask') return;
+    this.remember(a.sessionId, verdict.patternKey);
+    this.store?.allowPattern(a.sessionId, verdict.patternKey);
+  }
+
   pending(): PendingApproval[] {
     return [...this.waiting.values()].map((w) => w.approval);
   }

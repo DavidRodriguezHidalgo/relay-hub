@@ -33,4 +33,9 @@ describe('JiraClient', () => {
     const run = vi.fn(async () => { throw new Error('unauthorized'); });
     await expect(new JiraClient({ run }).listAssigned()).rejects.toThrow('Jira no responde: unauthorized. Comprueba «acli jira auth status» en la terminal.');
   });
+
+  it('explains how to fix acli when it answers with something other than JSON', async () => {
+    const run = vi.fn(async () => 'Error: not logged in');
+    await expect(new JiraClient({ run }).issue('FCT-1')).rejects.toThrow(/^Jira no responde: .*Comprueba «acli jira auth status» en la terminal\.$/);
+  });
 });

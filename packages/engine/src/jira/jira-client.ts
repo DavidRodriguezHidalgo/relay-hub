@@ -42,16 +42,12 @@ export class JiraClient {
   }
 
   async listAssigned(): Promise<JiraIssue[]> {
-    const raw = JSON.parse(
-      await this.acli(['jira', 'workitem', 'search', '--jql', ASSIGNED_JQL, '--fields', 'key,summary,status', '--limit', '50', '--json']),
-    ) as RawIssue[];
+    const raw = await this.acli<RawIssue[]>(['jira', 'workitem', 'search', '--jql', ASSIGNED_JQL, '--fields', 'key,summary,status', '--limit', '50', '--json']);
     return raw.map((r) => this.toIssue(r));
   }
 
   async issue(key: string): Promise<JiraIssueDetail> {
-    const raw = JSON.parse(
-      await this.acli(['jira', 'workitem', 'view', key, '--fields', 'summary,status,description', '--json']),
-    ) as RawIssue;
+    const raw = await this.acli<RawIssue>(['jira', 'workitem', 'view', key, '--fields', 'summary,status,description', '--json']);
     return { ...this.toIssue(raw), description: adfToText(raw.fields.description) };
   }
 
@@ -59,9 +55,10 @@ export class JiraClient {
     return { key: r.key, summary: r.fields.summary, status: r.fields.status.name, url: `https://${this.site}/browse/${r.key}` };
   }
 
-  private async acli(args: string[]): Promise<string> {
+  /** Runs acli and parses its JSON; any failure, unreadable output included, gets the same advice. */
+  private async acli<T>(args: string[]): Promise<T> {
     try {
-      return await this.run(args);
+      return JSON.parse(await this.run(args)) as T;
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err);
       throw new Error(`Jira no responde: ${message}. Comprueba «acli jira auth status» en la terminal.`);

@@ -5,7 +5,8 @@ import type { SessionStore } from '../store/session-store';
 
 const IN_FLIGHT: AgentState[] = ['starting', 'working', 'needs-you'];
 
-const waitId = (w: AgentWait): string => (w.kind === 'question' ? w.question.id : w.approval.id);
+/** The question or approval id an agent wait is kept under. */
+export const agentWaitId = (w: AgentWait): string => (w.kind === 'question' ? w.question.id : w.approval.id);
 
 /** The agents (one per Jira issue) and what each is waiting on, persisted in the store. */
 export class AgentDesk extends EventEmitter<{ changed: [Agent[]] }> {
@@ -69,7 +70,7 @@ export class AgentDesk extends EventEmitter<{ changed: [Agent[]] }> {
   }
 
   addWait(w: AgentWait): void {
-    this.store.saveWait(waitId(w), w);
+    this.store.saveWait(agentWaitId(w), w);
   }
 
   removeWait(id: string): void {

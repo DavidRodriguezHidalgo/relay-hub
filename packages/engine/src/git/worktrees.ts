@@ -96,3 +96,10 @@ export async function createWorktree(root: string, branch: string): Promise<stri
   await addWorktree(root, dir, ['-b', branch, dir, `origin/${base}`], branch);
   return dir;
 }
+
+/** Removes a worktree; git refuses, and so does this, when it holds changes not committed. */
+export async function removeWorktree(path: string): Promise<void> {
+  const root = await repoRoot(path);
+  if (root === null) throw new Error(`${path} is not a git worktree`);
+  await git(root, ['worktree', 'remove', path]);
+}

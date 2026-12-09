@@ -1,9 +1,9 @@
 import { randomUUID } from 'node:crypto';
 import { access, readFile, realpath, stat } from 'node:fs/promises';
-import { basename, isAbsolute, resolve } from 'node:path';
-import { readFileSync } from 'node:fs';
+import { basename, isAbsolute, join, resolve } from 'node:path';
+import { existsSync, readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
-import { type ApprovalDecision, type PrEvent, type PrWatch, type SessionState, type DeliveryMode, type Invocable, type MessageOrigin, type RunnerEvent, type RunState, type SessionSummary, type TranscriptEntry, type UpdateCheck, type ModelChoice, type SessionStatus, type Accomplished, type Screenshot, type ContextUse, type AccountUsage, type SessionFailure, type NewSessionModel, type RelaySettings, type MeetingReminder, type MeetingsState } from '@relay/shared';
+import { type ApprovalDecision, type PrEvent, type PrWatch, type SessionState, type DeliveryMode, type Invocable, type MessageOrigin, type RunnerEvent, type RunState, type SessionSummary, type TranscriptEntry, type UpdateCheck, type ModelChoice, type SessionStatus, type Accomplished, type Screenshot, type ContextUse, type AccountUsage, type SessionFailure, type NewSessionModel, type RelaySettings, type MeetingReminder, type MeetingsState, type Agent, type AgentWait, type IssuesState } from '@relay/shared';
 import { MeetingWatcher, type ReadCalendar } from './meetings/meeting-watcher';
 import { ApprovalQueue } from './approvals/approval-queue';
 import { QuestionQueue } from './questions/question-queue';
@@ -12,7 +12,11 @@ import { branchWork, commitsInSpan, type BranchWork } from './git/branch-work';
 import { attribute, filesOf, filesWrittenIn, spanOf, COMMITS_SHOWN, FILES_SHOWN } from './attribution/session-work';
 import { workState, type WorkState } from './git/work-state';
 import { SessionIndex } from './index/session-index';
-import { createWorktree, repoRoot } from './git/worktrees';
+import { createWorktree, removeWorktree, repoRoot } from './git/worktrees';
+import { AgentDesk, agentWaitId } from './agents/agent-desk';
+import { agentBranch, agentPrompt } from './agents/agent-prompt';
+import { turnOutcome } from './agents/turn-outcome';
+import { JiraClient } from './jira/jira-client';
 import { ExecGhClient, repoFromPrUrl, type GhClient, type PrRef } from './pr/gh-client';
 import { PrWatcher } from './pr/pr-watcher';
 import type { AgentClient } from './runner/agent-client';
@@ -71,6 +75,17 @@ const DEFAULT_MEETING_LEAD_MINUTES = 5;
 const USAGE_CACHE_MS = 60_000;
 
 const DEFAULT_IDLE_TIMEOUT_MS = 10 * 60 * 1_000;
+
+/** Meta key for the repo agents make their worktrees in. */
+const AGENT_REPO_KEY = 'settings.agentRepo';
+/** How often done agents' PRs are checked for a merge. */
+const DEFAULT_AGENT_PR_POLL_MS = 300_000;
+const AGENT_RESUME_TEXT = 'Se cerró la app mientras trabajabas. Continúa donde lo dejaste.';
+const AGENT_FEEDBACK_STATES: Agent['state'][] = ['done', 'needs-you', 'merged'];
+const AGENT_RESUME_STATES: Agent['state'][] = ['interrupted', 'stuck'];
+
+/** Something about an agent worth telling the user. */
+export type AgentEvent = { kind: 'needs-you' | 'done' | 'stuck'; agent: Agent };
 /**
  * Refuses to start where there is nothing to work in.
  *
@@ -113,12 +128,17 @@ export interface RelayEngineOptions {
   hiddenCwds?: string[];
   /** Reads the user's calendar; without it there is no meeting watcher and the calendar reads as unavailable. */
   readCalendar?: ReadCalendar;
+  /** Reads Jira; the real one shells out to acli. */
+  jira?: JiraClient;
+  /** How often done agents' PRs are checked for a merge. */
+  agentPrPollMs?: number;
 }
 
 /** Git operations createSession needs; injectable for tests. */
 export interface Worktrees {
   repoRoot(cwd: string): Promise<string | null>;
   createWorktree(root: string, branch: string): Promise<string>;
+  removeWorktree(path: string): Promise<void>;
 }
 
 export interface Project {
@@ -158,6 +178,10 @@ export class RelayEngine {
   private usage: { at: number; value: AccountUsage } | null = null;
   private meetingWatcher: MeetingWatcher | null = null;
   private readonly meetingListeners = new Set<(s: MeetingsState) => void>();
+  private readonly desk: AgentDesk;
+  private jira = new JiraClient();
+  private readonly agentEventListeners = new Set<(e: AgentEvent) => void>();
+  private agentPrTimer: NodeJS.Timeout | null = null;
 
   private constructor(
     private readonly store: SessionStore,
@@ -189,6 +213,11 @@ export class RelayEngine {
     questions.setMaxListeners(0);
     questions.on('pending', (question) => this.publish({ type: 'question', question }));
     questions.on('resolved', (questionId) => this.publish({ type: 'question-resolved', questionId }));
+    this.desk = new AgentDesk(store, now);
+    approvals.on('pending', (approval) => this.agentWaiting(approval.sessionId, (agentId) => ({ kind: 'approval', agentId, approval })));
+    approvals.on('resolved', (approvalId) => this.agentWaitSettled(approvalId));
+    questions.on('pending', (question) => this.agentWaiting(question.sessionId, (agentId) => ({ kind: 'question', agentId, question })));
+    questions.on('resolved', (questionId) => this.agentWaitSettled(questionId));
   }
 
   static async start(opts: RelayEngineOptions): Promise<RelayEngine> {
@@ -211,13 +240,18 @@ export class RelayEngine {
       opts.registry ?? new ClaudeSessionRegistry(),
       opts.gh ?? new ExecGhClient(),
       opts.prPollIntervalMs,
-      opts.worktrees ?? { repoRoot, createWorktree },
+      opts.worktrees ?? { repoRoot, createWorktree, removeWorktree },
       opts.createTimeoutMs ?? DEFAULT_CREATE_TIMEOUT_MS,
     );
     for (const dir of opts.hiddenCwds ?? []) {
       engine.hidden.add(resolve(dir));
       engine.hidden.add(await realpath(dir).catch(() => resolve(dir)));
     }
+    // nothing runs yet, so whatever was in flight when the app last quit was cut off
+    engine.desk.interruptAll();
+    if (opts.jira) engine.jira = opts.jira;
+    engine.agentPrTimer = setInterval(() => void engine.pollAgentPrs(), opts.agentPrPollMs ?? DEFAULT_AGENT_PR_POLL_MS);
+    engine.agentPrTimer.unref?.();
     engine.pruneWatches();
     engine.watcher.start();
     engine.updates = opts.updates ?? null;
@@ -463,7 +497,196 @@ export class RelayEngine {
       claudeDefaultModel: claudeDefaultModel(homedir(), (path) => readFileSync(path, 'utf8')),
       claudeSettingsPath: claudeSettingsPath(homedir()),
       meetingLeadMinutes: this.meetingLeadMinutes(),
+      agentRepo: this.store.getMeta(AGENT_REPO_KEY),
     };
+  }
+
+  /** Null forgets the choice; anything else must be a git checkout. */
+  setAgentRepo(path: string | null): void {
+    if (path !== null && !existsSync(join(path, '.git'))) throw new Error(`${path} no es un repo git`);
+    this.store.setMeta(AGENT_REPO_KEY, path);
+  }
+
+  /** The user's open Jira issues; a failure comes back in `error`, never as a throw. */
+  async issues(): Promise<IssuesState> {
+    try {
+      return { issues: await this.jira.listAssigned(), error: null };
+    } catch (err) {
+      return { issues: [], error: err instanceof Error ? err.message : String(err) };
+    }
+  }
+
+  agents(): Agent[] {
+    return this.desk.list();
+  }
+
+  /** Questions and permissions agents are waiting on, including those asked before the last restart. */
+  agentWaits(): AgentWait[] {
+    return this.desk.waits();
+  }
+
+  onAgents(listener: (agents: Agent[]) => void): () => void {
+    this.desk.on('changed', listener);
+    return () => this.desk.off('changed', listener);
+  }
+
+  onAgentEvent(listener: (e: AgentEvent) => void): () => void {
+    this.agentEventListeners.add(listener);
+    return () => this.agentEventListeners.delete(listener);
+  }
+
+  /**
+   * Starts an agent on a Jira issue, in a new worktree of the agents' repo.
+   *
+   * Rejects only when no repo is chosen or the issue already has an agent; any later failure
+   * leaves the agent `stuck` with the reason, keeping whatever worktree was made.
+   */
+  async launchAgent(issueKey: string, note: string | null): Promise<Agent> {
+    const repo = this.store.getMeta(AGENT_REPO_KEY);
+    if (!repo) throw new Error('Elige en Ajustes el repo donde trabajan los agentes');
+    // recorded before any await, so a second launch of the same issue is refused
+    const created = this.desk.create({ key: issueKey, summary: issueKey }, note, '');
+    const { id, branch } = this.desk.update(created.id, { branch: agentBranch(issueKey, created.id) });
+    try {
+      const issue = await this.jira.issue(issueKey);
+      this.desk.update(id, { issueTitle: issue.summary });
+      const cwd = await this.worktrees.createWorktree((await this.worktrees.repoRoot(repo)) ?? repo, branch);
+      this.desk.update(id, { cwd });
+      const { sessionId } = await this.createSession({ project: cwd, prompt: agentPrompt(issue, note), origin: 'user', inPlace: true });
+      return this.desk.update(id, { sessionId, state: 'working' });
+    } catch (err) {
+      const failure = describeFailure(err instanceof Error ? err.message : String(err), this.now().toISOString());
+      return this.emitAgentEvent('stuck', this.desk.update(id, { state: 'stuck', failure }));
+    }
+  }
+
+  /** Sends the user's words as they are to an agent that has finished or is waiting on them. */
+  async feedback(agentId: string, text: string): Promise<void> {
+    const agent = this.agentOrThrow(agentId);
+    if (!AGENT_FEEDBACK_STATES.includes(agent.state)) {
+      throw new Error('Solo se le da feedback a un agente terminado, que te necesita o con el PR fusionado');
+    }
+    await this.sendToAgent(agent, text);
+  }
+
+  /** Continues an interrupted or stuck agent in its own session; its waits are answered instead. */
+  async resumeAgent(agentId: string): Promise<void> {
+    const agent = this.agentOrThrow(agentId);
+    if (!AGENT_RESUME_STATES.includes(agent.state)) throw new Error('Solo se retoma un agente interrumpido o atascado');
+    if (this.desk.waits().some((w) => w.agentId === agentId)) throw new Error('Contesta primero lo que el agente tiene pendiente');
+    await this.sendToAgent(agent, AGENT_RESUME_TEXT);
+  }
+
+  /**
+   * Answers what an agent is waiting on. A wait still held by a live run is settled in its queue;
+   * one asked by a run that is gone is told to the agent's session as a message, which resumes it.
+   */
+  async answerAgentWait(
+    waitId: string,
+    answer: { kind: 'question'; answers: Record<string, string> } | { kind: 'approval'; decision: ApprovalDecision },
+  ): Promise<void> {
+    const wait = this.desk.waits().find((w) => agentWaitId(w) === waitId);
+    if (!wait) throw new Error('Esa espera ya no está');
+    let text: string;
+    if (wait.kind === 'question' && answer.kind === 'question') {
+      if (this.questions.pending().some((q) => q.id === waitId)) return this.questions.answer(waitId, answer.answers);
+      text = wait.question.questions
+        .map((q) => `Respuesta a tu pregunta «${q.question}»: ${answer.answers[q.question] ?? ''}`)
+        .join('\n');
+    } else if (wait.kind === 'approval' && answer.kind === 'approval') {
+      if (this.approvals.pending().some((a) => a.id === waitId)) return this.approvals.decide(waitId, answer.decision);
+      const allowed = answer.decision.kind !== 'deny';
+      if (allowed) this.approvals.allowLike(wait.approval);
+      text = allowed
+        ? `Te doy permiso para: ${wait.approval.summary}. Continúa.`
+        : `No te doy permiso para: ${wait.approval.summary}. Sigue sin ello.`;
+    } else {
+      throw new Error(`Esa espera es ${wait.kind === 'question' ? 'una pregunta' : 'un permiso'}`);
+    }
+    // removed only once the session has it, so a failed send leaves the wait on the desk
+    await this.sendToAgent(this.agentOrThrow(wait.agentId), text);
+    this.desk.removeWait(waitId);
+  }
+
+  /** Takes an agent off the floor; its worktree and branch stay on disk. */
+  retireAgent(agentId: string): void {
+    this.agentOrThrow(agentId);
+    this.desk.update(agentId, { state: 'retired' });
+  }
+
+  /** Removes a retired agent's worktree; git refuses when it holds changes not committed. */
+  async deleteAgentWorktree(agentId: string): Promise<void> {
+    const agent = this.agentOrThrow(agentId);
+    if (agent.state !== 'retired') throw new Error('Retira el agente antes de borrar su carpeta');
+    if (!agent.cwd) return;
+    await this.worktrees.removeWorktree(agent.cwd);
+    this.desk.update(agentId, { cwd: null });
+  }
+
+  private agentOrThrow(agentId: string): Agent {
+    const agent = this.desk.get(agentId);
+    if (!agent) throw new Error(`No hay agente ${agentId}`);
+    return agent;
+  }
+
+  private async sendToAgent(agent: Agent, text: string): Promise<void> {
+    if (!agent.sessionId) throw new Error('Este agente no llegó a tener sesión; lánzalo de nuevo');
+    await this.send({ sessionId: agent.sessionId, prompt: text, mode: 'steer', origin: 'user' });
+    this.desk.update(agent.id, { state: 'working', failure: null });
+  }
+
+  private emitAgentEvent(kind: AgentEvent['kind'], agent: Agent): Agent {
+    for (const l of this.agentEventListeners) l({ kind, agent });
+    return agent;
+  }
+
+  /** A question or permission from an agent's session is kept on the desk until it is settled. */
+  private agentWaiting(sessionId: string, wait: (agentId: string) => AgentWait): void {
+    const agent = this.desk.bySession(sessionId);
+    if (!agent || agent.state === 'retired') return;
+    this.desk.addWait(wait(agent.id));
+    this.emitAgentEvent('needs-you', this.desk.update(agent.id, { state: 'needs-you' }));
+  }
+
+  private agentWaitSettled(waitId: string): void {
+    // closing denies whatever is pending; those waits are kept for after the restart
+    if (this.closing) return;
+    const wait = this.desk.waits().find((w) => agentWaitId(w) === waitId);
+    if (!wait) return;
+    this.desk.removeWait(waitId);
+    const agent = this.desk.get(wait.agentId);
+    if (agent?.state === 'needs-you' && !this.desk.waits().some((w) => w.agentId === agent.id)) {
+      this.desk.update(agent.id, { state: 'working' });
+    }
+  }
+
+  /** Judges an agent's finished turn: stuck on error, else done or needs-you from its PR and last words. */
+  private async agentTurnEnded(sessionId: string, end: TurnEnd): Promise<void> {
+    if (this.closing) return;
+    const agent = this.desk.bySession(sessionId);
+    if (!agent || agent.state === 'retired') return;
+    if (end.error) {
+      const failure = describeFailure(end.error, this.now().toISOString(), end.apiError);
+      this.emitAgentEvent('stuck', this.desk.update(agent.id, { state: 'stuck', failure }));
+      return;
+    }
+    const pr = agent.cwd ? await this.gh.findPrForBranch(agent.cwd, agent.branch).catch(() => null) : null;
+    if (this.closing || this.desk.get(agent.id)?.state === 'retired') return;
+    const state = turnOutcome(end.lastText, pr !== null);
+    const next = this.desk.update(agent.id, {
+      state, summary: end.lastText, pr: pr && { repo: pr.repo, number: pr.number, url: pr.url }, failure: null,
+    });
+    this.emitAgentEvent(state, next);
+  }
+
+  /** Done agents whose PR has merged leave the floor as merged. */
+  private async pollAgentPrs(): Promise<void> {
+    for (const a of this.desk.list()) {
+      if (a.state !== 'done' || !a.pr) continue;
+      const pr = await this.gh.viewPr(a.pr.repo, a.pr.number).catch(() => null);
+      if (this.closing) return;
+      if (pr?.state === 'MERGED' && this.desk.get(a.id)?.state === 'done') this.desk.update(a.id, { state: 'merged' });
+    }
   }
 
   meetings(): MeetingsState {
@@ -795,6 +1018,7 @@ export class RelayEngine {
     // set first, so turns interrupted by closing are not recorded as failures
     this.closing = true;
     if (this.externalTimer) clearInterval(this.externalTimer);
+    if (this.agentPrTimer) clearInterval(this.agentPrTimer);
     this.watcher.stop();
     this.meetingWatcher?.stop();
     await Promise.all([...this.runners.values()].map((r) => r.close()));
@@ -871,6 +1095,7 @@ export class RelayEngine {
       }
     });
     runner.on('turn-end', (end) => this.publishTurnEnd(sessionId, end));
+    runner.on('turn-end', (end) => void this.agentTurnEnded(sessionId, end));
     this.runners.set(sessionId, runner);
   }
 

@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
-import { createWorktree, repoRoot, worktreePath } from '../../src/git/worktrees';
+import { createWorktree, removeWorktree, repoRoot, worktreePath } from '../../src/git/worktrees';
 
 const run = promisify(execFile);
 const env = { ...process.env, GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@t', GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@t' };
@@ -103,5 +103,15 @@ describe('worktrees', () => {
     await run("git", ["-C", sup, "-c", "protocol.file.allow=always", "submodule", "add", "-q", join(root, "origin.git"), "mod"], { env });
     expect(await repoRoot(join(sup, "mod"))).toBe(join(sup, "mod"));
     expect(await repoRoot(join(root, "origin.git"))).toBeNull();
+  });
+
+  it("removes a clean worktree, and refuses one with changes not committed", async () => {
+    const clean = await createWorktree(clone, "feat/gone");
+    await removeWorktree(clean);
+    await expect(stat(clean)).rejects.toThrow();
+    const dirty = await createWorktree(clone, "feat/dirty");
+    await writeFile(join(dirty, "wip.txt"), "x");
+    await expect(removeWorktree(dirty)).rejects.toThrow(/untracked|modified/);
+    expect((await stat(dirty)).isDirectory()).toBe(true);
   });
 });
