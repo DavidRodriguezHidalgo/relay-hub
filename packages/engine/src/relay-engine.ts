@@ -124,6 +124,8 @@ export interface RelayEngineOptions {
   agentPrPollMs?: number;
   /** Runs gh and acli for the connection checks; the real one shells out. */
   runCommand?: RunCommand;
+  /** How long a connection check waits for a fresh calendar read before reporting the access it last read. */
+  calendarCheckWaitMs?: number;
 }
 
 /** Git operations createSession needs; injectable for tests. */
@@ -140,6 +142,7 @@ export interface Project {
 }
 
 const DEFAULT_CREATE_TIMEOUT_MS = 60_000;
+const DEFAULT_CALENDAR_CHECK_WAIT_MS = 3_000;
 /** A new session's title until its transcript is indexed: its first prompt, shortened. */
 const NEW_TITLE_MAX = 80;
 
@@ -171,6 +174,7 @@ export class RelayEngine {
   private readonly desk: AgentDesk;
   private jira = new JiraClient();
   private runCommand: RunCommand = execRunCommand;
+  private calendarCheckWaitMs = DEFAULT_CALENDAR_CHECK_WAIT_MS;
   private readonly agentEventListeners = new Set<(e: AgentEvent) => void>();
   private agentPrTimer: NodeJS.Timeout | null = null;
 
@@ -237,6 +241,7 @@ export class RelayEngine {
     engine.desk.interruptAll();
     if (opts.jira) engine.jira = opts.jira;
     if (opts.runCommand) engine.runCommand = opts.runCommand;
+    if (opts.calendarCheckWaitMs !== undefined) engine.calendarCheckWaitMs = opts.calendarCheckWaitMs;
     engine.agentPrTimer = setInterval(() => void engine.pollAgentPrs(), opts.agentPrPollMs ?? DEFAULT_AGENT_PR_POLL_MS);
     engine.agentPrTimer.unref?.();
     engine.prDesk.start();
@@ -540,10 +545,17 @@ export class RelayEngine {
     return this.meetingWatcher?.state() ?? { access: 'unavailable', next: null, leadMinutes: this.meetingLeadMinutes(), error: null };
   }
 
-  /** Runs gh and acli and reads the calendar access each time it is called. */
-  async connections(): Promise<ConnectionsState> {
-    await this.meetingWatcher?.refresh();
-    return checkConnections(this.runCommand, this.meetings().access);
+  /** Runs gh and acli and reads the calendar access each time it is called; a slow calendar read leaves the access it last read. */
+  connections(): Promise<ConnectionsState> {
+    let timer: NodeJS.Timeout | undefined;
+    const waited = new Promise<void>((done) => {
+      timer = setTimeout(done, this.calendarCheckWaitMs);
+    });
+    const calendar = Promise.race([this.meetingWatcher?.refresh(), waited]).then(() => {
+      clearTimeout(timer);
+      return this.meetings().access;
+    });
+    return checkConnections(this.runCommand, calendar);
   }
 
   onMeetings(listener: (s: MeetingsState) => void): () => void {

@@ -45,10 +45,11 @@ async function loggedIn(run: RunCommand, cmd: string, args: string[], installFix
   }
 }
 
-export async function checkConnections(run: RunCommand, calendar: CalendarAccess): Promise<ConnectionsState> {
-  const [gh, acli] = await Promise.all([
+export async function checkConnections(run: RunCommand, calendar: CalendarAccess | Promise<CalendarAccess>): Promise<ConnectionsState> {
+  const [access, gh, acli] = await Promise.all([
+    calendar,
     loggedIn(run, 'gh', ['auth', 'status', '--hostname', 'github.com'], 'brew install gh', 'Ejecuta gh auth login'),
     loggedIn(run, 'acli', ['jira', 'auth', 'status'], 'brew tap atlassian/homebrew-acli && brew install acli', 'Ejecuta acli jira auth login'),
   ]);
-  return { calendar: CALENDAR[calendar], gh, acli };
+  return { calendar: CALENDAR[access], gh, acli };
 }
