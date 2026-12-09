@@ -6,6 +6,7 @@ import { homedir } from 'node:os';
 import { type ApprovalDecision, type PrEvent, type PrWatch, type SessionState, type DeliveryMode, type Invocable, type MessageOrigin, type RunnerEvent, type RunState, type SessionSummary, type TranscriptEntry, type UpdateCheck, type ModelChoice, type SessionStatus, type Accomplished, type Screenshot, type ContextUse, type AccountUsage, type SessionFailure, type NewSessionModel, type RelaySettings, type MeetingReminder, type MeetingsState } from '@relay/shared';
 import { MeetingWatcher, type ReadCalendar } from './meetings/meeting-watcher';
 import { ApprovalQueue } from './approvals/approval-queue';
+import { QuestionQueue } from './questions/question-queue';
 import { ExecGitInfoProvider, type GitInfoProvider } from './git/git-info';
 import { branchWork, commitsInSpan, type BranchWork } from './git/branch-work';
 import { attribute, filesOf, filesWrittenIn, spanOf, COMMITS_SHOWN, FILES_SHOWN } from './attribution/session-work';
@@ -163,6 +164,7 @@ export class RelayEngine {
     private readonly index: SessionIndex,
     private readonly agent: AgentClient,
     private readonly approvals: ApprovalQueue,
+    private readonly questions: QuestionQueue,
     private readonly now: () => Date,
     private readonly idleTimeoutMs: number,
     private readonly registry: SessionRegistry,
@@ -184,6 +186,9 @@ export class RelayEngine {
     approvals.on('resolved', (approvalId, decision) =>
       this.publish({ type: 'approval-resolved', approvalId, decision }),
     );
+    questions.setMaxListeners(0);
+    questions.on('pending', (question) => this.publish({ type: 'question', question }));
+    questions.on('resolved', (questionId) => this.publish({ type: 'question-resolved', questionId }));
   }
 
   static async start(opts: RelayEngineOptions): Promise<RelayEngine> {
@@ -200,6 +205,7 @@ export class RelayEngine {
       index,
       opts.agent ?? new SdkAgentClient(),
       new ApprovalQueue(store),
+      new QuestionQueue(),
       opts.now ?? (() => new Date()),
       opts.idleTimeoutMs ?? DEFAULT_IDLE_TIMEOUT_MS,
       opts.registry ?? new ClaudeSessionRegistry(),
@@ -288,7 +294,9 @@ export class RelayEngine {
       fork: true,
       persist: false,
       canUseTool: (toolName, args, blockedPath, signal) =>
-        this.approvals.request({ sessionId, toolName, input: args, cwd, blockedPath, signal }),
+        toolName === 'AskUserQuestion'
+          ? this.questions.ask(sessionId, args, signal)
+          : this.approvals.request({ sessionId, toolName, input: args, cwd, blockedPath, signal }),
       needsApproval: (toolName, args) => this.approvals.needsApproval({ sessionId, toolName, input: args, cwd }),
     });
     const asked = this.now().toISOString();
@@ -627,6 +635,7 @@ export class RelayEngine {
       cwd,
       client: this.agent,
       approvals: this.approvals,
+      questions: this.questions,
       profile: { kind: 'session' },
       // always asked for, so a new session never inherits whatever a past /model command saved
       model,
@@ -733,6 +742,10 @@ export class RelayEngine {
     return true;
   }
 
+  answer(questionId: string, answers: Record<string, string>): void {
+    this.questions.answer(questionId, answers);
+  }
+
   decide(approvalId: string, decision: ApprovalDecision): void {
     this.approvals.decide(approvalId, decision);
   }
@@ -768,6 +781,7 @@ export class RelayEngine {
     return {
       states,
       approvals: this.approvals.pending(),
+      questions: this.questions.pending(),
       watches: this.watcher.list(),
       gh: this.watcher.ghStatus,
       external: this.external,
@@ -809,6 +823,7 @@ export class RelayEngine {
       cwd: session.cwd,
       client: this.agent,
       approvals: this.approvals,
+      questions: this.questions,
       model: this.store.getMeta(modelKey(sessionId)) ?? undefined,
     });
     this.wire(runner, session);

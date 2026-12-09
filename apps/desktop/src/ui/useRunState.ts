@@ -50,6 +50,9 @@ function apply(v: RunView, event: RunnerEvent): RunView {
             };
           case 'approval':
             return { ...v, approvals: [...v.approvals, event.approval] };
+          case 'question':
+          case 'question-resolved':
+            return v; // no question UI yet; RunState.questions carries them
           case 'approval-resolved':
             return { ...v, approvals: v.approvals.filter((a) => a.id !== event.approvalId) };
           case 'watch': {

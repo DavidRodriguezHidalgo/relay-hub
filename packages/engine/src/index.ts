@@ -21,6 +21,7 @@ export type {
   AgentStartOptions,
   CanUseToolFn,
 } from './runner/agent-client';
+export { QuestionQueue } from './questions/question-queue';
 export { SessionRunner } from './runner/session-runner';
 export type { SessionRunnerOptions, TurnEnd } from './runner/session-runner';
 export { SessionBusyError } from './runner/session-busy-error';

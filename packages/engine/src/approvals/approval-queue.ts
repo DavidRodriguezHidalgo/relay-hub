@@ -9,7 +9,7 @@ export interface AllowedPatternStore {
   allowPattern(sessionId: string, patternKey: string): void;
 }
 
-export type PermissionOutcome = { behavior: 'allow' } | { behavior: 'deny'; message: string };
+export type PermissionOutcome = { behavior: 'allow'; updatedInput?: Record<string, unknown> } | { behavior: 'deny'; message: string };
 
 export interface ApprovalRequest {
   sessionId: string;

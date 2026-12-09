@@ -32,7 +32,7 @@ describe('App', () => {
       send: vi.fn().mockResolvedValue('msg-1'),
       interrupt: vi.fn().mockResolvedValue(undefined),
       decide: vi.fn().mockResolvedValue(undefined),
-      runState: vi.fn().mockResolvedValue({ states: {}, approvals: [], watches: [], gh: { state: 'ok' }, external: {}, queue: {} }),
+      runState: vi.fn().mockResolvedValue({ states: {}, approvals: [], questions: [], watches: [], gh: { state: 'ok' }, external: {}, queue: {} }),
       onRunnerEvent: vi.fn(() => () => undefined),
       watchCreate: vi.fn(),
       watchDelete: vi.fn().mockResolvedValue(undefined),
@@ -161,7 +161,7 @@ describe('App', () => {
       emit!({ type: 'state', sessionId: 'a', state: 'running', error: null });
     });
     await act(async () => {
-      resolveSnapshot({ states: { a: { state: 'idle', error: null } }, approvals: [], watches: [], gh: { state: 'ok' }, external: {}, queue: {} });
+      resolveSnapshot({ states: { a: { state: 'idle', error: null } }, approvals: [], questions: [], watches: [], gh: { state: 'ok' }, external: {}, queue: {} });
     });
     expect(screen.getByLabelText('Session panel')).toHaveTextContent('running');
   });
@@ -405,7 +405,7 @@ describe('App collisions', () => {
       getTranscript: vi.fn().mockResolvedValue([]),
       onSessionsChanged: vi.fn(() => () => undefined),
       send: vi.fn(), interrupt: vi.fn(), decide: vi.fn(),
-      runState: vi.fn().mockResolvedValue({ states: {}, approvals: [], watches: [], gh: { state: 'ok' }, external: {}, queue: {} }),
+      runState: vi.fn().mockResolvedValue({ states: {}, approvals: [], questions: [], watches: [], gh: { state: 'ok' }, external: {}, queue: {} }),
       onRunnerEvent: vi.fn(() => () => undefined),
       watchCreate: vi.fn(), watchDelete: vi.fn(),
       listProjects: vi.fn().mockResolvedValue([]), createSession: vi.fn(),

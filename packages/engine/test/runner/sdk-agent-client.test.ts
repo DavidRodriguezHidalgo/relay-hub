@@ -54,6 +54,27 @@ describe('SdkAgentClient', () => {
     expect(await o.canUseTool!('mcp__relay__echo', {}, toolOpts)).toEqual({ behavior: 'allow' });
   });
 
+  it('passes updatedInput from an allow outcome to the SDK', async () => {
+    let seen: { options?: Options } | undefined;
+    const fakeQuery = ((args: { options?: Options }) => {
+      seen = args;
+      async function* gen() {}
+      return Object.assign(gen(), { interrupt: async () => undefined });
+    }) as unknown as SdkQueryFn;
+    const run = new SdkAgentClient(fakeQuery).start({
+      sessionId: null,
+      cwd: '/x',
+      input: new AsyncQueue(),
+      canUseTool: async (_t, input) => ({ behavior: 'allow', updatedInput: { ...input, answers: { q: 'a' } } }),
+    });
+    await collect(run.messages);
+    const toolOpts = { signal: new AbortController().signal } as Parameters<NonNullable<Options['canUseTool']>>[2];
+    expect(await seen!.options!.canUseTool!('AskUserQuestion', { questions: [] }, toolOpts)).toEqual({
+      behavior: 'allow',
+      updatedInput: { questions: [], answers: { q: 'a' } },
+    });
+  });
+
   it('passes resume, cwd, acceptEdits and a canUseTool bridge to query(), and maps messages', async () => {
     let seen: Parameters<SdkQueryFn>[0] | null = null;
     let interrupted = false;

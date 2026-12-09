@@ -1,3 +1,4 @@
+import { QuestionQueue } from '../../src/questions/question-queue';
 import { describe, expect, it } from 'vitest';
 import type { LiveEntry, SessionState } from '@relay/shared';
 import { ApprovalQueue } from '../../src/approvals/approval-queue';
@@ -7,7 +8,7 @@ import { FakeAgentClient, tick } from './fake-agent-client';
 function setup(closeTimeoutMs = 5_000) {
   const client = new FakeAgentClient();
   const approvals = new ApprovalQueue();
-  const runner = new SessionRunner({ sessionId: 's1', cwd: '/repo', client, approvals, closeTimeoutMs });
+  const runner = new SessionRunner({ sessionId: 's1', cwd: '/repo', client, approvals, questions: new QuestionQueue(), closeTimeoutMs });
   const states: SessionState[] = [];
   const entries: LiveEntry[] = [];
   runner.on('state', (s) => states.push(s));
@@ -197,7 +198,7 @@ describe('SessionRunner', () => {
     await runner.close();
     expect(client.interrupts).toBe(1);
     // the session is driven again later: what the user allowed is not asked a second time
-    const again = new SessionRunner({ sessionId: 's1', cwd: '/repo', client, approvals });
+    const again = new SessionRunner({ sessionId: 's1', cwd: '/repo', client, approvals, questions: new QuestionQueue() });
     await again.send('y', { mode: 'steer', origin: 'user' });
     await tick();
     const second = client.askTool('Bash', { command: 'git push -f' });
@@ -223,7 +224,7 @@ describe('SessionRunner', () => {
   it('with resume null starts fresh, reports the new session id and resumes it after an error', async () => {
     const client = new FakeAgentClient();
     const approvals = new ApprovalQueue();
-    const runner = new SessionRunner({ sessionId: 'orchestrator', resume: null, cwd: '/o', client, approvals });
+    const runner = new SessionRunner({ sessionId: 'orchestrator', resume: null, cwd: '/o', client, approvals, questions: new QuestionQueue() });
     const ids: string[] = [];
     runner.on('session-id', (id) => ids.push(id));
     await runner.send('hi', { mode: 'steer', origin: 'user' });
@@ -240,7 +241,7 @@ describe('SessionRunner', () => {
 
   it('resetSession makes the next run start fresh', async () => {
     const client = new FakeAgentClient();
-    const runner = new SessionRunner({ sessionId: 'orchestrator', resume: 'old', cwd: '/o', client, approvals: new ApprovalQueue() });
+    const runner = new SessionRunner({ sessionId: 'orchestrator', resume: 'old', cwd: '/o', client, approvals: new ApprovalQueue(), questions: new QuestionQueue() });
     await runner.send('hi', { mode: 'steer', origin: 'user' });
     await tick();
     client.result('gone');

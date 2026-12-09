@@ -15,6 +15,7 @@ export type {
   LiveEntry,
   MessageOrigin,
   PendingApproval,
+  PendingQuestion,
   RunnerEvent,
   RunState,
   SessionState,

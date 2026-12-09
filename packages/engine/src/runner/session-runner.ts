@@ -10,6 +10,7 @@ import type {
 } from '@relay/shared';
 import { explainApiError } from '@relay/shared';
 import type { ApprovalQueue } from '../approvals/approval-queue';
+import type { QuestionQueue } from '../questions/question-queue';
 import type { AgentClient, AgentInput, AgentProfile, AgentRun } from './agent-client';
 import { AsyncQueue } from './async-queue';
 
@@ -18,6 +19,7 @@ export interface SessionRunnerOptions {
   cwd: string;
   client: AgentClient;
   approvals: ApprovalQueue;
+  questions: QuestionQueue;
   /** Session to resume; defaults to `sessionId`. `null` starts a fresh session. */
   resume?: string | null;
   profile?: AgentProfile;
@@ -57,6 +59,7 @@ export class SessionRunner extends EventEmitter<RunnerEvents> {
   private readonly cwd: string;
   private readonly client: AgentClient;
   private readonly approvals: ApprovalQueue;
+  private readonly questions: QuestionQueue;
   private readonly closeTimeoutMs: number;
   private readonly profile: AgentProfile | undefined;
   private resumeId: string | null;
@@ -101,6 +104,7 @@ export class SessionRunner extends EventEmitter<RunnerEvents> {
     this.cwd = opts.cwd;
     this.client = opts.client;
     this.approvals = opts.approvals;
+    this.questions = opts.questions;
     this.closeTimeoutMs = opts.closeTimeoutMs ?? 5_000;
     this.profile = opts.profile;
     this.resumeId = opts.resume === undefined ? opts.sessionId : opts.resume;
@@ -212,6 +216,7 @@ export class SessionRunner extends EventEmitter<RunnerEvents> {
   async interrupt(): Promise<void> {
     if (!this.run) return;
     this.approvals.cancelSession(this.sessionId, 'interrupted');
+    this.questions.cancelSession(this.sessionId, 'interrupted');
     if (this.outstanding.size > 0) this.aborting = new Set(this.outstanding);
     await this.run.interrupt();
   }
@@ -220,6 +225,7 @@ export class SessionRunner extends EventEmitter<RunnerEvents> {
   async close(): Promise<void> {
     this.dropPending();
     this.approvals.cancelSession(this.sessionId, 'session closed');
+    this.questions.cancelSession(this.sessionId, 'session closed');
     this.approvals.off('pending', this.onPending);
     this.approvals.off('resolved', this.onResolved);
     const bounded = (p: Promise<unknown>) =>
@@ -241,7 +247,9 @@ export class SessionRunner extends EventEmitter<RunnerEvents> {
       input: this.input,
       profile: this.profile,
       canUseTool: (toolName, input, blockedPath, signal) =>
-        this.approvals.request({ sessionId: this.sessionId, toolName, input, cwd: this.cwd, blockedPath, signal }),
+        toolName === 'AskUserQuestion'
+          ? this.questions.ask(this.sessionId, input, signal)
+          : this.approvals.request({ sessionId: this.sessionId, toolName, input, cwd: this.cwd, blockedPath, signal }),
       needsApproval: (toolName, input) =>
         this.approvals.needsApproval({ sessionId: this.sessionId, toolName, input, cwd: this.cwd }),
     });
@@ -353,6 +361,7 @@ export class SessionRunner extends EventEmitter<RunnerEvents> {
     if (unanswered.length > 0) this.emit('queue', this.queue);
     this.failing = true;
     this.approvals.cancelSession(this.sessionId, reason);
+    this.questions.cancelSession(this.sessionId, reason);
     this.failing = false;
     this.input?.end();
     this.run = null;

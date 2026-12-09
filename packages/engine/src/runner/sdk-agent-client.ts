@@ -247,7 +247,7 @@ export class SdkAgentClient implements AgentClient {
             ? Promise.resolve({ behavior: 'deny' as const, message: 'The orchestrator may only use Relay tools.' })
             :           opts.canUseTool(toolName, input, blockedPath, signal).then((o) =>
             o.behavior === 'allow'
-              ? { behavior: 'allow' as const }
+              ? { behavior: 'allow' as const, ...(o.updatedInput && { updatedInput: o.updatedInput }) }
               : { behavior: 'deny' as const, message: o.message },
           ),
       },
