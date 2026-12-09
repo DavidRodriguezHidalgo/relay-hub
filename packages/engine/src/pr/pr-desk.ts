@@ -6,11 +6,25 @@ import type { GhClient } from './gh-client';
 export const PR_DESK_POLL_INTERVAL_MS = 300_000;
 
 const SEEN_KEY = 'prDesk.seen';
+/** How many alerted failing commits are remembered. */
+const SEEN_CI_LIMIT = 500;
 
 export interface PrDeskOptions { gh: GhClient; store: SessionStore; intervalMs?: number; now?: () => Date }
 
 /** Identity of one alert: a failing head commit, or an open review request. */
 export const deskKey = (pr: DeskPr): string => (pr.kind === 'ci-failed' ? `ci:${pr.url}@${pr.headOid}` : `review:${pr.url}`);
+
+/**
+ * The keys to remember after a poll. A failing commit stays remembered while CI is re-run, so the
+ * same commit failing again does not alert twice; the last SEEN_CI_LIMIT are kept. A review
+ * request is forgotten once it goes, so one that comes back alerts again.
+ */
+function nextSeen(seen: Set<string> | null, current: string[]): string[] {
+  const ci = [...(seen ?? [])].filter((k) => k.startsWith('ci:') && !current.includes(k));
+  const all = [...ci, ...current];
+  const overflow = all.filter((k) => k.startsWith('ci:')).length - SEEN_CI_LIMIT;
+  return overflow > 0 ? all.slice(overflow) : all;
+}
 
 /** Polls `gh` for the PRs that need the user, and alerts on each one not already alerted. */
 type DeskEvents = { state: [PrDeskState]; alert: [DeskPr] };
@@ -61,8 +75,7 @@ export class PrDesk extends EventEmitter<DeskEvents> {
       this.viewer ??= await this.gh.viewer();
       const prs = await this.gh.deskPrs(this.viewer);
       const seen = this.loadSeen();
-      // keys absent from this poll are dropped, so a PR that returns alerts again
-      this.store.setMeta(SEEN_KEY, JSON.stringify(prs.map(deskKey)));
+      this.store.setMeta(SEEN_KEY, JSON.stringify(nextSeen(seen, prs.map(deskKey))));
       this.current = { prs, error: null, checkedAt: this.now().toISOString() };
       fresh = seen ? prs.filter((pr) => !seen.has(deskKey(pr))) : [];
     } catch (err) {

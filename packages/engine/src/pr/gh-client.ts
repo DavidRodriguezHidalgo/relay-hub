@@ -130,8 +130,8 @@ export class ExecGhClient implements GhClient {
     const { data } = JSON.parse(await this.run([
       'api', 'graphql',
       '-f', `query=${DESK_QUERY}`,
-      '-f', `mine=is:pr is:open author:${viewer} archived:false`,
-      '-f', `review=is:pr is:open user-review-requested:${viewer} archived:false`,
+      '-f', `mine=is:pr is:open author:${viewer} archived:false sort:updated-desc`,
+      '-f', `review=is:pr is:open user-review-requested:${viewer} archived:false sort:updated-desc`,
     ])) as {
       data: { mine: { nodes: GqlPr[] }; review: { nodes: GqlPr[] } };
     };
@@ -145,8 +145,8 @@ export class ExecGhClient implements GhClient {
     const failing: DeskPr[] = data.mine.nodes.flatMap((pr) => {
       const commit = pr.commits?.nodes[0]?.commit;
       const rollup = commit?.statusCheckRollup;
-      // CLEAN means GitHub already considers the PR mergeable: whatever failed is not required
-      if (!commit || !rollup || !isFailingConclusion(rollup.state) || pr.mergeStateStatus === 'CLEAN') return [];
+      // CLEAN and UNSTABLE mean no required check failed: whatever is red is optional
+      if (!commit || !rollup || !isFailingConclusion(rollup.state) || pr.mergeStateStatus === 'CLEAN' || pr.mergeStateStatus === 'UNSTABLE') return [];
       const failingChecks = rollup.contexts.nodes
         .flatMap((c) => {
           if (c.__typename === 'StatusContext') return isFailingConclusion(c.state ?? null) ? [c.context ?? ''] : [];

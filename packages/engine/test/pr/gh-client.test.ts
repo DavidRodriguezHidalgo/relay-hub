@@ -67,8 +67,8 @@ describe('ExecGhClient.deskPrs', () => {
     expect(calls).toHaveLength(1);
     const args = calls[0]!.args;
     expect(args.slice(0, 2)).toEqual(['api', 'graphql']);
-    expect(args).toContain('mine=is:pr is:open author:me archived:false');
-    expect(args).toContain('review=is:pr is:open user-review-requested:me archived:false');
+    expect(args).toContain('mine=is:pr is:open author:me archived:false sort:updated-desc');
+    expect(args).toContain('review=is:pr is:open user-review-requested:me archived:false sort:updated-desc');
     expect(args.find((a) => a.startsWith('query='))).not.toContain('author:me');
   });
 
@@ -88,9 +88,10 @@ describe('ExecGhClient.deskPrs', () => {
     expect((await new ExecGhClient(run).deskPrs('me')).map((p) => [p.kind, p.failingChecks])).toEqual([['ci-failed', ['ci/lint']]]);
   });
 
-  it('skips own PRs that are CLEAN or whose rollup is not FAILURE', async () => {
+  it('skips own PRs that are CLEAN or UNSTABLE (only optional checks red), or whose rollup is not FAILURE', async () => {
     const { run } = fake(reply([
       mine({ mergeStateStatus: 'CLEAN' }),
+      mine({ number: 4, mergeStateStatus: 'UNSTABLE' }),
       mine({ number: 6 }, { state: 'SUCCESS', contexts: { nodes: [] } }),
       mine({ number: 7 }, { state: 'PENDING', contexts: { nodes: [] } }),
       mine({ number: 8 }, null),

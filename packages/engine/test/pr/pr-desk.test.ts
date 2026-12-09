@@ -75,6 +75,44 @@ describe('PrDesk', () => {
     expect(alerts).toEqual([red({ headOid: 'a2' })]);
   });
 
+  it('does not alert again when a re-run fails once more on the same head commit', async () => {
+    const { gh, desk, alerts } = setup();
+    gh.prs = [];
+    await desk.poll();
+    gh.prs = [red()];
+    await desk.poll();
+    gh.prs = []; // the re-run is in progress, so CI is not red
+    await desk.poll();
+    gh.prs = [red()];
+    await desk.poll();
+    expect(alerts).toEqual([red()]);
+  });
+
+  it('alerts for a new head commit that fails after CI went green', async () => {
+    const { gh, desk, alerts } = setup();
+    gh.prs = [red()];
+    await desk.poll();
+    gh.prs = [];
+    await desk.poll();
+    gh.prs = [red({ headOid: 'a2' })];
+    await desk.poll();
+    expect(alerts).toEqual([red({ headOid: 'a2' })]);
+  });
+
+  it('remembers the last 500 failing commits', async () => {
+    const { gh, store, desk } = setup();
+    gh.prs = [];
+    await desk.poll();
+    for (let i = 0; i < 501; i += 1) {
+      gh.prs = [red({ headOid: `c${i}` })];
+      await desk.poll();
+    }
+    const seen = JSON.parse(store.getMeta('prDesk.seen')!) as string[];
+    expect(seen).toHaveLength(500);
+    expect(seen).not.toContain(deskKey(red({ headOid: 'c0' })));
+    expect(seen).toContain(deskKey(red({ headOid: 'c500' })));
+  });
+
   it('alerts again for a review that went away and came back', async () => {
     const { gh, desk, alerts } = setup();
     gh.prs = [review()];
