@@ -1,9 +1,15 @@
 import { _electron as electron, expect, test } from '@playwright/test';
 import { copyFile, mkdir, mkdtemp } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { delimiter, join, resolve } from 'node:path';
 
 const fixtures = resolve(__dirname, '../../../packages/engine/test/fixtures');
+// the app sees a stub `acli` first, so no test reaches the real Jira
+const env = (root: string) => ({
+  ...process.env,
+  PATH: `${resolve(__dirname, 'fixtures/bin')}${delimiter}${process.env.PATH ?? ''}`,
+  RELAY_PROJECTS_DIR: join(root, 'projects'),
+});
 
 async function launchWithFixtures(names: string[]) {
   const root = await mkdtemp(join(tmpdir(), 'relay-e2e-'));
@@ -12,7 +18,7 @@ async function launchWithFixtures(names: string[]) {
   return electron.launch({
     // its own data directory: a test must not read or write the real app's settings
     args: [resolve(__dirname, '../.vite/build/main.js'), `--user-data-dir=${join(root, 'userData')}`],
-    env: { ...process.env, RELAY_PROJECTS_DIR: join(root, 'projects') },
+    env: env(root),
   });
 }
 
@@ -30,6 +36,7 @@ test('the ＋ seat opens the issue picker', async () => {
   const page = await app.firstWindow();
   await page.getByRole('region', { name: 'Zona de agentes' }).getByRole('button', { name: /Lanzar agente/ }).click();
   await expect(page.getByLabel('Instrucciones (opcional)')).toBeVisible();
+  await expect(page.getByText('DEMO-1')).toBeVisible();
   await app.close();
 });
 
@@ -72,7 +79,7 @@ test('the allow-all toggle ticks, sticks, and survives a restart', async () => {
   const launch = () =>
     electron.launch({
       args: [resolve(__dirname, '../.vite/build/main.js'), `--user-data-dir=${join(root, 'userData')}`],
-      env: { ...process.env, RELAY_PROJECTS_DIR: join(root, 'projects') },
+      env: env(root),
     });
 
   const app = await launch();
