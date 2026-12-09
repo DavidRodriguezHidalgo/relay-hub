@@ -1,12 +1,13 @@
 import { _electron as electron, test, type Page } from '@playwright/test';
-import type { Agent, AgentWait, AccountUsage, CalendarEvent } from '@relay/shared';
+import { IPC, type Agent, type AgentWait, type AccountUsage, type CalendarEvent } from '@relay/shared';
 import { execFileSync } from 'node:child_process';
 import { mkdir, rm, writeFile } from 'node:fs/promises';
 import { delimiter, join, resolve } from 'node:path';
 
 // Records docs/media/office.gif: RECORD_README_GIF=1 pnpm --filter @relay/desktop test:e2e readme-gif
-// Everything on screen is demo data: stub gh, acli and calendar, a throwaway HOME, and agents pushed
-// over IPC rather than run, so nothing reaches a real account and no agent opens a branch or a PR.
+// Everything on screen is demo data: stub gh, acli and calendar, a throwaway HOME, no git fetch
+// (GIT_ALLOW_PROTOCOL), no Claude Code process (RELAY_NO_AGENT_RUNTIME), and agents pushed over IPC
+// rather than run, so nothing reaches a real account and no agent opens a branch or a PR.
 test.skip(!process.env.RECORD_README_GIF, 'records the README GIF only when RECORD_README_GIF is set');
 
 const root = '/tmp/relay-demo';
@@ -146,6 +147,8 @@ test('records the office walkthrough for the README', async () => {
       PATH: `${resolve(__dirname, 'fixtures/bin')}${delimiter}${process.env.PATH ?? ''}`,
       RELAY_PROJECTS_DIR: join(root, 'projects'),
       RELAY_DEMO_CALENDAR: join(root, 'calendar.json'),
+      RELAY_NO_AGENT_RUNTIME: '1',
+      GIT_ALLOW_PROTOCOL: 'file',
     },
   });
   const page = await app.firstWindow();
@@ -158,15 +161,15 @@ test('records the office walkthrough for the README', async () => {
   await app.evaluate(
     ({ BrowserWindow, ipcMain }, demo) => {
       let state = { agents: demo.agents, waits: demo.waits };
-      const push = () => BrowserWindow.getAllWindows()[0]?.webContents.send('relay:agentsChanged', state);
+      const push = () => BrowserWindow.getAllWindows()[0]?.webContents.send(demo.ipc.agentsChanged, state);
       const answer = (channel: string, fn: (...args: never[]) => unknown) => {
         ipcMain.removeHandler(channel);
         ipcMain.handle(channel, (_event, ...args) => fn(...(args as never[])));
       };
-      answer('relay:agents', () => state.agents);
-      answer('relay:agentWaits', () => state.waits);
-      answer('relay:accountUsage', () => demo.usage);
-      answer('relay:answerAgentWait', (id: string) => {
+      answer(demo.ipc.agents, () => state.agents);
+      answer(demo.ipc.agentWaits, () => state.waits);
+      answer(demo.ipc.accountUsage, () => demo.usage);
+      answer(demo.ipc.answerAgentWait, (id: string) => {
         const wait = state.waits.find((w) => w.kind === 'question' && w.question.id === id);
         state = {
           agents: state.agents.map((a) => (a.id === wait?.agentId ? { ...a, state: 'working' as const } : a)),
@@ -174,7 +177,7 @@ test('records the office walkthrough for the README', async () => {
         };
         push();
       });
-      answer('relay:launchAgent', (issueKey: string, note: string | null) => {
+      answer(demo.ipc.launchAgent, (issueKey: string, note: string | null) => {
         const launched = {
           ...demo.agents[1]!,
           id: `a-${issueKey}`,
@@ -191,7 +194,7 @@ test('records the office walkthrough for the README', async () => {
         return launched;
       });
     },
-    { agents, waits, usage, titles },
+    { agents, waits, usage, titles, ipc: IPC },
   );
   await page.reload();
   const floor = page.locator('.floor');

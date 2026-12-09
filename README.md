@@ -181,8 +181,10 @@ pnpm --filter @relay/desktop test:e2e     # package the app and drive it with Pl
 ```
 
 The end-to-end tests launch the app with stand-ins for `gh`, `acli` and the calendar helper
-(`apps/desktop/e2e/fixtures/bin`) and a temporary data folder, so they never reach your real
-accounts or calendar. The GIF above is recorded the same way, with demo agents instead of real
+(`apps/desktop/e2e/fixtures/bin`), a temporary data folder and home folder,
+`GIT_ALLOW_PROTOCOL=file` so git cannot fetch, and `RELAY_NO_AGENT_RUNTIME=1`, which stops Relay
+from starting Claude Code. They never reach your GitHub, Jira, Claude account, `~/.claude` or
+calendar. The GIF above is recorded the same way, with demo agents instead of real
 ones; it needs `ffmpeg` and writes `docs/media/office.gif`:
 
 ```sh

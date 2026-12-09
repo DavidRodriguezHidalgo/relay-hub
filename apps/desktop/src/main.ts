@@ -10,7 +10,7 @@ import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
-import { JiraClient, RelayEngine } from '@relay/engine';
+import { JiraClient, RelayEngine, type AgentClient } from '@relay/engine';
 import { registerEngineIpc } from './ipc';
 import { loadWhenServing } from './dev-server-load';
 import { createCalendarReader } from './calendar-reader';
@@ -21,8 +21,24 @@ import { sessionNotification } from './session-notification';
 import { createTray } from './tray';
 import { calendarAlert, trayTitle } from './calendar-status';
 import { startCrashReporting, reportingChoice, setReportingChoice } from './telemetry';
+import { withHomebrewPath } from './homebrew-path';
 
 // MAIN_WINDOW_VITE_DEV_SERVER_URL and MAIN_WINDOW_VITE_NAME are declared by forge.env.d.ts.
+
+// before anything runs gh, acli or open
+process.env.PATH = withHomebrewPath(process.env.PATH);
+
+/**
+ * Set by the e2e runs: no Claude Code process starts, since one signs in to the real Claude account.
+ * Usage and the model list read as unknown, and launching an agent fails.
+ */
+const noAgentRuntime: AgentClient | undefined = process.env.RELAY_NO_AGENT_RUNTIME
+  ? {
+      start: () => {
+        throw new Error('RELAY_NO_AGENT_RUNTIME is set: Claude Code is not started');
+      },
+    }
+  : undefined;
 
 let engine: RelayEngine | null = null;
 // Notifications stay referenced until clicked or closed; Electron drops the handlers of collected ones.
@@ -176,6 +192,7 @@ async function start(): Promise<void> {
     dbPath: join(app.getPath('userData'), 'relay.db'),
     updates: releasesFor(app),
     jira: new JiraClient(),
+    agent: noAgentRuntime,
     // transcripts of the removed central chat
     hiddenCwds: [join(app.getPath('userData'), 'orchestrator')],
     readCalendar: createCalendarReader({
