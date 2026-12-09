@@ -63,5 +63,6 @@ describe('what the window is told the process answers', () => {
   it('names the app-owned channels rather than leaving them to a hand-kept list', () => {
     expect([...MAIN_CHANNELS]).toContain(IPC.checkoutPlan);
     expect([...MAIN_CHANNELS]).toContain(IPC.crashReports);
+    expect([...MAIN_CHANNELS]).toContain(IPC.takeFocusAgent);
   });
 });

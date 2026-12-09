@@ -27,6 +27,14 @@ test('opens on the office floor, and Sesiones shows the fixture sessions', async
   await app.close();
 });
 
+test('the ＋ seat opens the issue picker', async () => {
+  const app = await launchWithFixtures(['no-prompt.jsonl']);
+  const page = await app.firstWindow();
+  await page.getByRole('region', { name: 'Zona de agentes' }).getByRole('button', { name: /Lanzar agente/ }).click();
+  await expect(page.getByLabel('Instrucciones (opcional)')).toBeVisible();
+  await app.close();
+});
+
 test('lists sessions from a fixtures dir and opens a transcript', async () => {
   const app = await launchWithFixtures(['no-prompt.jsonl']);
   const page = await app.firstWindow();

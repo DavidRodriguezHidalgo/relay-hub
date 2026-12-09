@@ -32,6 +32,7 @@ import { dotState } from './sessionDot';
 import { useFollowBottom } from './useFollowBottom';
 import { useRunState } from './useRunState';
 import { useMeetings } from './useMeetings';
+import { useAgents } from './useAgents';
 import { Floor } from './Floor';
 
 /** Usage barely moves minute to minute, and the engine caches anyway; this is a slow background check. */
@@ -149,6 +150,7 @@ export function App() {
     void window.relay.settings().then((s) => {
       setAllowAllActions(s.allowAllActions);
       setClaudeDefault({ model: s.claudeDefaultModel, path: s.claudeSettingsPath });
+      setAgentRepo(s.agentRepo ?? null);
     });
     void window.relay.availableModels().then(setModelChoices, () => undefined);
     void window.relay.newSessionModel().then(setNewSessionModel, () => undefined);
@@ -208,6 +210,30 @@ export function App() {
   const meetings = useMeetings();
   /** The office floor opens first; the session view is one press away. */
   const [view, setView] = useState<'floor' | 'sessions'>('floor');
+  const { agents, waits } = useAgents();
+  const [focusedAgent, setFocusedAgent] = useState<string | null>(null);
+  const [agentRepo, setAgentRepo] = useState<string | null>(null);
+  // a notification click names an agent; one made before this window listened is kept by main
+  useEffect(() => {
+    const focus = (id: string) => {
+      setFocusedAgent(id);
+      setView('floor');
+    };
+    void window.relay.takeFocusAgent().then((id) => id && focus(id), () => undefined);
+    return window.relay.onFocusAgent(focus);
+  }, []);
+  /** Shown only once the engine has accepted it; it refuses a folder that is not a git checkout. */
+  const pickAgentRepo = async () => {
+    try {
+      const path = await window.relay.pickAgentRepo();
+      if (!path) return;
+      await window.relay.setAgentRepo(path);
+      setAgentRepo(path);
+      setSettingsError(null);
+    } catch (e: unknown) {
+      setSettingsError(e instanceof Error ? e.message : String(e));
+    }
+  };
   /** The engine broadcasts the new state once it has saved it. */
   const changeMeetingLead = async (minutes: number) => {
     try {
@@ -401,6 +427,8 @@ export function App() {
           onPull={() => void pull()}
           meetings={meetings}
           onMeetingLeadMinutes={(minutes) => void changeMeetingLead(minutes)}
+          agentRepo={agentRepo}
+          onPickAgentRepo={() => void pickAgentRepo()}
           onClose={() => setSettingsOpen(false)}
         />
       )}
@@ -414,6 +442,11 @@ export function App() {
             setSelectedId(id);
             setView('sessions');
           }}
+          agents={agents}
+          waits={waits}
+          focusedId={focusedAgent}
+          onSelectAgent={setFocusedAgent}
+          agentApi={window.relay}
         />
       ) : (
       <div

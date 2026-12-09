@@ -64,6 +64,7 @@ export const IPC = {
   deleteAgentWorktree: 'relay:deleteAgentWorktree',
   setAgentRepo: 'relay:setAgentRepo',
   pickAgentRepo: 'relay:pickAgentRepo',
+  takeFocusAgent: 'relay:takeFocusAgent',
 } as const;
 
 /**
@@ -81,6 +82,7 @@ export const MAIN_CHANNELS: readonly string[] = [
   IPC.crashReports,
   IPC.setCrashReports,
   IPC.pickAgentRepo,
+  IPC.takeFocusAgent,
 ];
 
 export interface SendRequest {
@@ -151,6 +153,8 @@ export interface RelayApi {
   onAgentsChanged(listener: (state: { agents: Agent[]; waits: AgentWait[] }) => void): () => void;
   /** A notification was clicked: the window should show this agent. */
   onFocusAgent(listener: (agentId: string) => void): () => void;
+  /** The agent the last notification click named, once; null when there is none or it was already taken. */
+  takeFocusAgent(): Promise<string | null>;
   /** Resolves with the agent, which may already be `stuck`; rejects without a repo or when the issue has an agent. */
   launchAgent(issueKey: string, note: string | null): Promise<Agent>;
   feedback(agentId: string, text: string): Promise<void>;

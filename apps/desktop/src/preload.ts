@@ -58,6 +58,7 @@ const api: RelayApi = {
   deleteAgentWorktree: (agentId) => ipcRenderer.invoke(IPC.deleteAgentWorktree, agentId),
   setAgentRepo: (path) => ipcRenderer.invoke(IPC.setAgentRepo, path),
   pickAgentRepo: () => ipcRenderer.invoke(IPC.pickAgentRepo),
+  takeFocusAgent: () => ipcRenderer.invoke(IPC.takeFocusAgent),
   // File.path is gone in current Electron; only the preload world can still resolve one
   pathForFile: (file) => webUtils.getPathForFile(file),
 };

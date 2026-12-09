@@ -48,6 +48,9 @@ interface Props {
   /** The calendar's state, or null before it has been read. */
   meetings: MeetingsState | null;
   onMeetingLeadMinutes: (minutes: number) => void;
+  /** Where agents make their worktrees; null until one is chosen. */
+  agentRepo: string | null;
+  onPickAgentRepo: () => void;
 }
 
 const ACCESS_TEXT: Record<CalendarAccess, string> = {
@@ -204,6 +207,16 @@ export function Settings(p: Props) {
           )}
           <p className="settings__note">
             Permiso de calendario: {p.meetings ? ACCESS_TEXT[p.meetings.access] : '—'}
+          </p>
+        </section>
+        <section className="settings__section">
+          <h3>Agentes</h3>
+          <p className="settings__row">
+            Repo
+            <code>{p.agentRepo ?? '—'}</code>
+            <button type="button" onClick={p.onPickAgentRepo}>
+              Elegir carpeta…
+            </button>
           </p>
         </section>
         </div>

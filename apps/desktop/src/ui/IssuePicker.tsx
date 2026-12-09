@@ -1,0 +1,78 @@
+import { useEffect, useState } from 'react';
+import type { IssuesState } from '@relay/shared';
+
+interface Props {
+  load: () => Promise<IssuesState>;
+  /** Issues that already have an agent on the floor. */
+  activeKeys: string[];
+  /** Rejects with the reason the launch was refused. */
+  onLaunch: (issueKey: string, note: string | null) => Promise<unknown>;
+  onClose: () => void;
+}
+
+const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
+
+/** The user's Jira issues, to launch an agent on one. */
+export function IssuePicker({ load, activeKeys, onLaunch, onClose }: Props) {
+  const [state, setState] = useState<IssuesState | null>(null);
+  const [picked, setPicked] = useState<string | null>(null);
+  const [note, setNote] = useState('');
+  const [launching, setLaunching] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  useEffect(() => {
+    void load().then(setState, (e: unknown) => setState({ issues: [], error: message(e) }));
+  }, [load]);
+
+  const launch = async () => {
+    if (!picked) return;
+    setLaunching(true);
+    setError(null);
+    try {
+      await onLaunch(picked, note.trim() || null);
+      onClose();
+    } catch (e) {
+      setError(message(e));
+      setLaunching(false);
+    }
+  };
+
+  return (
+    <div className="issue-picker" role="group" aria-label="Lanzar agente">
+      {!state && <p className="meeting-room__note">Leyendo Jira…</p>}
+      {state?.error && (
+        <p role="alert" className="error">
+          {state.error}
+        </p>
+      )}
+      {state && !state.error && state.issues.length === 0 && <p className="meeting-room__note">No tienes issues abiertas</p>}
+      {state?.issues.map((i) => {
+        const busy = activeKeys.includes(i.key);
+        return (
+          <label key={i.key} className={`issue-picker__row${busy ? ' issue-picker__row--busy' : ''}`}>
+            <input type="radio" name="issue" disabled={busy} checked={picked === i.key} onChange={() => setPicked(i.key)} />
+            <span className="issue-picker__key">{i.key}</span>
+            <span className="issue-picker__title">{i.summary}</span>
+            <span className="issue-picker__status">{busy ? 'Ya tiene agente' : i.status}</span>
+          </label>
+        );
+      })}
+      <label className="issue-picker__note">
+        Instrucciones (opcional)
+        <input type="text" value={note} onChange={(e) => setNote(e.target.value)} />
+      </label>
+      {error && (
+        <p role="alert" className="error">
+          {error}
+        </p>
+      )}
+      <div className="issue-picker__actions">
+        <button type="button" className="btn-primary" disabled={!picked || launching} onClick={() => void launch()}>
+          Lanzar agente
+        </button>
+        <button type="button" onClick={onClose}>
+          Cancelar
+        </button>
+      </div>
+    </div>
+  );
+}

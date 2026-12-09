@@ -3,6 +3,7 @@ import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event';
 import { IPC, type RelayApi, type RunnerEvent, type SessionSummary } from '@relay/shared';
 import { App } from './App';
+import { agentFixture } from './agentFixtures';
 
 /** The window opens on the office floor; the session view is behind the header's toggle. */
 const openSessions = async () => userEvent.click(await screen.findByRole('button', { name: 'Sesiones' }));
@@ -77,6 +78,7 @@ describe('App', () => {
       deleteAgentWorktree: vi.fn(),
       setAgentRepo: vi.fn(),
       pickAgentRepo: vi.fn(),
+      takeFocusAgent: vi.fn().mockResolvedValue(null),
     };
     Object.assign(window, { relay });
   });
@@ -403,6 +405,37 @@ describe('App', () => {
     await openSessions();
     expect(await screen.findByRole('alert')).toHaveTextContent(/Restart the app/);
   });
+
+  it('selects the agent a notification click names', async () => {
+    let focus: ((id: string) => void) | null = null;
+    relay.onFocusAgent.mockImplementation((l: (id: string) => void) => {
+      focus = l;
+      return () => undefined;
+    });
+    relay.agents.mockResolvedValue([agentFixture({ id: 'a1', issueKey: 'FCT-1' }), agentFixture({ id: 'a2', issueKey: 'FCT-2' })]);
+    render(<App />);
+    const seat = await screen.findByRole('button', { name: /FCT-2/ });
+    expect(seat).toHaveAttribute('aria-pressed', 'false');
+    act(() => focus!('a2'));
+    expect(seat).toHaveAttribute('aria-pressed', 'true');
+  });
+
+  it('selects the agent a click named before the window was listening', async () => {
+    relay.takeFocusAgent.mockResolvedValue('a2');
+    relay.agents.mockResolvedValue([agentFixture({ id: 'a2', issueKey: 'FCT-2' })]);
+    render(<App />);
+    await waitFor(() => expect(screen.getByRole('button', { name: /FCT-2/ })).toHaveAttribute('aria-pressed', 'true'));
+  });
+
+  it('picks the agents repo from Settings and saves it', async () => {
+    relay.pickAgentRepo.mockResolvedValue('/code/factorial');
+    relay.setAgentRepo.mockResolvedValue(undefined);
+    render(<App />);
+    await userEvent.click(await screen.findByRole('button', { name: 'Settings' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Elegir carpeta…' }));
+    expect(relay.setAgentRepo).toHaveBeenCalledWith('/code/factorial');
+    expect(await screen.findByText('/code/factorial')).toBeInTheDocument();
+  });
 });
 
 describe('App collisions', () => {
@@ -456,6 +489,7 @@ describe('App collisions', () => {
       deleteAgentWorktree: vi.fn(),
       setAgentRepo: vi.fn(),
       pickAgentRepo: vi.fn(),
+      takeFocusAgent: vi.fn().mockResolvedValue(null),
     };
     Object.assign(window, { relay });
   });
@@ -470,5 +504,6 @@ describe('App collisions', () => {
     expect(warning).toHaveTextContent(/same directory/i);
     expect(warning).toHaveTextContent('/code/app');
   });
+
 });
 

@@ -25,6 +25,8 @@ import { startCrashReporting, reportingChoice, setReportingChoice } from './tele
 let engine: RelayEngine | null = null;
 // Notifications stay referenced until clicked or closed; Electron drops the handlers of collected ones.
 const liveNotifications = new Set<Notification>();
+/** The agent the last notification click named, kept until the window takes it: a window the click creates is not listening yet. */
+let focusAgentId: string | null = null;
 
 /** A bundled file: in the app's Resources folder when packaged, under apps/desktop when run from the checkout. */
 function bundledFile(checkoutPath: string, name: string): string {
@@ -127,10 +129,8 @@ function watchAgents(current: RelayEngine): void {
   current.onAgentEvent((e) => {
     const { title, body } = agentNotification(e, current.agentWaits());
     notify(title, body, () => {
-      const win = showWindow();
-      // a window made by the click has not loaded yet, so nothing listens until it has
-      if (win.webContents.isLoading()) win.webContents.once('did-finish-load', () => win.webContents.send(IPC.focusAgent, e.agent.id));
-      else win.webContents.send(IPC.focusAgent, e.agent.id);
+      focusAgentId = e.agent.id;
+      showWindow().webContents.send(IPC.focusAgent, e.agent.id);
     });
   });
 }
@@ -189,6 +189,11 @@ async function start(): Promise<void> {
     const { stdout } = await runCommand(cmd, args, { cwd, timeout: 300_000, maxBuffer: 16 * 1024 * 1024 });
     return { stdout };
   };
+  ipcMain.handle(IPC.takeFocusAgent, () => {
+    const id = focusAgentId;
+    focusAgentId = null;
+    return id;
+  });
   ipcMain.handle(IPC.pickAgentRepo, async () => {
     const { canceled, filePaths } = await dialog.showOpenDialog({ properties: ['openDirectory'] });
     return canceled ? null : (filePaths[0] ?? null);

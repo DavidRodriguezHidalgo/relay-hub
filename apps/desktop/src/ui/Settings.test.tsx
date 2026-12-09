@@ -34,6 +34,8 @@ const base = {
   onPull: vi.fn(),
   meetings: null as MeetingsState | null,
   onMeetingLeadMinutes: vi.fn(),
+  agentRepo: null as string | null,
+  onPickAgentRepo: vi.fn(),
 };
 
 describe('Settings', () => {
@@ -351,5 +353,15 @@ describe('Settings › Reuniones', () => {
     fireEvent.change(screen.getByRole('spinbutton', { name: /Avisar con/ }), { target: { value: '31' } });
     expect(onMeetingLeadMinutes).not.toHaveBeenCalled();
     expect(screen.getByText('Entre 1 y 30 minutos')).toBeInTheDocument();
+  });
+});
+
+describe('Settings › Agentes', () => {
+  it('shows the agents’ repo and asks for a folder', async () => {
+    const onPickAgentRepo = vi.fn();
+    render(<Settings {...base} agentRepo="/code/factorial" onPickAgentRepo={onPickAgentRepo} />);
+    expect(screen.getByText('/code/factorial')).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Elegir carpeta…' }));
+    expect(onPickAgentRepo).toHaveBeenCalled();
   });
 });

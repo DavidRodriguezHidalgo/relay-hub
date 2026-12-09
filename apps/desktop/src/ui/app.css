@@ -353,8 +353,37 @@
   .floor__room--wide { @apply col-span-2; }
   .floor .approvals-drawer { @apply static mt-0 w-full border-t-0 pt-0; }
   .floor__heading { @apply m-0 mb-1 flex items-center gap-2 text-[14px] font-semibold; }
-  .floor__seat { @apply flex w-20 flex-col items-center gap-1 border-0 bg-transparent text-[11px] text-muted disabled:opacity-100; }
-  .floor__seat-icon { @apply flex h-9 w-9 items-center justify-center rounded-full border border-dashed border-muted text-[16px]; }
+  .floor__seats { @apply flex flex-wrap gap-2; }
+  .floor__seat { @apply flex w-24 flex-col items-center gap-0.5 rounded-xl border-2 border-transparent bg-transparent p-1.5 text-center text-[11px] text-muted; }
+  .floor__seat[aria-pressed='true'] { @apply border-line bg-surface-2; }
+  .floor__seat-icon { @apply flex h-9 w-9 items-center justify-center rounded-full border border-line bg-surface-2 text-[16px]; }
+  .floor__seat-icon--add { @apply border-dashed border-muted bg-transparent; }
+  .floor__seat-key { @apply font-mono font-semibold text-fg; }
+  .floor__seat-title { @apply line-clamp-2 w-full break-words; }
+  .floor__seat-state { @apply m-0 font-semibold; }
+  /* colour by state: needs you amber, stuck red, done green */
+  .floor__seat--needs-you .floor__seat-state, .floor__seat--needs-you .floor__seat-icon { @apply border-accent text-accent-fg; }
+  .floor__seat--stuck .floor__seat-state, .floor__seat--stuck .floor__seat-icon { @apply border-danger text-danger; }
+  .floor__seat--done .floor__seat-state, .floor__seat--done .floor__seat-icon, .floor__seat--merged .floor__seat-state { @apply border-success text-success; }
+  .agent-seat { @apply mt-2 flex w-full flex-col items-start gap-1.5 border-t border-line pt-3; }
+  .agent-seat__summary { @apply m-0 whitespace-pre-wrap text-[13px]; }
+  .agent-seat__feedback { @apply flex w-full flex-col gap-1 text-[12px] text-muted; }
+  .agent-seat__feedback textarea { @apply w-full; }
+  .agent-seat__actions, .issue-picker__actions { @apply flex flex-wrap gap-1.5; }
+  .issue-picker { @apply mt-2 flex w-full flex-col gap-1 border-t border-line pt-3; }
+  .issue-picker__row { @apply flex items-center gap-2 text-[13px]; }
+  .issue-picker__row--busy { @apply text-muted; }
+  .issue-picker__key { @apply font-mono font-semibold; }
+  .issue-picker__title { @apply min-w-0 flex-1 truncate; }
+  .issue-picker__status { @apply text-[11px] text-muted; }
+  .issue-picker__note, .question__other { @apply flex flex-col gap-1 text-[12px] text-muted; }
+  .desk-waits { @apply flex w-full flex-col gap-2; }
+  .desk-waits__item { @apply w-full; }
+  .question { @apply mb-2.5 flex flex-col gap-2 rounded-lg border border-accent bg-surface-2 px-3 py-2; }
+  .question__item { @apply m-0 flex flex-col gap-1.5 border-0 p-0; }
+  .question__text { @apply mb-1 p-0 font-semibold; }
+  .question__options { @apply flex flex-wrap gap-1.5; }
+  .question__options button[aria-pressed='true'] { @apply border-accent; }
   .meeting-room__title { @apply m-0 text-[15px] font-semibold; }
   .meeting-room__time { @apply m-0 font-mono text-[12px] text-muted; }
   .meeting-room__when { @apply m-0 text-[13px] font-semibold text-accent-fg; }
