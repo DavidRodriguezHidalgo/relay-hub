@@ -10,18 +10,35 @@ import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
-import { JiraClient, RelayEngine } from '@relay/engine';
+import { JiraClient, RelayEngine, type AgentClient } from '@relay/engine';
 import { registerEngineIpc } from './ipc';
 import { loadWhenServing } from './dev-server-load';
 import { createCalendarReader } from './calendar-reader';
 import { meetingNotification } from './meeting-notification';
+import { prNotification } from './pr-notification';
 import { agentNotification } from './agent-notification';
 import { sessionNotification } from './session-notification';
 import { createTray } from './tray';
 import { calendarAlert, trayTitle } from './calendar-status';
 import { startCrashReporting, reportingChoice, setReportingChoice } from './telemetry';
+import { withHomebrewPath } from './homebrew-path';
 
 // MAIN_WINDOW_VITE_DEV_SERVER_URL and MAIN_WINDOW_VITE_NAME are declared by forge.env.d.ts.
+
+// before anything runs gh, acli or open
+process.env.PATH = withHomebrewPath(process.env.PATH);
+
+/**
+ * Set by the e2e runs: no Claude Code process starts, since one signs in to the real Claude account.
+ * Usage and the model list read as unknown, and launching an agent fails.
+ */
+const noAgentRuntime: AgentClient | undefined = process.env.RELAY_NO_AGENT_RUNTIME
+  ? {
+      start: () => {
+        throw new Error('RELAY_NO_AGENT_RUNTIME is set: Claude Code is not started');
+      },
+    }
+  : undefined;
 
 let engine: RelayEngine | null = null;
 // Notifications stay referenced until clicked or closed; Electron drops the handlers of collected ones.
@@ -104,7 +121,7 @@ function createWindow(): BrowserWindow {
   if (MAIN_WINDOW_VITE_DEV_SERVER_URL) {
     // Forge starts Electron before Vite is listening; a load that fails once must not stay blank
     void loadWhenServing(win, MAIN_WINDOW_VITE_DEV_SERVER_URL).catch((err: unknown) =>
-      dialog.showErrorBox('Relay Hub could not reach its development server', err instanceof Error ? err.message : String(err)),
+      dialog.showErrorBox('Relay Hub no ha podido conectar con el servidor de desarrollo', err instanceof Error ? err.message : String(err)),
     );
   } else {
     void win.loadFile(join(__dirname, `../renderer/${MAIN_WINDOW_VITE_NAME}/index.html`));
@@ -133,6 +150,14 @@ function watchAgents(current: RelayEngine): void {
       focusAgentId = e.agent.id;
       showWindow().webContents.send(IPC.focusAgent, e.agent.id);
     });
+  });
+}
+
+/** Notifies for each PR that newly needs the user; a click opens it on GitHub. */
+function watchPrs(current: RelayEngine): void {
+  current.onPrAlert((pr) => {
+    const { title, body } = prNotification(pr);
+    notify(title, body, () => void shell.openExternal(pr.url));
   });
 }
 
@@ -167,6 +192,7 @@ async function start(): Promise<void> {
     dbPath: join(app.getPath('userData'), 'relay.db'),
     updates: releasesFor(app),
     jira: new JiraClient(),
+    agent: noAgentRuntime,
     // transcripts of the removed central chat
     hiddenCwds: [join(app.getPath('userData'), 'orchestrator')],
     readCalendar: createCalendarReader({
@@ -181,6 +207,7 @@ async function start(): Promise<void> {
   });
   watchMeetings(engine);
   watchAgents(engine);
+  watchPrs(engine);
   engine.onError((err) => console.error('[relay] indexing problem:', err.message));
   registerEngineIpc(engine);
   // unsigned builds cannot install over themselves, so this fetches the build and shows it
@@ -234,7 +261,7 @@ async function start(): Promise<void> {
   });
   engine.onEvent((event) => {
     if (!engine) return;
-    const note = sessionNotification(event, engine.agents(), engine.listSessions());
+    const note = sessionNotification(event, engine.agents());
     if (note) new Notification(note).show();
   });
   if (app.isPackaged) app.setLoginItemSettings({ openAtLogin: true });
@@ -247,7 +274,7 @@ async function start(): Promise<void> {
 
 void app.whenReady().then(() =>
   start().catch((err: unknown) => {
-    dialog.showErrorBox('Relay Hub could not start', err instanceof Error ? err.message : String(err));
+    dialog.showErrorBox('Relay Hub no ha podido arrancar', err instanceof Error ? err.message : String(err));
     app.quit();
   }),
 );
@@ -261,16 +288,19 @@ app.on('window-all-closed', () => {
 let quitting = false;
 let confirming = false;
 
+/** The states `activeSessions` reports, as the quit dialog says them. */
+const SESSION_STATE_LABEL: Record<string, string> = { running: 'trabajando', 'waiting-approval': 'esperando permiso' };
+
 /** Asks before quitting while sessions are mid-turn; quitting interrupts them. */
 async function confirmQuit(active: { title: string; state: string }[]): Promise<boolean> {
   if (active.length === 0) return true;
   const { response } = await dialog.showMessageBox({
     type: 'warning',
-    buttons: ['Quit', 'Cancel'],
+    buttons: ['Salir', 'Cancelar'],
     defaultId: 1,
     cancelId: 1,
-    message: 'Sessions are still running',
-    detail: `${active.map((s) => `• ${s.title} (${s.state})`).join('\n')}\n\nQuitting interrupts them.`,
+    message: 'Hay agentes trabajando',
+    detail: `${active.map((s) => `• ${s.title} (${SESSION_STATE_LABEL[s.state] ?? s.state})`).join('\n')}\n\nSalir los interrumpe.`,
   });
   return response === 0;
 }

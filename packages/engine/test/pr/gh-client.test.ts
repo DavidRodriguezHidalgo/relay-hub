@@ -13,47 +13,16 @@ function fake(responses: Record<string, unknown>) {
 }
 
 describe('ExecGhClient', () => {
-  it('views a PR: checks keyed by workflow, feedback from REST with inline comments and bot flags', async () => {
+  it('views a PR', async () => {
     const { run, calls } = fake({
       'pr view': {
         number: 7, url: 'https://github.com/o/r/pull/7', title: 'Mileage', state: 'OPEN',
         headRefName: 'feat/m', headRefOid: 'abc', baseRefName: 'main', mergeable: 'MERGEABLE', mergeStateStatus: 'BLOCKED',
-        statusCheckRollup: [
-          { __typename: 'CheckRun', name: 'test', workflowName: 'CI', conclusion: 'FAILURE', status: 'COMPLETED' },
-          { __typename: 'StatusContext', context: 'ci/legacy', state: 'ERROR' },
-        ],
       },
-      // the shapes gh api returns (one page each, --slurp wraps pages in an array)
-      'api repos/o/r/pulls/7/reviews': [[
-        { id: 1, user: { login: 'ana', type: 'User' }, body: '', state: 'APPROVED', submitted_at: '2026-09-23T10:00:00Z' },
-        // an inline-only review: empty body, its substance is in the review comments below
-        { id: 2, user: { login: 'carl', type: 'User' }, body: '', state: 'COMMENTED', submitted_at: '2026-09-23T10:01:00Z' },
-      ]],
-      'api repos/o/r/pulls/7/comments': [[
-        { id: 20, user: { login: 'carl', type: 'User' }, body: '[P1] off by one', path: 'src/a.ts', line: 12, created_at: '2026-09-23T10:01:00Z' },
-      ]],
-      'api repos/o/r/issues/7/comments': [[
-        { id: 30, user: { login: 'coderabbitai[bot]', type: 'Bot' }, body: 'Walkthrough', created_at: '2026-09-23T10:02:00Z' },
-        { id: 31, user: { login: 'bob', type: 'User' }, body: 'nit', created_at: '2026-09-23T10:03:00Z' },
-      ]],
     });
     const pr = await new ExecGhClient(run).viewPr('o/r', 7);
-    expect(calls[0]!.args.slice(0, 5)).toEqual(['pr', 'view', '7', '--repo', 'o/r']);
-    expect(calls.slice(1).map((c) => c.args.slice(0, 4))).toEqual([
-      ['api', 'repos/o/r/pulls/7/reviews', '--paginate', '--slurp'],
-      ['api', 'repos/o/r/pulls/7/comments', '--paginate', '--slurp'],
-      ['api', 'repos/o/r/issues/7/comments', '--paginate', '--slurp'],
-    ]);
-    expect(pr.checks).toEqual([
-      { name: 'CI / test', conclusion: 'FAILURE', status: 'COMPLETED' },
-      { name: 'ci/legacy', conclusion: 'ERROR', status: 'COMPLETED' },
-    ]);
-    expect(pr.feedback).toEqual([
-      { id: 'review-1', author: 'ana', body: 'APPROVED', at: '2026-09-23T10:00:00Z', bot: false },
-      { id: 'inline-20', author: 'carl', body: 'src/a.ts:12: [P1] off by one', at: '2026-09-23T10:01:00Z', bot: false },
-      { id: 'comment-30', author: 'coderabbitai[bot]', body: 'Walkthrough', at: '2026-09-23T10:02:00Z', bot: true },
-      { id: 'comment-31', author: 'bob', body: 'nit', at: '2026-09-23T10:03:00Z', bot: false },
-    ]);
+    expect(calls.map((c) => c.args.slice(0, 5))).toEqual([['pr', 'view', '7', '--repo', 'o/r']]);
+    expect(pr).toMatchObject({ number: 7, state: 'OPEN', headRefOid: 'abc', mergeStateStatus: 'BLOCKED' });
   });
 
   it('finds the PR for a branch from the session cwd, or null', async () => {
@@ -64,20 +33,124 @@ describe('ExecGhClient', () => {
     expect(await new ExecGhClient(none.run).findPrForBranch('/repo', 'feat/x')).toBeNull();
   });
 
-  it('reads the viewer login and lists my open PRs', async () => {
-    const { run } = fake({
-      'api user': 'davidr\n',
-      // search finds the repos; pr list per repo gives the branch (search has no headRefName)
-      'search prs': [{ number: 1, url: 'https://github.com/o/r/pull/1', repository: { nameWithOwner: 'o/r' } }],
-      'pr list': [{ number: 1, url: 'https://github.com/o/r/pull/1', title: 'A', headRefName: 'a', state: 'OPEN' }],
-    });
-    const gh = new ExecGhClient(run);
-    expect(await gh.viewer()).toBe('davidr');
-    expect(await gh.listMyPrs()).toEqual([{ repo: 'o/r', number: 1, url: 'https://github.com/o/r/pull/1', title: 'A', headRefName: 'a', state: 'OPEN' }]);
+  it('reads the viewer login', async () => {
+    expect(await new ExecGhClient(fake({ 'api user': 'davidr\n' }).run).viewer()).toBe('davidr');
   });
 
   it('propagates gh failures', async () => {
     await expect(new ExecGhClient(fake({}).run).viewPr('o/r', 1)).rejects.toThrow(/gh pr view/);
+  });
+});
+
+describe('ExecGhClient.deskPrs', () => {
+  const CI = { workflowRun: { workflow: { name: 'CI' } } };
+  const test = { __typename: 'CheckRun', name: 'test', conclusion: 'FAILURE', isRequired: true, checkSuite: CI };
+  const build = { __typename: 'CheckRun', name: 'build', conclusion: 'SUCCESS', isRequired: true, checkSuite: CI };
+  const lint = { __typename: 'StatusContext', context: 'ci/lint', state: 'ERROR', isRequired: true };
+  const preview = { __typename: 'CheckRun', name: 'preview', conclusion: 'FAILURE', isRequired: false, checkSuite: null };
+  const optional = (c: Record<string, unknown>) => ({ ...c, isRequired: false });
+
+  const mine = (over: Record<string, unknown> = {}, state: string | null = 'FAILURE') => ({
+    number: 5, url: 'https://github.com/o/r/pull/5', title: 'Mine', mergeStateStatus: 'BLOCKED',
+    repository: { nameWithOwner: 'o/r' }, author: { login: 'me' },
+    commits: { nodes: [{ commit: { oid: 'abc', statusCheckRollup: state === null ? null : { state } } }] },
+    ...over,
+  });
+  const reviewPr = {
+    number: 9, url: 'https://github.com/o/r/pull/9', title: 'Theirs', repository: { nameWithOwner: 'o/r' }, author: { login: 'ana' },
+  };
+  /** Answers the search with `m` and `r`, and the follow-up with the contexts of each PR it asks about, in order. */
+  const gh = (m: unknown[], r: unknown[] = [], checks: unknown[][] = [], followUpFails = false, followUpOid?: string) => {
+    const calls: string[][] = [];
+    const run: RunGh = async (args) => {
+      calls.push(args);
+      if (!args.some((a) => a.startsWith('query=') && a.includes('isRequired'))) {
+        return JSON.stringify({ data: { mine: { nodes: m }, review: { nodes: r } } });
+      }
+      if (followUpFails) throw new Error('gh api graphql failed: HTTP 502');
+      return JSON.stringify({ data: Object.fromEntries(checks.map((nodes, i) => [
+        `pr${i}`, { pullRequest: { commits: { nodes: [{ commit: { ...(followUpOid ? { oid: followUpOid } : {}), statusCheckRollup: { contexts: { nodes } } } }] } } },
+      ])) });
+    };
+    return { run, calls };
+  };
+
+  it('asks once, with both searches built from the viewer login, when no PR looks red', async () => {
+    const { run, calls } = gh([]);
+    await new ExecGhClient(run).deskPrs('me');
+    expect(calls).toHaveLength(1);
+    const args = calls[0]!;
+    expect(args.slice(0, 2)).toEqual(['api', 'graphql']);
+    expect(args).toContain('mine=is:pr is:open author:me archived:false sort:updated-desc');
+    expect(args).toContain('review=is:pr is:open user-review-requested:me archived:false sort:updated-desc');
+    expect(args.find((a) => a.startsWith('query='))).not.toContain('author:me');
+  });
+
+  it('asks once more about the PRs that look red, passing owner, name and number as variables', async () => {
+    const { run, calls } = gh([mine(), mine({ number: 6, repository: { nameWithOwner: 'x/y' } })], [], [[test], [test]]);
+    await new ExecGhClient(run).deskPrs('me');
+    expect(calls).toHaveLength(2);
+    const args = calls[1]!;
+    expect(args.slice(0, 2)).toEqual(['api', 'graphql']);
+    expect(args.join(' ')).toContain('-f o0=o -f r0=r -F n0=5 -f o1=x -f r1=y -F n1=6');
+    const query = args.find((a) => a.startsWith('query='))!;
+    expect(query).not.toContain('x/y');
+    expect(query).toContain('isRequired(pullRequestNumber: $n1)');
+  });
+
+  it('reports own PRs with a failing required check, naming only the required ones, and the PRs awaiting the viewer review', async () => {
+    const { run } = gh([mine()], [reviewPr], [[test, build, lint, preview]]);
+    expect(await new ExecGhClient(run).deskPrs('me')).toEqual([
+      { kind: 'ci-failed', repo: 'o/r', number: 5, url: 'https://github.com/o/r/pull/5', title: 'Mine', author: 'me', headOid: 'abc', failingChecks: ['CI / test', 'ci/lint'] },
+      { kind: 'review-requested', repo: 'o/r', number: 9, url: 'https://github.com/o/r/pull/9', title: 'Theirs', author: 'ana', headOid: '', failingChecks: [] },
+    ]);
+  });
+
+  it('reports a PR whose rollup state is ERROR', async () => {
+    const { run } = gh([mine({}, 'ERROR')], [], [[lint]]);
+    expect((await new ExecGhClient(run).deskPrs('me')).map((p) => [p.kind, p.failingChecks])).toEqual([['ci-failed', ['ci/lint']]]);
+  });
+
+  it('skips a draft whose only red checks are optional', async () => {
+    const { run } = gh([mine({ mergeStateStatus: 'DRAFT' })], [], [[build, preview]]);
+    expect(await new ExecGhClient(run).deskPrs('me')).toEqual([]);
+  });
+
+  it('reports a draft with a failing required check', async () => {
+    const { run } = gh([mine({ mergeStateStatus: 'DRAFT' })], [], [[test, preview]]);
+    expect((await new ExecGhClient(run).deskPrs('me')).map((p) => p.failingChecks)).toEqual([['CI / test']]);
+  });
+
+  it('counts every failing check when the repo requires none', async () => {
+    const { run } = gh([mine()], [], [[optional(test), optional(build), optional(lint)]]);
+    expect((await new ExecGhClient(run).deskPrs('me')).map((p) => p.failingChecks)).toEqual([['CI / test', 'ci/lint']]);
+  });
+
+  it('skips own PRs that are CLEAN or UNSTABLE, or whose rollup is not failing, without asking again', async () => {
+    const { run, calls } = gh([
+      mine({ mergeStateStatus: 'CLEAN' }),
+      mine({ number: 4, mergeStateStatus: 'UNSTABLE' }),
+      mine({ number: 6 }, 'SUCCESS'),
+      mine({ number: 7 }, 'PENDING'),
+      mine({ number: 8 }, null),
+    ]);
+    expect(await new ExecGhClient(run).deskPrs('me')).toEqual([]);
+    expect(calls).toHaveLength(1);
+  });
+
+  it('rejects with the gh message when gh fails', async () => {
+    await expect(new ExecGhClient(fake({}).run).deskPrs('me')).rejects.toThrow(/gh api graphql/);
+  });
+
+  it('keys a red PR to the head commit the follow-up read, so a push between the two queries keeps the key and the checks together', async () => {
+    const { run } = gh([mine()], [], [[test]], false, 'def');
+    const [pr] = await new ExecGhClient(run).deskPrs('me');
+    expect(pr?.headOid).toBe('def');
+  });
+
+  it('rejects when the follow-up about required checks fails', async () => {
+    const { run } = gh([mine()], [reviewPr], [], true);
+    await expect(new ExecGhClient(run).deskPrs('me')).rejects.toThrow(/HTTP 502/);
   });
 });
 

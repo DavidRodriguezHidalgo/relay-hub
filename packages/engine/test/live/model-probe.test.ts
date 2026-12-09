@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { fakeGh } from '../fake-gh';
 import { execFile } from 'node:child_process';
 import { mkdtemp, mkdir, writeFile, rm } from 'node:fs/promises';
 import { readdirSync, readFileSync } from 'node:fs';
@@ -57,6 +58,7 @@ describe.skipIf(!live)('the model a session Relay creates actually runs on', () 
     const root = await mkdtemp(join(tmpdir(), 'relay-model-probe-'));
     const repo = await scratchRepo(root);
     const engine = await RelayEngine.start({
+      gh: fakeGh,
       projectsDir: join(homedir(), '.claude', 'projects'),
       dbPath: join(root, 'relay.db'),
       // short enough to watch the runner close, which is what ten quiet minutes does in real use

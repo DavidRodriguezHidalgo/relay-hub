@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { fakeGh } from '../fake-gh';
 import { mkdtemp } from 'node:fs/promises';
 import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -28,6 +29,7 @@ describe.skipIf(!sessionId)('allow-all against a real session', () => {
     const id = sessionId!;
     const root = await mkdtemp(join(tmpdir(), 'relay-live-allow-'));
     const engine = await RelayEngine.start({
+      gh: fakeGh,
       projectsDir: join(homedir(), '.claude', 'projects'),
       dbPath: join(root, 'relay.db'),
     });

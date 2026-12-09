@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   IPC,
   type SessionSummary,
@@ -9,6 +9,7 @@ import {
   type CheckoutPlan,
   type CheckoutResult,
   type UpdateMode,
+  type ConnectionsState,
 } from '@relay/shared';
 import { Settings, type SettingsTab } from './Settings';
 import { UsageMeter } from './UsageMeter';
@@ -16,6 +17,7 @@ import { pollUsage } from './usagePoller';
 import { applyTheme, loadTheme, saveTheme, systemTheme, type Theme } from './theme';
 import { useRunState } from './useRunState';
 import { useMeetings } from './useMeetings';
+import { usePrs } from './usePrs';
 import { useAgents } from './useAgents';
 import { Floor } from './Floor';
 
@@ -43,6 +45,28 @@ export function App() {
   const [checkoutPlan, setCheckoutPlan] = useState<CheckoutPlan | null>(null);
   const [checkoutResult, setCheckoutResult] = useState<CheckoutResult | null>(null);
   const [pulling, setPulling] = useState(false);
+  const [connections, setConnections] = useState<ConnectionsState | null>(null);
+  const [checkingConnections, setCheckingConnections] = useState(false);
+  const [connectionsFailed, setConnectionsFailed] = useState(false);
+  const checkRunning = useRef(false);
+  /** Runs gh and acli, so it is asked for when Settings opens and when the user asks, never on a timer. */
+  const checkConnections = useCallback(async () => {
+    if (checkRunning.current) return;
+    checkRunning.current = true;
+    setCheckingConnections(true);
+    try {
+      setConnections(await window.relay.connections());
+      setConnectionsFailed(false);
+    } catch {
+      setConnectionsFailed(true);
+    } finally {
+      checkRunning.current = false;
+      setCheckingConnections(false);
+    }
+  }, []);
+  useEffect(() => {
+    if (settingsOpen) void checkConnections();
+  }, [settingsOpen, checkConnections]);
   const pull = async () => {
     setPulling(true);
     try {
@@ -87,7 +111,7 @@ export function App() {
   }, []);
 
   useEffect(() => {
-    const push: string[] = [IPC.sessionsChanged, IPC.runnerEvent, IPC.meetingsChanged, IPC.agentsChanged, IPC.focusAgent];
+    const push: string[] = [IPC.sessionsChanged, IPC.runnerEvent, IPC.meetingsChanged, IPC.prsChanged, IPC.agentsChanged, IPC.focusAgent];
     const wanted = Object.values(IPC).filter((c) => !push.includes(c));
     window.relay.channels().then(
       (have) => {
@@ -165,6 +189,7 @@ export function App() {
   };
   const run = useRunState();
   const meetings = useMeetings();
+  const prs = usePrs();
   const { agents, waits } = useAgents();
   const [focusedAgent, setFocusedAgent] = useState<string | null>(null);
   const [agentRepo, setAgentRepo] = useState<string | null>(null);
@@ -230,29 +255,29 @@ export function App() {
             setSettingsOpen(true);
           }}
         >
-          Settings
+          Ajustes
         </button>
       </div>
       {update?.newer && (
         <div role="status" className="update-banner">
-          Relay Hub {update.latest} is available.
+          Relay Hub {update.latest} está disponible.
           {update.url && (
             <a href={update.url} target="_blank" rel="noreferrer">
-              Open the release
+              Abrir la versión
             </a>
           )}
         </div>
       )}
       {missingChannels > 0 && (
         <div role="alert" className="stale-banner">
-          This window is newer than the app process behind it. Restart the app.
+          Esta ventana es más nueva que el proceso de la app que hay detrás. Reinicia la app.
         </div>
       )}
       {allowAllActions && (
         <div role="status" className="allow-all-banner">
-          Relay is allowing every action without asking.
+          Relay está permitiendo todas las acciones sin preguntar.
           <button type="button" onClick={() => void changeAllowAll(false)}>
-            Turn off
+            Desactivar
           </button>
         </div>
       )}
@@ -289,6 +314,10 @@ export function App() {
           onPull={() => void pull()}
           meetings={meetings}
           onMeetingLeadMinutes={(minutes) => void changeMeetingLead(minutes)}
+          connections={connections}
+          checkingConnections={checkingConnections}
+          connectionsFailed={connectionsFailed}
+          onCheckConnections={() => void checkConnections()}
           agentRepo={agentRepo}
           onPickAgentRepo={() => void pickAgentRepo()}
           retiredAgents={agents.filter((a) => a.state === 'retired' && a.cwd)}
@@ -298,6 +327,7 @@ export function App() {
       )}
       <Floor
         meetings={meetings}
+        prs={prs}
         approvals={run.approvals}
         sessions={sessions}
         onDecide={(id, d) => void window.relay.decide(id, d)}

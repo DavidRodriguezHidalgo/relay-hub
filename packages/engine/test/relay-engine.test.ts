@@ -1,12 +1,12 @@
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { fakeGh } from './fake-gh';
 import { copyFile, mkdir, mkdtemp, readFile, realpath, rm, symlink, utimes, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import type { RunnerEvent } from '@relay/shared';
+import type { DeskPr, PrDeskState, RunnerEvent } from '@relay/shared';
 import { RelayEngine } from '../src/relay-engine';
-import type { GhClient, PrData } from '../src/pr/gh-client';
-import type { PrWatcher } from '../src/pr/pr-watcher';
+import type { GhClient } from '../src/pr/gh-client';
 import type { AgentClient } from '../src/runner/agent-client';
 
 import { SessionBusyError } from '../src/runner/session-busy-error';
@@ -41,6 +41,7 @@ describe('RelayEngine', () => {
       worktrees?: { repoRoot(cwd: string): Promise<string | null>; createWorktree(root: string, branch: string): Promise<string>; removeWorktree(path: string): Promise<void> };
       createTimeoutMs?: number;
       gh?: GhClient;
+      prDeskPollMs?: number;
       hiddenCwds?: string[];
       updates?: { repo: string; currentVersion: string; fetch?: (url: string) => Promise<{ ok: boolean; status: number; json(): Promise<unknown> }> };
     } = {},
@@ -63,6 +64,7 @@ describe('RelayEngine', () => {
       await utimes(two, old, old);
     }
     engine = await RelayEngine.start({
+      gh: fakeGh,
       projectsDir: join(root, 'projects'),
       dbPath: join(root, 'relay.db'),
       git: { inspect: async () => ({ branch: 'feat/a', repo: 'r' }) },
@@ -80,6 +82,7 @@ describe('RelayEngine', () => {
     await mkdir(join(root, 'projects', 'p'), { recursive: true });
     await copyFile(fixture('no-prompt.jsonl'), join(root, 'projects', 'p', 's-noprompt.jsonl'));
     engine = await RelayEngine.start({
+      gh: fakeGh,
       projectsDir: join(root, 'projects'),
       dbPath: join(root, 'relay.db'),
       git: { inspect: async () => ({ branch: null, repo: null }) },
@@ -119,28 +122,28 @@ describe('RelayEngine', () => {
     ]);
   });
 
-  it('publishes an event of a PR watched from before, without sending it into the session', async () => {
+  it('lists the desk PRs after start and alerts on a red PR that appears in a later poll', async () => {
     const client = new FakeAgentClient();
-    let data: PrData = {
-      number: 42, url: 'https://github.com/org/repo/pull/42', title: 'M', state: 'OPEN', headRefName: 'feat/a',
-      headRefOid: 'h1', baseRefName: 'main', mergeable: 'MERGEABLE', mergeStateStatus: 'BLOCKED', checks: [], feedback: [],
-    };
+    const red = (n: number): DeskPr => ({
+      kind: 'ci-failed', repo: 'org/repo', number: n, url: `https://github.com/org/repo/pull/${n}`, title: `PR ${n}`,
+      author: 'me', headOid: `h${n}`, failingChecks: ['CI / test'],
+    });
+    let prs: DeskPr[] = [red(1)];
     const gh: GhClient = {
       viewer: async () => 'me',
-      viewPr: async () => data,
+      viewPr: async () => { throw new Error('unused'); },
       findPrForBranch: async () => null,
-      listMyPrs: async () => [],
+      deskPrs: async () => prs,
     };
-    await startWithBasic(client, undefined, { gh });
-    const watcher = (engine as unknown as { watcher: PrWatcher }).watcher;
-    await watcher.add({ sessionId: 's-basic', repo: 'org/repo', prNumber: 42, prUrl: data.url });
-    const events: RunnerEvent[] = [];
-    engine!.onEvent((e) => events.push(e));
-    data = { ...data, checks: [{ name: 'test', conclusion: 'FAILURE', status: 'COMPLETED' }] };
-    await watcher.pollAll();
-    await tick();
-    expect(events.find((e) => e.type === 'pr-event')).toMatchObject({ sessionId: 's-basic', event: { kind: 'ci_failed' } });
-    expect(client.starts).toEqual([]);
+    await startWithBasic(client, undefined, { gh, prDeskPollMs: 20 });
+    await vi.waitFor(() => expect(engine!.prs().prs).toEqual([red(1)]));
+    const alerts: DeskPr[] = [];
+    const states: PrDeskState[] = [];
+    engine!.onPrAlert((p) => alerts.push(p));
+    engine!.onPrs((s) => states.push(s));
+    prs = [red(1), red(2)];
+    await vi.waitFor(() => expect(alerts).toEqual([red(2)]));
+    expect(states.at(-1)!.prs).toEqual([red(1), red(2)]);
   });
 
   it('send refuses a session whose transcript someone else wrote in the last 15 s', async () => {
@@ -306,6 +309,7 @@ describe('RelayEngine', () => {
       dbPath: join(root, 'relay.db'),
       git: { inspect: async () => ({ branch: 'feat/a', repo: 'r' }) },
       registry: { foreignHolders: async () => [] },
+      gh: fakeGh,
     };
     await engine!.send({ sessionId: 's-basic', prompt: 'a', mode: 'steer', origin: 'user' });
     await tick();
@@ -506,11 +510,8 @@ describe('RelayEngine', () => {
     await writeFile(file, src.replaceAll('/repo/wt-a', join(repo + '-worktrees', 'feat-later')).replaceAll('s-basic', sessionId));
     const old = new Date('2026-09-20T10:01:00.000Z');
     await utimes(file, old, old);
-    // generous, because the whole suite runs in parallel and the indexer is watching a real directory
-    const indexed = Date.now() + 15_000;
-    while (!engine!.listSessions().some((s) => s.id === sessionId) && Date.now() < indexed) {
-      await new Promise((r) => setTimeout(r, 50));
-    }
+    // a direct scan: the file watcher can lag past any fixed wait while the whole suite runs in parallel
+    await (engine as unknown as { index: { scan(): Promise<unknown> } }).index.scan();
     expect(engine!.listSessions().map((s) => s.id)).toContain(sessionId);
 
     // the runner is closed for being idle, exactly as ten minutes of quiet would close it
@@ -719,6 +720,7 @@ describe('RelayEngine', () => {
 
     // a later run of the app, reading the same stored state
     engine = await RelayEngine.start({
+      gh: fakeGh,
       projectsDir: join(root, 'projects'),
       dbPath: join(root, 'relay.db'),
       git: { inspect: async () => ({ branch: 'feat/a', repo: 'r' }) },
@@ -739,6 +741,7 @@ describe('RelayEngine', () => {
     await engine!.close();
 
     engine = await RelayEngine.start({
+      gh: fakeGh,
       projectsDir: join(root, 'projects'),
       dbPath: join(root, 'relay.db'),
       git: { inspect: async () => ({ branch: 'feat/a', repo: 'r' }) },
@@ -751,10 +754,84 @@ describe('RelayEngine', () => {
     await startWithBasic(new FakeAgentClient());
     expect(engine!.meetings()).toEqual({ access: 'unavailable', next: null, leadMinutes: 5, error: null });
   });
+  it('checks the connections with the runner it is given and the calendar access it has', async () => {
+    await startWithBasic(new FakeAgentClient());
+    await engine!.close();
+    const calls: string[] = [];
+    engine = await RelayEngine.start({
+      gh: fakeGh,
+      projectsDir: join(root, 'projects'),
+      dbPath: join(root, 'relay.db'),
+      git: { inspect: async () => ({ branch: 'feat/a', repo: 'r' }) },
+      agent: new FakeAgentClient(),
+      registry: { foreignHolders: async () => [] },
+      runCommand: async (cmd) => {
+        calls.push(cmd);
+        return { code: cmd === 'gh' ? 0 : 1, stdout: '', stderr: '' };
+      },
+    });
+    expect(await engine.connections()).toEqual({
+      calendar: expect.objectContaining({ ok: false, detail: 'No disponible' }),
+      gh: { ok: true, detail: 'Sesión iniciada' },
+      acli: expect.objectContaining({ ok: false, detail: 'Sin sesión' }),
+    });
+    expect(calls.sort()).toEqual(['acli', 'gh']);
+  });
+  it('reads the calendar access again each time it checks the connections', async () => {
+    await startWithBasic(new FakeAgentClient());
+    await engine!.close();
+    let access: 'denied' | 'granted' = 'denied';
+    engine = await RelayEngine.start({
+      gh: fakeGh,
+      projectsDir: join(root, 'projects'),
+      dbPath: join(root, 'relay.db'),
+      git: { inspect: async () => ({ branch: 'feat/a', repo: 'r' }) },
+      agent: new FakeAgentClient(),
+      registry: { foreignHolders: async () => [] },
+      runCommand: async () => ({ code: 0, stdout: '', stderr: '' }),
+      readCalendar: async () => ({ access, events: [] }),
+    });
+    await new Promise((r) => setTimeout(r, 20));
+    expect(engine.meetings().access).toBe('denied');
+    access = 'granted';
+    expect((await engine.connections()).calendar.ok).toBe(true);
+    expect(engine.meetings().access).toBe('granted');
+  });
+  it('stops waiting for a slow calendar read and reports the access it already had, with gh and acli checked meanwhile', async () => {
+    await startWithBasic(new FakeAgentClient());
+    await engine!.close();
+    let reads = 0;
+    const ran: string[] = [];
+    engine = await RelayEngine.start({
+      gh: fakeGh,
+      projectsDir: join(root, 'projects'),
+      dbPath: join(root, 'relay.db'),
+      git: { inspect: async () => ({ branch: 'feat/a', repo: 'r' }) },
+      agent: new FakeAgentClient(),
+      registry: { foreignHolders: async () => [] },
+      runCommand: async (cmd) => {
+        ran.push(cmd);
+        return { code: 0, stdout: '', stderr: '' };
+      },
+      readCalendar: () => (reads++ === 0 ? Promise.resolve({ access: 'denied' as const, events: [] }) : new Promise(() => {})),
+      calendarCheckWaitMs: 50,
+    });
+    await new Promise((r) => setTimeout(r, 20));
+    const started = Date.now();
+    expect(await engine.connections()).toEqual({
+      calendar: expect.objectContaining({ ok: false, detail: 'Acceso denegado' }),
+      gh: { ok: true, detail: 'Sesión iniciada' },
+      acli: { ok: true, detail: 'Sesión iniciada' },
+    });
+    expect(Date.now() - started).toBeLessThan(1_000);
+    expect(reads).toBe(2);
+    expect(ran.sort()).toEqual(['acli', 'gh']);
+  });
   it('reads the calendar it is given and passes on a lead time change at once', async () => {
     await startWithBasic(new FakeAgentClient());
     await engine!.close();
     engine = await RelayEngine.start({
+      gh: fakeGh,
       projectsDir: join(root, 'projects'),
       dbPath: join(root, 'relay.db'),
       git: { inspect: async () => ({ branch: 'feat/a', repo: 'r' }) },

@@ -1,16 +1,18 @@
 import { useState } from 'react';
-import type { Agent, RelayApi } from '@relay/shared';
-import { AGENT_STATE, FEEDBACK_STATES, RESUME_STATES, RETIRE_STATES, deleteFolderQuestion } from './agentStates';
+import type { Agent, DeskPr, RelayApi } from '@relay/shared';
+import { AGENT_STATE, FEEDBACK_STATES, RESUME_STATES, RETIRE_STATES, agentCiFailed, deleteFolderQuestion } from './agentStates';
 
 interface Props {
   agent: Agent;
   api: Pick<RelayApi, 'resumeAgent' | 'feedback' | 'retireAgent' | 'deleteAgentWorktree'>;
   /** How many of its questions and permissions are on your desk. */
   waits: number;
+  /** The PRs on your desk. */
+  prs: DeskPr[];
 }
 
 /** The selected agent: what it did, why it stopped, and what can be done with it from here. */
-export function AgentSeat({ agent, api, waits }: Props) {
+export function AgentSeat({ agent, api, waits, prs }: Props) {
   const [feedback, setFeedback] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -42,6 +44,7 @@ export function AgentSeat({ agent, api, waits }: Props) {
           PR #{agent.pr.number}
         </a>
       )}
+      {agentCiFailed(agent, prs) && <p className="floor__seat-ci">CI rojo</p>}
       {error && (
         <p role="alert" className="error">
           {error}

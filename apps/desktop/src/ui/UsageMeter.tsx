@@ -33,7 +33,7 @@ export function UsageMeter({ usage, now, onOpen }: Props) {
       title={usageSentence(usage, now)}
       onClick={onOpen}
     >
-      {worst.percent}% used{showReset ? ` · back ${resetWording(worst.resetsAt, now)}` : ''}
+      {worst.percent}% usado{showReset ? ` · vuelve ${resetWording(worst.resetsAt, now)}` : ''}
     </button>
   );
 }

@@ -1,6 +1,6 @@
 import { BrowserWindow, ipcMain, type IpcMainInvokeEvent } from 'electron';
 import type { RelayEngine } from '@relay/engine';
-import { IPC, MAIN_CHANNELS, type ApprovalDecision, type SendRequest } from '@relay/shared';
+import { IPC, MAIN_CHANNELS, type ApprovalDecision } from '@relay/shared';
 
 /** Only our own windows' top frames may call the engine. */
 function assertTrusted(event: IpcMainInvokeEvent): void {
@@ -15,11 +15,8 @@ export function registerEngineIpc(engine: RelayEngine): () => void {
   /** Everything a window may invoke. A dev window hot-reloads; the process behind it does not. */
   const channels = [
     IPC.listSessions,
-    IPC.send,
-    IPC.interrupt,
     IPC.decide,
     IPC.runState,
-    IPC.createSession,
     IPC.settings,
     IPC.setAllowAllActions,
     IPC.setNewSessionModel,
@@ -29,6 +26,8 @@ export function registerEngineIpc(engine: RelayEngine): () => void {
     IPC.channels,
     IPC.checkForUpdate,
     IPC.meetings,
+    IPC.prs,
+    IPC.connections,
     IPC.setMeetingLeadMinutes,
     IPC.issues,
     IPC.agents,
@@ -48,8 +47,6 @@ export function registerEngineIpc(engine: RelayEngine): () => void {
     });
   };
   handle(IPC.listSessions, () => engine.listSessions());
-  handle(IPC.send, (req: SendRequest) => engine.send(req));
-  handle(IPC.interrupt, (id: string) => engine.interrupt(id));
   handle(IPC.decide, (id: string, decision: ApprovalDecision) => engine.decide(id, decision));
   handle(IPC.runState, () => engine.runState());
   handle(IPC.settings, () => engine.settings());
@@ -63,6 +60,8 @@ export function registerEngineIpc(engine: RelayEngine): () => void {
   handle(IPC.channels, () => [...channels, ...MAIN_CHANNELS]);
   handle(IPC.checkForUpdate, () => engine.checkForUpdate());
   handle(IPC.meetings, () => engine.meetings());
+  handle(IPC.prs, () => engine.prs());
+  handle(IPC.connections, () => engine.connections());
   handle(IPC.setMeetingLeadMinutes, (minutes: number) => engine.setMeetingLeadMinutes(minutes));
   handle(IPC.issues, () => engine.issues());
   handle(IPC.agents, () => engine.agents());
@@ -74,9 +73,6 @@ export function registerEngineIpc(engine: RelayEngine): () => void {
   handle(IPC.retireAgent, (agentId: string) => engine.retireAgent(agentId));
   handle(IPC.deleteAgentWorktree, (agentId: string) => engine.deleteAgentWorktree(agentId));
   handle(IPC.setAgentRepo, (path: string | null) => engine.setAgentRepo(path));
-  handle(IPC.createSession, (req: { project: string; branch: string; prompt: string; inPlace?: boolean }) =>
-    engine.createSession({ ...req, origin: 'user' }),
-  );
 
   const broadcast = (channel: string, payload: unknown) => {
     for (const win of BrowserWindow.getAllWindows()) win.webContents.send(channel, payload);
@@ -85,6 +81,7 @@ export function registerEngineIpc(engine: RelayEngine): () => void {
     engine.onSessionsChanged((sessions) => broadcast(IPC.sessionsChanged, sessions)),
     engine.onEvent((event) => broadcast(IPC.runnerEvent, event)),
     engine.onMeetings((state) => broadcast(IPC.meetingsChanged, state)),
+    engine.onPrs((state) => broadcast(IPC.prsChanged, state)),
     engine.onAgents((agents) => broadcast(IPC.agentsChanged, { agents, waits: engine.agentWaits() })),
   ];
 
