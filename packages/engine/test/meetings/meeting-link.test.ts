@@ -12,6 +12,11 @@ describe('findMeetingLink', () => {
     expect(findMeetingLink({ ...none, location: 'https://factorial.zoom.us/j/81234567890?pwd=Xy12' }))
       .toBe('https://factorial.zoom.us/j/81234567890?pwd=Xy12');
   });
+  it('leaves trailing punctuation out of a Zoom link', () => {
+    expect(findMeetingLink({ ...none, location: 'https://zoom.us/j/123, Sala 4' })).toBe('https://zoom.us/j/123');
+    expect(findMeetingLink({ ...none, notes: 'Entra en https://zoom.us/j/123.' })).toBe('https://zoom.us/j/123');
+    expect(findMeetingLink({ ...none, notes: '[https://zoom.us/j/123];' })).toBe('https://zoom.us/j/123');
+  });
   it('prefers url over location over notes', () => {
     expect(findMeetingLink({ url: 'https://meet.google.com/aaa-bbbb-ccc', location: 'https://zoom.us/j/1', notes: null }))
       .toBe('https://meet.google.com/aaa-bbbb-ccc');

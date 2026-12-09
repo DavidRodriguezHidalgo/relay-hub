@@ -34,3 +34,15 @@ export interface MeetingReminder {
   kind: 'soon' | 'start';
   meeting: Meeting;
 }
+
+/** Whole minutes from `now` until `start`, rounded up and never below 1. */
+export function minutesUntil(start: string, now: Date): number {
+  return Math.max(1, Math.ceil((Date.parse(start) - now.getTime()) / 60_000));
+}
+
+const clock = new Intl.DateTimeFormat(undefined, { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
+
+/** `HH:MM` on a 24-hour clock, in local time. */
+export function clockTime(iso: string): string {
+  return clock.format(new Date(iso));
+}

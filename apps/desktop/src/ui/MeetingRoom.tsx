@@ -1,12 +1,9 @@
 import { useEffect, useState } from 'react';
-import type { MeetingsState } from '@relay/shared';
+import { clockTime, type MeetingsState } from '@relay/shared';
 import { roomState } from './roomState';
 
 /** The room's countdown and glow depend on the clock, not only on calendar changes. */
 const TICK_MS = 15_000;
-
-const clock = new Intl.DateTimeFormat(undefined, { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
-const hhmm = (iso: string) => clock.format(new Date(iso));
 
 export function MeetingRoom({ state }: { state: MeetingsState | null }) {
   const [now, setNow] = useState(() => new Date());
@@ -23,6 +20,7 @@ export function MeetingRoom({ state }: { state: MeetingsState | null }) {
       <h2 className="floor__heading">
         <span aria-hidden="true">🟣</span> Sala de reuniones
       </h2>
+      {room?.mode === 'loading' && <p className="meeting-room__note">Leyendo calendario…</p>}
       {room?.mode === 'no-access' && (
         <>
           <p className="meeting-room__title">Relay Hub no puede ver tu calendario</p>
@@ -36,7 +34,7 @@ export function MeetingRoom({ state }: { state: MeetingsState | null }) {
         <>
           <p className="meeting-room__title">{next.title}</p>
           <p className="meeting-room__time">
-            {hhmm(next.start)} – {hhmm(next.end)}
+            {clockTime(next.start)} – {clockTime(next.end)}
           </p>
           {room.mode === 'soon' && <p className="meeting-room__when">Empieza en {room.minutesLeft} min</p>}
           {room.mode === 'live' && <p className="meeting-room__when">En curso</p>}

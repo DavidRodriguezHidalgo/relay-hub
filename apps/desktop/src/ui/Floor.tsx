@@ -1,14 +1,17 @@
-import type { MeetingsState, PendingApproval, SessionSummary } from '@relay/shared';
+import type { ApprovalDecision, MeetingsState, PendingApproval, SessionSummary } from '@relay/shared';
+import { ApprovalsDrawer } from './ApprovalsDrawer';
 import { MeetingRoom } from './MeetingRoom';
 
 interface Props {
   meetings: MeetingsState | null;
   approvals: PendingApproval[];
   sessions: SessionSummary[];
+  onDecide: (id: string, decision: ApprovalDecision) => void;
+  onOpenSession: (id: string) => void;
 }
 
 /** The office floor: the meeting room and your desk side by side, the agents' area below. */
-export function Floor({ meetings, approvals, sessions }: Props) {
+export function Floor({ meetings, approvals, sessions, onDecide, onOpenSession }: Props) {
   return (
     <main className="floor" aria-label="Oficina">
       <MeetingRoom state={meetings} />
@@ -19,14 +22,7 @@ export function Floor({ meetings, approvals, sessions }: Props) {
         {approvals.length === 0 ? (
           <p className="meeting-room__note">Nada pendiente</p>
         ) : (
-          <ul className="floor__desk">
-            {approvals.map((a) => (
-              <li key={a.id} className="floor__item">
-                <span className="floor__item-text">{a.summary}</span>
-                <span className="floor__tag">{sessions.find((s) => s.id === a.sessionId)?.title ?? a.toolName}</span>
-              </li>
-            ))}
-          </ul>
+          <ApprovalsDrawer approvals={approvals} sessions={sessions} onDecide={onDecide} onOpenSession={onOpenSession} />
         )}
       </section>
       <section className="floor__room floor__room--wide" aria-label="Zona de agentes">

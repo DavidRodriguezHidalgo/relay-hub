@@ -29,10 +29,15 @@ describe('toMeetings', () => {
 describe('nextMeeting', () => {
   const overlapping = [meeting('first', '10:00'), meeting('second', '10:30')];
   it('returns the first meeting that has not ended yet, including one in progress', () => {
-    expect(nextMeeting(overlapping, now('10:40'))?.id).toBe('first');
+    expect(nextMeeting(overlapping, now('10:40'), 5)?.id).toBe('first');
   });
   it('returns null once everything has ended', () => {
-    expect(nextMeeting(overlapping, now('11:00'))).toBeNull();
+    expect(nextMeeting(overlapping, now('11:00'), 5)).toBeNull();
+  });
+  it('prefers a meeting inside its lead window over one in progress', () => {
+    const day = [meeting('block', '09:00', '13:00'), meeting('stand-up', '10:30', '10:45')];
+    expect(nextMeeting(day, now('10:26'), 5)?.id).toBe('stand-up');
+    expect(nextMeeting(day, now('10:20'), 5)?.id).toBe('block');
   });
 });
 

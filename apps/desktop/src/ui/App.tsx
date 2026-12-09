@@ -404,7 +404,16 @@ export function App() {
         />
       )}
       {view === 'floor' ? (
-        <Floor meetings={meetings} approvals={run.approvals} sessions={sessions} />
+        <Floor
+          meetings={meetings}
+          approvals={run.approvals}
+          sessions={sessions}
+          onDecide={(id, d) => void window.relay.decide(id, d)}
+          onOpenSession={(id) => {
+            setSelectedId(id);
+            setView('sessions');
+          }}
+        />
       ) : (
       <div
         className="app"

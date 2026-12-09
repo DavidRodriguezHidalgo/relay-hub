@@ -47,6 +47,12 @@ describe('MeetingRoom', () => {
     expect(screen.getByText(/activa RelayCalendar/)).toBeInTheDocument();
   });
 
+  it('says it is reading the calendar before the first read answers', () => {
+    render(<MeetingRoom state={{ ...soon, access: 'not-determined', next: null }} />);
+    expect(screen.getByText('Leyendo calendario…')).toBeInTheDocument();
+    expect(screen.queryByText('Relay Hub no puede ver tu calendario')).toBeNull();
+  });
+
   it('is en curso once the meeting has started', () => {
     vi.setSystemTime(new Date('2026-12-09T10:31:00.000Z'));
     render(<MeetingRoom state={soon} />);

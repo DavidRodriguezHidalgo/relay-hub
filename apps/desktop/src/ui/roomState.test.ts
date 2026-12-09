@@ -13,10 +13,18 @@ const state = (over: Partial<MeetingsState> = {}): MeetingsState => ({
 const at = (iso: string) => new Date(iso);
 
 describe('roomState', () => {
-  it('has no access unless the calendar was granted', () => {
-    for (const access of ['denied', 'not-determined', 'unavailable'] as const) {
+  it('has no access when the calendar was denied or is unavailable', () => {
+    for (const access of ['denied', 'unavailable'] as const) {
       expect(roomState(state({ access }), at('2026-12-09T10:28:00.000Z'))).toEqual({ mode: 'no-access', minutesLeft: null });
     }
+  });
+
+  it('is loading before the first read answers, and has no access if that read failed', () => {
+    expect(roomState(state({ access: 'not-determined' }), at('2026-12-09T10:28:00.000Z'))).toEqual({ mode: 'loading', minutesLeft: null });
+    expect(roomState(state({ access: 'not-determined', error: 'timeout' }), at('2026-12-09T10:28:00.000Z'))).toEqual({
+      mode: 'no-access',
+      minutesLeft: null,
+    });
   });
 
   it('is empty without a next meeting', () => {

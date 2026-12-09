@@ -12,9 +12,17 @@ export function toMeetings(events: CalendarEvent[]): Meeting[] {
     .sort((a, b) => Date.parse(a.start) - Date.parse(b.start));
 }
 
-/** The first meeting that has not ended at `now`, in progress or upcoming. */
-export function nextMeeting(meetings: Meeting[], now: Date): Meeting | null {
-  return meetings.find((m) => Date.parse(m.end) > now.getTime()) ?? null;
+/**
+ * The earliest meeting starting within `leadMinutes` of `now`, even over one in progress;
+ * otherwise the first meeting that has not ended, in progress or upcoming.
+ */
+export function nextMeeting(meetings: Meeting[], now: Date, leadMinutes: number): Meeting | null {
+  const t = now.getTime();
+  const imminent = meetings.find((m) => {
+    const start = Date.parse(m.start);
+    return start - leadMinutes * 60_000 <= t && t < start;
+  });
+  return imminent ?? meetings.find((m) => Date.parse(m.end) > t) ?? null;
 }
 
 export function reminderKey(r: MeetingReminder): string {

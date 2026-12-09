@@ -64,7 +64,8 @@ export class MeetingWatcher extends EventEmitter<WatcherEvents> {
   }
 
   state(): MeetingsState {
-    return { access: this.access, next: nextMeeting(this.meetings, this.now()), leadMinutes: this.leadMinutes(), error: this.error };
+    const leadMinutes = this.leadMinutes();
+    return { access: this.access, next: nextMeeting(this.meetings, this.now(), leadMinutes), leadMinutes, error: this.error };
   }
 
   /** Reads the calendar now; a read already running is shared rather than repeated. */

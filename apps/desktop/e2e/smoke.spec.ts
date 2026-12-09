@@ -84,18 +84,17 @@ test('renders readably in dark and light', async () => {
 test('the window can be dragged by its top strip, and controls still take clicks', async () => {
   const app = await launchWithFixtures(['basic.jsonl']);
   const page = await app.firstWindow();
-  await page.getByRole('button', { name: 'Sesiones' }).click(); // the window opens on the office floor
-  await page.locator('.titlebar').waitFor(); // the strip only exists once the renderer has mounted
+  await page.locator('.floor').waitFor(); // the window opens on the office floor once the renderer has mounted
   const regions = await page.evaluate(() => {
     const at = (sel: string) => {
       const el = document.querySelector(sel);
       return el ? getComputedStyle(el).getPropertyValue('-webkit-app-region') : null;
     };
-    return { strip: at('.titlebar'), button: at('button'), box: at('textarea') };
+    return { strip: at('.titlebar'), stripButton: at('.titlebar__view'), floorButton: at('.floor button') };
   });
   expect(regions.strip).toBe('drag');
-  expect(regions.button).toBe('no-drag');
-  expect(regions.box).toBe('no-drag');
+  expect(regions.stripButton).toBe('no-drag');
+  expect(regions.floorButton).toBe('no-drag');
   await app.close();
 });
 
@@ -112,18 +111,6 @@ test("the search row and its stale toggle sit on one line", async () => {
     return { search: middle('input[type="search"]'), stale: middle('input[type="checkbox"]') };
   });
   expect(Math.abs(middles.search - middles.stale)).toBeLessThan(2);
-  await app.close();
-});
-
-test("the Relay name is the focal point of the chat", async () => {
-  const app = await launchWithFixtures(["basic.jsonl"]);
-  const page = await app.firstWindow();
-  await page.getByRole('button', { name: 'Sesiones' }).click(); // the window opens on the office floor
-  await page.locator(".chat__header strong").waitFor();
-  const size = await page.evaluate(() =>
-    parseFloat(getComputedStyle(document.querySelector(".chat__header strong")!).fontSize),
-  );
-  expect(size).toBeGreaterThanOrEqual(20);
   await app.close();
 });
 

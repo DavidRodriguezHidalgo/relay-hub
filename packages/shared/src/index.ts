@@ -38,3 +38,4 @@ export { FAILURE_MEANING } from './failure';
 export type { AccountUsage, UsageWindow, UsageLevel } from './usage';
 export { usageLevel, pressingWindow, usageSentence, resetWording, USAGE_NOTABLE, USAGE_TIGHT, USAGE_CRITICAL } from './usage';
 export type { CalendarEvent, Meeting, CalendarAccess, MeetingsState, MeetingReminder } from './meetings';
+export { clockTime, minutesUntil } from './meetings';

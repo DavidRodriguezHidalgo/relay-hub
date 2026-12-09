@@ -351,11 +351,8 @@
   .floor { @apply grid min-h-0 flex-1 auto-rows-min grid-cols-2 gap-4 overflow-auto bg-bg p-5; }
   .floor__room { @apply flex flex-col items-start gap-1.5 rounded-2xl border-2 border-line bg-surface p-4 transition-shadow; }
   .floor__room--wide { @apply col-span-2; }
+  .floor .approvals-drawer { @apply static mt-0 w-full border-t-0 pt-0; }
   .floor__heading { @apply m-0 mb-1 flex items-center gap-2 text-[14px] font-semibold; }
-  .floor__desk { @apply m-0 flex w-full list-none flex-col gap-1.5 p-0; }
-  .floor__item { @apply flex items-center justify-between gap-2 rounded-lg bg-surface-2 px-2.5 py-1.5 text-[13px]; }
-  .floor__item-text { @apply truncate font-mono text-[12px]; }
-  .floor__tag { @apply shrink-0 rounded-full border border-waiting px-2 text-[11px] text-waiting; }
   .floor__seat { @apply flex w-20 flex-col items-center gap-1 border-0 bg-transparent text-[11px] text-muted disabled:opacity-100; }
   .floor__seat-icon { @apply flex h-9 w-9 items-center justify-center rounded-full border border-dashed border-muted text-[16px]; }
   .meeting-room__title { @apply m-0 text-[15px] font-semibold; }
