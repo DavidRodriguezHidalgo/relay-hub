@@ -15,16 +15,11 @@ export function registerEngineIpc(engine: RelayEngine): () => void {
   /** Everything a window may invoke. A dev window hot-reloads; the process behind it does not. */
   const channels = [
     IPC.listSessions,
-    IPC.getTranscript,
     IPC.send,
     IPC.interrupt,
     IPC.decide,
     IPC.runState,
-    IPC.watchCreate,
-    IPC.watchDelete,
-    IPC.listProjects,
     IPC.createSession,
-    IPC.listCommands,
     IPC.settings,
     IPC.setAllowAllActions,
     IPC.setNewSessionModel,
@@ -32,14 +27,7 @@ export function registerEngineIpc(engine: RelayEngine): () => void {
     IPC.newSessionModel,
     IPC.accountUsage,
     IPC.channels,
-    IPC.aside,
     IPC.checkForUpdate,
-    IPC.listModels,
-    IPC.setModel,
-    IPC.sessionStatus,
-    IPC.accomplished,
-    IPC.screenshots,
-    IPC.contextUse,
     IPC.meetings,
     IPC.setMeetingLeadMinutes,
     IPC.issues,
@@ -60,15 +48,10 @@ export function registerEngineIpc(engine: RelayEngine): () => void {
     });
   };
   handle(IPC.listSessions, () => engine.listSessions());
-  handle(IPC.getTranscript, (id: string) => engine.getTranscript(id));
   handle(IPC.send, (req: SendRequest) => engine.send(req));
   handle(IPC.interrupt, (id: string) => engine.interrupt(id));
   handle(IPC.decide, (id: string, decision: ApprovalDecision) => engine.decide(id, decision));
   handle(IPC.runState, () => engine.runState());
-  handle(IPC.watchCreate, (sessionId: string) => engine.watchCreate(sessionId));
-  handle(IPC.watchDelete, (watchId: string) => engine.watchDelete(watchId));
-  handle(IPC.listProjects, () => engine.listProjects());
-  handle(IPC.listCommands, (sessionId: string) => engine.listCommands(sessionId));
   handle(IPC.settings, () => engine.settings());
   handle(IPC.setAllowAllActions, (on: boolean) => engine.setAllowAllActions(on));
   handle(IPC.setNewSessionModel, (model: string | null) => engine.setNewSessionModel(model));
@@ -78,14 +61,7 @@ export function registerEngineIpc(engine: RelayEngine): () => void {
   // everything the process answers, the app's own handlers included, or the window reads a
   // complete process as an out-of-date one
   handle(IPC.channels, () => [...channels, ...MAIN_CHANNELS]);
-  handle(IPC.aside, (sessionId: string, question: string) => engine.aside(sessionId, question));
   handle(IPC.checkForUpdate, () => engine.checkForUpdate());
-  handle(IPC.listModels, (sessionId: string) => engine.listModels(sessionId));
-  handle(IPC.setModel, (sessionId: string, model: string) => engine.setModel(sessionId, model));
-  handle(IPC.sessionStatus, (sessionId: string) => engine.sessionStatus(sessionId));
-  handle(IPC.accomplished, (sessionId: string) => engine.accomplished(sessionId));
-  handle(IPC.screenshots, (sessionId: string) => engine.screenshots(sessionId));
-  handle(IPC.contextUse, (sessionId: string) => engine.contextUse(sessionId));
   handle(IPC.meetings, () => engine.meetings());
   handle(IPC.setMeetingLeadMinutes, (minutes: number) => engine.setMeetingLeadMinutes(minutes));
   handle(IPC.issues, () => engine.issues());

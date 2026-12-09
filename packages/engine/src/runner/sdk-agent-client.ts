@@ -1,7 +1,5 @@
 import {
-  createSdkMcpServer,
   query as sdkQuery,
-  tool,
   type Options,
   type SDKMessage,
   type SDKUserMessage,
@@ -10,9 +8,6 @@ import { blocksFromContent } from '../transcript/parse-transcript';
 import { RECOMMENDED_MODEL_ID } from '@relay/shared';
 import type { Invocable, ModelChoice } from '@relay/shared';
 import type { AgentCapabilities, AgentClient, AgentInput, AgentMessage, AgentRun, AgentStartOptions } from './agent-client';
-
-/** Tools on Relay's in-process MCP server; the orchestrator may use nothing else. */
-const RELAY_TOOL_PREFIX = 'mcp__relay__';
 
 /** The shape of `query` we depend on, so tests can inject a fake. */
 export type SdkQueryFn = (params: {
@@ -109,7 +104,7 @@ function mapMessage(m: SDKMessage): AgentMessage | null {
   }
 }
 
-function profileOptions(opts: AgentStartOptions): Options {
+function runOptions(opts: AgentStartOptions): Options {
   const base: Options = {
     cwd: opts.cwd,
     ...(opts.sessionId ? { resume: opts.sessionId } : {}),
@@ -117,63 +112,39 @@ function profileOptions(opts: AgentStartOptions): Options {
     ...(opts.persist === false ? { persistSession: false } : {}),
     ...(opts.model ? { model: opts.model } : {}),
   };
-  const profile = opts.profile ?? { kind: 'session' };
-  if (profile.kind === 'session') {
-    // Every settings source loads, like the terminal: CLAUDE.md, skills, commands, plugins, hooks.
-    // Their allow-lists must not pre-approve what Relay's rules hold back, so a PreToolUse
-    // hook turns those calls into an ask, which reaches canUseTool.
-    const needsApproval = opts.needsApproval;
-    return {
-      ...base,
-      permissionMode: 'acceptEdits',
-      settingSources: ['user', 'project', 'local'],
-      ...(needsApproval
-        ? {
-            hooks: {
-              PreToolUse: [
-                {
-                  hooks: [
-                    async (input) => {
-                      const call = input as { tool_name: string; tool_input: unknown };
-                      const toolInput = (call.tool_input ?? {}) as Record<string, unknown>;
-                      return needsApproval(call.tool_name, toolInput)
-                        ? {
-                            hookSpecificOutput: {
-                              hookEventName: 'PreToolUse' as const,
-                              permissionDecision: 'ask' as const,
-                              permissionDecisionReason: 'Relay approval',
-                            },
-                          }
-                        : {};
-                    },
-                  ],
-                },
-              ],
-            },
-          }
-        : {}),
-    };
-  }
-  const server = createSdkMcpServer({
-    name: 'relay',
-    alwaysLoad: true,
-    tools: profile.tools.map((t) =>
-      tool(t.name, t.description, t.input, async (args) => {
-        // the zod generic is erased at the tool() boundary; the SDK validated args against t.input
-        const r = await t.handler(args as never);
-        return { content: [{ type: 'text', text: r.text }], isError: r.isError === true };
-      }),
-    ),
-  });
+  // Every settings source loads, like the terminal: CLAUDE.md, skills, commands, plugins, hooks.
+  // Their allow-lists must not pre-approve what Relay's rules hold back, so a PreToolUse
+  // hook turns those calls into an ask, which reaches canUseTool.
+  const needsApproval = opts.needsApproval;
   return {
     ...base,
-    tools: [],
-    settingSources: [],
-    // only Relay's in-process server: no user, project or plugin MCP servers
-    strictMcpConfig: true,
-    systemPrompt: profile.systemPrompt,
-    mcpServers: { relay: server },
-    allowedTools: profile.tools.map((t) => `${RELAY_TOOL_PREFIX}${t.name}`),
+    permissionMode: 'acceptEdits',
+    settingSources: ['user', 'project', 'local'],
+    ...(needsApproval
+      ? {
+          hooks: {
+            PreToolUse: [
+              {
+                hooks: [
+                  async (input) => {
+                    const call = input as { tool_name: string; tool_input: unknown };
+                    const toolInput = (call.tool_input ?? {}) as Record<string, unknown>;
+                    return needsApproval(call.tool_name, toolInput)
+                      ? {
+                          hookSpecificOutput: {
+                            hookEventName: 'PreToolUse' as const,
+                            permissionDecision: 'ask' as const,
+                            permissionDecisionReason: 'Relay approval',
+                          },
+                        }
+                      : {};
+                  },
+                ],
+              },
+            ],
+          },
+        }
+      : {}),
   };
 }
 
@@ -241,11 +212,9 @@ export class SdkAgentClient implements AgentClient {
     const q = this.queryFn({
       prompt: toSdkInput(opts.input),
       options: {
-        ...profileOptions(opts),
+        ...runOptions(opts),
         canUseTool: (toolName, input, { signal, blockedPath }) =>
-          opts.profile?.kind === 'orchestrator' && !toolName.startsWith(RELAY_TOOL_PREFIX)
-            ? Promise.resolve({ behavior: 'deny' as const, message: 'The orchestrator may only use Relay tools.' })
-            :           opts.canUseTool(toolName, input, blockedPath, signal).then((o) =>
+          opts.canUseTool(toolName, input, blockedPath, signal).then((o) =>
             o.behavior === 'allow'
               ? { behavior: 'allow' as const, ...(o.updatedInput && { updatedInput: o.updatedInput }) }
               : { behavior: 'deny' as const, message: o.message },

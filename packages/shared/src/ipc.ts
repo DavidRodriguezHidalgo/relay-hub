@@ -1,32 +1,21 @@
-import type { Invocable } from './commands';
-import type { ApprovalDecision, DeliveryMode, MessageOrigin, PrWatch, RunState, RunnerEvent } from './runner';
+import type { ApprovalDecision, DeliveryMode, MessageOrigin, RunState, RunnerEvent } from './runner';
 import type { SessionSummary } from './session';
-import type { Accomplished } from './accomplished';
 import type { ModelChoice, NewSessionModel, RelaySettings } from './models';
 import type { AccountUsage } from './usage';
-import type { SessionStatus } from './status';
 import type { CheckoutPlan, CheckoutResult, UpdateCheck, UpdateMode } from './updates';
-import type { TranscriptEntry } from './transcript';
-import type { Screenshot } from './shots';
-import type { ContextUse } from './context';
 import type { MeetingsState } from './meetings';
 import type { Agent, AgentWait } from './agents';
 import type { IssuesState } from './jira';
 
 export const IPC = {
   listSessions: 'relay:listSessions',
-  getTranscript: 'relay:getTranscript',
   sessionsChanged: 'relay:sessionsChanged',
   send: 'relay:send',
   interrupt: 'relay:interrupt',
   decide: 'relay:decide',
   runState: 'relay:runState',
   runnerEvent: 'relay:runnerEvent',
-  watchCreate: 'relay:watchCreate',
-  watchDelete: 'relay:watchDelete',
-  listProjects: 'relay:listProjects',
   createSession: 'relay:createSession',
-  listCommands: 'relay:listCommands',
   settings: 'relay:settings',
   setAllowAllActions: 'relay:setAllowAllActions',
   setNewSessionModel: 'relay:setNewSessionModel',
@@ -34,20 +23,13 @@ export const IPC = {
   newSessionModel: 'relay:newSessionModel',
   accountUsage: 'relay:accountUsage',
   channels: 'relay:channels',
-  aside: 'relay:aside',
   checkForUpdate: 'relay:checkForUpdate',
-  listModels: 'relay:listModels',
-  setModel: 'relay:setModel',
-  sessionStatus: 'relay:sessionStatus',
-  accomplished: 'relay:accomplished',
   downloadUpdate: 'relay:downloadUpdate',
   crashReports: 'relay:crashReports',
   setCrashReports: 'relay:setCrashReports',
   updateMode: 'relay:updateMode',
   checkoutPlan: 'relay:checkoutPlan',
   applyCheckout: 'relay:applyCheckout',
-  screenshots: 'relay:screenshots',
-  contextUse: 'relay:contextUse',
   meetings: 'relay:meetings',
   meetingsChanged: 'relay:meetingsChanged',
   setMeetingLeadMinutes: 'relay:setMeetingLeadMinutes',
@@ -95,19 +77,14 @@ export interface SendRequest {
 /** What the renderer sees on `window.relay`. */
 export interface RelayApi {
   listSessions(): Promise<SessionSummary[]>;
-  getTranscript(id: string): Promise<TranscriptEntry[]>;
   onSessionsChanged(listener: (sessions: SessionSummary[]) => void): () => void;
   send(request: SendRequest): Promise<string>;
   interrupt(sessionId: string): Promise<void>;
   decide(approvalId: string, decision: ApprovalDecision): Promise<void>;
   runState(): Promise<RunState>;
   onRunnerEvent(listener: (event: RunnerEvent) => void): () => void;
-  watchCreate(sessionId: string): Promise<PrWatch>;
-  watchDelete(watchId: string): Promise<void>;
-  listProjects(): Promise<{ name: string; root: string; sessions: number }[]>;
   /** Without `inPlace`, `branch` names a new worktree; with it, the session works in `project` as it stands. */
   createSession(req: { project: string; branch: string; prompt: string; inPlace?: boolean }): Promise<{ sessionId: string; cwd: string }>;
-  listCommands(sessionId: string): Promise<Invocable[]>;
   settings(): Promise<RelaySettings>;
   setAllowAllActions(on: boolean): Promise<void>;
   /** What Relay asks for when it starts a session; null goes back to the recommended option. */
@@ -120,13 +97,7 @@ export interface RelayApi {
   accountUsage(): Promise<AccountUsage>;
   /** The channels the running main process answers; a window compares it with what it expects. */
   channels(): Promise<string[]>;
-  /** A side question answered from a copy of the session; resolves with the answer. */
-  aside(sessionId: string, question: string): Promise<string>;
   checkForUpdate(): Promise<UpdateCheck>;
-  listModels(sessionId: string): Promise<ModelChoice[]>;
-  setModel(sessionId: string, model: string): Promise<void>;
-  sessionStatus(sessionId: string): Promise<SessionStatus>;
-  accomplished(sessionId: string): Promise<Accomplished>;
   /** Fetches the published build and reveals it; resolves with where it landed. */
   downloadUpdate(url: string, name: string): Promise<string>;
   /** Whether crash reports may be sent; false until the question has been answered with a yes. */
@@ -136,10 +107,6 @@ export interface RelayApi {
   updateMode(): Promise<UpdateMode>;
   checkoutPlan(): Promise<CheckoutPlan>;
   applyCheckout(): Promise<CheckoutResult>;
-  /** How full this session’s context was at its last request; null if it never called the model. */
-  contextUse(sessionId: string): Promise<ContextUse | null>;
-  /** Images this session produced while working, newest first. */
-  screenshots(sessionId: string): Promise<Screenshot[]>;
   /** The calendar's access, the next meeting, and the reminder lead time. */
   meetings(): Promise<MeetingsState>;
   onMeetingsChanged(listener: (state: MeetingsState) => void): () => void;
@@ -169,6 +136,4 @@ export interface RelayApi {
   setAgentRepo(path: string | null): Promise<void>;
   /** Opens a folder picker; the path, or null when cancelled. Does not save it. */
   pickAgentRepo(): Promise<string | null>;
-  /** The absolute path of a dropped file, which the renderer cannot read for itself. */
-  pathForFile(file: File): string;
 }

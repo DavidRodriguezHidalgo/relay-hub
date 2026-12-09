@@ -11,7 +11,7 @@ import type {
 import { explainApiError } from '@relay/shared';
 import type { ApprovalQueue } from '../approvals/approval-queue';
 import type { QuestionQueue } from '../questions/question-queue';
-import type { AgentClient, AgentInput, AgentProfile, AgentRun } from './agent-client';
+import type { AgentClient, AgentInput, AgentRun } from './agent-client';
 import { AsyncQueue } from './async-queue';
 
 export interface SessionRunnerOptions {
@@ -22,7 +22,6 @@ export interface SessionRunnerOptions {
   questions: QuestionQueue;
   /** Session to resume; defaults to `sessionId`. `null` starts a fresh session. */
   resume?: string | null;
-  profile?: AgentProfile;
   /** How long `close()` waits for the run to wind down after interrupting it. */
   closeTimeoutMs?: number;
   /** Model every run of this session starts on; a switch replaces it. */
@@ -61,7 +60,6 @@ export class SessionRunner extends EventEmitter<RunnerEvents> {
   private readonly approvals: ApprovalQueue;
   private readonly questions: QuestionQueue;
   private readonly closeTimeoutMs: number;
-  private readonly profile: AgentProfile | undefined;
   private resumeId: string | null;
   private model: string | undefined;
   private running: string | null = null;
@@ -106,7 +104,6 @@ export class SessionRunner extends EventEmitter<RunnerEvents> {
     this.approvals = opts.approvals;
     this.questions = opts.questions;
     this.closeTimeoutMs = opts.closeTimeoutMs ?? 5_000;
-    this.profile = opts.profile;
     this.resumeId = opts.resume === undefined ? opts.sessionId : opts.resume;
     this.model = opts.model;
     this.approvals.on('pending', this.onPending);
@@ -245,7 +242,6 @@ export class SessionRunner extends EventEmitter<RunnerEvents> {
       model: this.model,
       cwd: this.cwd,
       input: this.input,
-      profile: this.profile,
       canUseTool: (toolName, input, blockedPath, signal) =>
         toolName === 'AskUserQuestion'
           ? this.questions.ask(this.sessionId, input, signal)

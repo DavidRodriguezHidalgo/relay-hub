@@ -25,9 +25,6 @@ export type { CheckoutPlan, CheckoutResult, UpdateCheck, UpdateMode } from './up
 export type { ModelChoice, NewSessionModel, RelaySettings } from './models';
 export { RECOMMENDED_MODEL_ID, newSessionModelSentence, newSessionModelIsTrouble } from './models';
 export type { QueuedMessage, QueuedState } from './queue';
-export type { SessionStatus, StatusCheck } from './status';
-export type { Accomplished } from './accomplished';
-export type { Screenshot } from './shots';
 export type { ContextUse } from './context';
 export { explainApiError, hasGuidance } from './api-errors';
 export { modelInEffect, modelLabel } from './model-in-effect';

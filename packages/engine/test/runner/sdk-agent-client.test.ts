@@ -2,8 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { Options } from '@anthropic-ai/claude-agent-sdk';
 import { SdkAgentClient, type SdkQueryFn } from '../../src/runner/sdk-agent-client';
 import { AsyncQueue } from '../../src/runner/async-queue';
-import { z } from 'zod';
-import type { AgentInput, AgentTool } from '../../src/runner/agent-client';
+import type { AgentInput } from '../../src/runner/agent-client';
 
 async function collect<T>(it: AsyncIterable<T>): Promise<T[]> {
   const out: T[] = [];
@@ -18,42 +17,6 @@ type FakeGen = AsyncGenerator<unknown, void> & {
 };
 
 describe('SdkAgentClient', () => {
-  it('starts an orchestrator: no resume, no built-in tools, only Relay tools over in-process MCP', async () => {
-    let seen: Parameters<SdkQueryFn>[0] | null = null;
-    const fakeQuery = ((params: Parameters<SdkQueryFn>[0]) => {
-      seen = params;
-      async function* gen() {}
-      const g = gen() as FakeGen;
-      g.interrupt = async () => undefined;
-      return g;
-    }) as unknown as SdkQueryFn;
-    const echo: AgentTool = {
-      name: 'echo',
-      description: 'Echo',
-      input: { text: z.string() },
-      handler: async (args) => ({ text: String(args.text) }),
-    };
-    const run = new SdkAgentClient(fakeQuery).start({
-      sessionId: null,
-      cwd: '/orch',
-      input: new AsyncQueue(),
-      canUseTool: async () => ({ behavior: 'allow' }),
-      profile: { kind: 'orchestrator', systemPrompt: 'You route.', tools: [echo] },
-    });
-    await collect(run.messages);
-    const o = seen!.options!;
-    expect(o.resume).toBeUndefined();
-    expect(o).toMatchObject({
-      cwd: '/orch', tools: [], settingSources: [], systemPrompt: 'You route.', allowedTools: ['mcp__relay__echo'],
-    });
-    expect(Object.keys(o.mcpServers ?? {})).toEqual(['relay']);
-    expect(o.strictMcpConfig).toBe(true);
-    // defence in depth: anything that is not a Relay tool is refused before the approval rules see it
-    const toolOpts = { signal: new AbortController().signal } as Parameters<NonNullable<Options['canUseTool']>>[2];
-    expect(await o.canUseTool!('mcp__slack__post', {}, toolOpts)).toMatchObject({ behavior: 'deny' });
-    expect(await o.canUseTool!('mcp__relay__echo', {}, toolOpts)).toEqual({ behavior: 'allow' });
-  });
-
   it('passes updatedInput from an allow outcome to the SDK', async () => {
     let seen: { options?: Options } | undefined;
     const fakeQuery = ((args: { options?: Options }) => {

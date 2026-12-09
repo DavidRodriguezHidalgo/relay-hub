@@ -12,7 +12,6 @@ interface Props {
   approvals: PendingApproval[];
   sessions: SessionSummary[];
   onDecide: (id: string, decision: ApprovalDecision) => void;
-  onOpenSession: (id: string) => void;
   agents: Agent[];
   waits: AgentWait[];
   focusedId: string | null;
@@ -24,7 +23,7 @@ interface Props {
 }
 
 /** The office floor: the meeting room and your desk side by side, the agents' area below. */
-export function Floor({ meetings, approvals, sessions, onDecide, onOpenSession, agents, waits, focusedId, onSelectAgent, agentApi }: Props) {
+export function Floor({ meetings, approvals, sessions, onDecide, agents, waits, focusedId, onSelectAgent, agentApi }: Props) {
   const [picking, setPicking] = useState(false);
   // an approval an agent waits on is on the desk as that wait
   const sessionApprovals = approvals.filter((a) => !waits.some((w) => w.kind === 'approval' && w.approval.id === a.id));
@@ -44,7 +43,7 @@ export function Floor({ meetings, approvals, sessions, onDecide, onOpenSession, 
         </h2>
         {sessionApprovals.length === 0 && waits.length === 0 && <p className="meeting-room__note">Nada pendiente</p>}
         {waits.length > 0 && <DeskWaits waits={waits} agents={agents} answer={agentApi.answerAgentWait} onSelect={select} />}
-        <ApprovalsDrawer approvals={sessionApprovals} sessions={sessions} onDecide={onDecide} onOpenSession={onOpenSession} />
+        <ApprovalsDrawer approvals={sessionApprovals} sessions={sessions} onDecide={onDecide} />
       </section>
       <section className="floor__room floor__room--wide" aria-label="Zona de agentes">
         <h2 className="floor__heading">

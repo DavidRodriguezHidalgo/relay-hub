@@ -1,35 +1,19 @@
-import { useEffect, useRef, useState } from 'react';
-import type { Accomplished as AccomplishedWork } from '@relay/shared';
+import { useEffect, useState } from 'react';
 import {
   IPC,
-  type Invocable,
   type SessionSummary,
-  type TranscriptEntry,
   type UpdateCheck,
   type ModelChoice,
   type NewSessionModel,
   type AccountUsage,
-  type SessionStatus,
   type CheckoutPlan,
   type CheckoutResult,
   type UpdateMode,
-  type Screenshot,
 } from '@relay/shared';
-import { ApprovalsDrawer } from './ApprovalsDrawer';
-import { collisionFor } from './collisions';
-import { stalenessOf } from './staleness';
-import { dismissedCollisions, dismissCollision } from './dismissed';
-import { ColumnResizer } from './ColumnResizer';
 import { Settings, type SettingsTab } from './Settings';
 import { UsageMeter } from './UsageMeter';
 import { pollUsage } from './usagePoller';
 import { applyTheme, loadTheme, saveTheme, systemTheme, type Theme } from './theme';
-import { clampWidth, loadWidths, saveWidths, type ColumnWidths } from './columnWidths';
-import { NewSessionForm } from './NewSessionForm';
-import { SessionList } from './SessionList';
-import { SessionPanel } from './SessionPanel';
-import { dotState } from './sessionDot';
-import { useFollowBottom } from './useFollowBottom';
 import { useRunState } from './useRunState';
 import { useMeetings } from './useMeetings';
 import { useAgents } from './useAgents';
@@ -38,25 +22,8 @@ import { Floor } from './Floor';
 /** Usage barely moves minute to minute, and the engine caches anyway; this is a slow background check. */
 const USAGE_POLL_MS = 5 * 60 * 1_000;
 
-/** Stable empty list: a new array each render would defeat the transcript's memoisation. */
-const NO_ENTRIES: TranscriptEntry[] = [];
-
 export function App() {
   const [sessions, setSessions] = useState<SessionSummary[]>([]);
-  const [selectedId, setSelectedId] = useState<string | null>(null);
-  /** Transcript plus the session it belongs to, so one session's history can never show under another. */
-  const [loaded, setLoaded] = useState<{ id: string | null; entries: TranscriptEntry[] }>({ id: null, entries: [] });
-  const [showSidechain, setShowSidechain] = useState(false);
-  const [sendError, setSendError] = useState<string | null>(null);
-  /** Sessions a stop has been asked for, until their turn actually ends. */
-  const [stopping, setStopping] = useState<string[]>([]);
-  const [creating, setCreating] = useState(false);
-  const [commands, setCommands] = useState<Invocable[]>([]);
-  const [models, setModels] = useState<ModelChoice[]>([]);
-  const [standing, setStanding] = useState<SessionStatus | null>(null);
-  const [accomplished, setAccomplished] = useState<AccomplishedWork | null>(null);
-  const panelRef = useRef<HTMLElement>(null);
-  const [widths, setWidths] = useState<ColumnWidths>(loadWidths);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [settingsTab, setSettingsTab] = useState<SettingsTab>('general');
   const [usage, setUsage] = useState<AccountUsage | null>(null);
@@ -67,10 +34,6 @@ export function App() {
   /** Set when the process behind this window does not answer everything the window will ask. */
   /** Channels the app process does not answer; 0 once it has been asked and agreed. */
   const [missingChannels, setMissingChannels] = useState(0);
-  /** The session as this window drew it, to compare with what the index says now. */
-  const [shownSession, setShownSession] = useState<SessionSummary | null>(null);
-  const [dismissed, setDismissed] = useState<string[]>(dismissedCollisions);
-  const [shots, setShots] = useState<Screenshot[]>([]);
   const [update, setUpdate] = useState<UpdateCheck | null>(null);
   const [checkingUpdate, setCheckingUpdate] = useState(false);
   const [downloading, setDownloading] = useState(false);
@@ -200,27 +163,15 @@ export function App() {
       setSettingsError(e instanceof Error ? e.message : String(e));
     }
   };
-  const resize = (side: keyof ColumnWidths, px: number) =>
-    setWidths((w) => {
-      const next = { ...w, [side]: clampWidth(side, px) };
-      saveWidths(next);
-      return next;
-    });
   const run = useRunState();
   const meetings = useMeetings();
-  /** The office floor opens first; the session view is one press away. */
-  const [view, setView] = useState<'floor' | 'sessions'>('floor');
   const { agents, waits } = useAgents();
   const [focusedAgent, setFocusedAgent] = useState<string | null>(null);
   const [agentRepo, setAgentRepo] = useState<string | null>(null);
   // a notification click names an agent; one made before this window listened is kept by main
   useEffect(() => {
-    const focus = (id: string) => {
-      setFocusedAgent(id);
-      setView('floor');
-    };
-    void window.relay.takeFocusAgent().then((id) => id && focus(id), () => undefined);
-    return window.relay.onFocusAgent(focus);
+    void window.relay.takeFocusAgent().then((id) => id && setFocusedAgent(id), () => undefined);
+    return window.relay.onFocusAgent(setFocusedAgent);
   }, []);
   /** Shown only once the engine has accepted it; it refuses a folder that is not a git checkout. */
   const pickAgentRepo = async () => {
@@ -254,91 +205,10 @@ export function App() {
       setSettingsError(e instanceof Error ? e.message : String(e));
     }
   };
-  const selected = sessions.find((s) => s.id === selectedId) ?? null;
-  const entries = loaded.id === selectedId ? loaded.entries : NO_ENTRIES;
-  const selectedState = selected ? run.states[selected.id]?.state : undefined;
-  useEffect(() => {
-    if (selectedState !== 'running' && selectedState !== 'waiting-approval') {
-      setStopping((ids) => (selected && ids.includes(selected.id) ? ids.filter((i) => i !== selected.id) : ids));
-    }
-  }, [selectedState, selected]);
-
-  const stale = stalenessOf({
-    missingChannels,
-    shown: shownSession,
-    current: selected,
-  });
-  const liveEntries = selected ? (run.liveEntries[selected.id] ?? []) : [];
-
   useEffect(() => {
     void window.relay.listSessions().then(setSessions);
     return window.relay.onSessionsChanged(setSessions);
   }, []);
-
-  // Re-fetch only when the selected session itself changed; other sessions' activity must not
-  // re-send a large transcript over IPC.
-  const selectedVersion = selected ? `${selected.lastActivity}:${selected.messageCount}` : null;
-  useEffect(() => {
-    if (!selectedId) return;
-    let cancelled = false;
-    void window.relay.getTranscript(selectedId).then((t) => {
-      if (!cancelled) {
-        setLoaded({ id: selectedId, entries: t });
-        setShownSession(sessions.find((x) => x.id === selectedId) ?? null);
-      }
-    });
-    return () => {
-      cancelled = true;
-    };
-  }, [selectedId, selectedVersion]);
-
-  useEffect(() => {
-    setSendError(null);
-    setCommands([]);
-    setModels([]);
-    setStanding(null);
-    setAccomplished(null);
-    setShots([]);
-    if (!selectedId) return;
-    let cancelled = false;
-    // what this session can run depends on its directory, so it is asked per session
-    void window.relay.listCommands(selectedId).then(
-      (list) => {
-        if (!cancelled) setCommands(list);
-      },
-      () => undefined,
-    );
-    void window.relay.accomplished(selectedId).then(
-      (w) => {
-        if (!cancelled) setAccomplished(w);
-      },
-      () => undefined,
-    );
-    void window.relay.sessionStatus(selectedId).then(
-      (s) => {
-        if (!cancelled) setStanding(s);
-      },
-      () => undefined,
-    );
-    void window.relay.screenshots(selectedId).then(
-      (list) => {
-        if (!cancelled) setShots(list);
-      },
-      () => undefined,
-    );
-    void window.relay.listModels(selectedId).then(
-      (list) => {
-        if (!cancelled) setModels(list);
-      },
-      () => undefined,
-    );
-    return () => {
-      cancelled = true;
-    };
-  }, [selectedId]);
-
-  // A newly opened session starts at its latest turn; updates keep following it unless the user scrolled up.
-  const onPanelScroll = useFollowBottom(panelRef, [entries, liveEntries, showSidechain], selectedId);
 
   return (
     <div className="shell">
@@ -352,9 +222,6 @@ export function App() {
             setSettingsOpen(true);
           }}
         />
-        <button type="button" className="titlebar__view" onClick={() => setView((v) => (v === 'floor' ? 'sessions' : 'floor'))}>
-          {view === 'floor' ? 'Sesiones' : 'Oficina'}
-        </button>
         <button
           type="button"
           className="titlebar__settings"
@@ -376,9 +243,9 @@ export function App() {
           )}
         </div>
       )}
-      {stale && (
+      {missingChannels > 0 && (
         <div role="alert" className="stale-banner">
-          {stale.message}
+          This window is newer than the app process behind it. Restart the app.
         </div>
       )}
       {allowAllActions && (
@@ -387,11 +254,6 @@ export function App() {
           <button type="button" onClick={() => void changeAllowAll(false)}>
             Turn off
           </button>
-        </div>
-      )}
-      {run.gh.state === 'unavailable' && (
-        <div role="alert" className="gh-banner">
-          GitHub CLI unavailable — PR watches paused: {run.gh.message}
         </div>
       )}
       {settingsOpen && (
@@ -434,135 +296,17 @@ export function App() {
           onClose={() => setSettingsOpen(false)}
         />
       )}
-      {view === 'floor' ? (
-        <Floor
-          meetings={meetings}
-          approvals={run.approvals}
-          sessions={sessions}
-          onDecide={(id, d) => void window.relay.decide(id, d)}
-          onOpenSession={(id) => {
-            setSelectedId(id);
-            setView('sessions');
-          }}
-          agents={agents}
-          waits={waits}
-          focusedId={focusedAgent}
-          onSelectAgent={setFocusedAgent}
-          agentApi={window.relay}
-        />
-      ) : (
-      <div
-        className="app"
-        style={{ gridTemplateColumns: `${widths.left}px 6px minmax(0,1fr) 6px ${widths.right}px` }}
-      >
-      <SessionList
+      <Floor
+        meetings={meetings}
+        approvals={run.approvals}
         sessions={sessions}
-        selectedId={selectedId}
-        onSelect={setSelectedId}
-        states={run.states}
-        external={run.external}
-        onNewSession={() => setCreating(true)}
-        onInterrupt={(id) => {
-          setStopping((ids) => (ids.includes(id) ? ids : [...ids, id]));
-          void window.relay.interrupt(id).catch(() => undefined);
-        }}
-        panel={
-          creating && (
-            <NewSessionForm
-              listProjects={window.relay.listProjects}
-              model={newSessionModel}
-              onCreate={(req) => window.relay.createSession(req)}
-              onCreated={(id) => {
-                setCreating(false);
-                setSelectedId(id);
-              }}
-              onCancel={() => setCreating(false)}
-            />
-          )
-        }
+        onDecide={(id, d) => void window.relay.decide(id, d)}
+        agents={agents}
+        waits={waits}
+        focusedId={focusedAgent}
+        onSelectAgent={setFocusedAgent}
+        agentApi={window.relay}
       />
-      <ColumnResizer label="Resize list column" width={widths.left} side="left" onResize={(px) => resize('left', px)} />
-      <main className="orchestrator" aria-label="Approvals">
-        <ApprovalsDrawer
-          approvals={run.approvals}
-          sessions={sessions}
-          onDecide={(id, d) => void window.relay.decide(id, d)}
-          onOpenSession={setSelectedId}
-        />
-      </main>
-      <ColumnResizer label="Resize detail column" width={widths.right} side="right" onResize={(px) => resize('right', px)} />
-      <section className="session-panel" aria-label="Session panel" ref={panelRef} onScroll={onPanelScroll}>
-        {selected ? (
-          <SessionPanel
-            session={selected}
-            entries={entries}
-            liveEntries={liveEntries}
-            state={run.states[selected.id]}
-            approvals={run.approvals.filter((a) => a.sessionId === selected.id)}
-            showSidechain={showSidechain}
-            onToggleSidechain={setShowSidechain}
-            onDecide={(id, d) => void window.relay.decide(id, d)}
-            onSend={(prompt, mode) =>
-              void window.relay
-                .send({ sessionId: selected.id, prompt, mode, origin: 'user' })
-                .then(() => setSendError(null))
-                .catch((e: unknown) => setSendError(e instanceof Error ? e.message : String(e)))
-            }
-            stopping={stopping.includes(selected.id)}
-            onInterrupt={() => {
-              setStopping((ids) => (ids.includes(selected.id) ? ids : [...ids, selected.id]));
-              void window.relay.interrupt(selected.id).catch(() => undefined);
-            }}
-            devTools={import.meta.env.DEV}
-            watch={run.watches.find((w) => w.sessionId === selected.id && w.active) ?? null}
-            onWatch={() =>
-              void window.relay
-                .watchCreate(selected.id)
-                .then(() => setSendError(null))
-                .catch((e: unknown) => setSendError(e instanceof Error ? e.message : String(e)))
-            }
-            onUnwatch={(id) => void window.relay.watchDelete(id)}
-            heldElsewhere={run.external[selected.id] ?? null}
-            collision={(() => {
-              const hit = collisionFor(sessions, selected.id, { states: run.states, external: run.external, now: Date.now() });
-              return hit && dismissed.includes(hit.key) ? null : hit;
-            })()}
-            onNewWorktree={() => setCreating(true)}
-            onDismissCollision={() => {
-              const hit = collisionFor(sessions, selected.id, { states: run.states, external: run.external, now: Date.now() });
-              if (hit) setDismissed(dismissCollision(hit.key));
-            }}
-            standing={standing}
-            accomplished={accomplished}
-            screenshots={shots}
-            contextUse={selected.context}
-            queue={run.queue[selected.id] ?? []}
-            models={models}
-            onSetModel={(id) =>
-              void window.relay
-                .setModel(selected.id, id)
-                .then(() => {
-                  setSendError(null);
-                  return window.relay.listModels(selected.id).then(setModels);
-                })
-                .catch((e: unknown) => setSendError(e instanceof Error ? e.message : String(e)))
-            }
-            onAside={(question) =>
-              void window.relay
-                .aside(selected.id, question)
-                .then(() => setSendError(null))
-                .catch((e: unknown) => setSendError(e instanceof Error ? e.message : String(e)))
-            }
-            notice={sendError}
-            commands={commands}
-            dot={dotState(selected.id, run.states, run.external)}
-          />
-        ) : (
-          <p className="placeholder">Select a session.</p>
-        )}
-      </section>
-      </div>
-      )}
     </div>
   );
 }

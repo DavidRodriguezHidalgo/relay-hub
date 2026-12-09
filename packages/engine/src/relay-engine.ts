@@ -1,47 +1,34 @@
 import { randomUUID } from 'node:crypto';
-import { access, readFile, realpath, stat } from 'node:fs/promises';
+import { access, realpath, stat } from 'node:fs/promises';
 import { basename, isAbsolute, join, resolve } from 'node:path';
 import { existsSync, readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
-import { type ApprovalDecision, type PrEvent, type PrWatch, type SessionState, type DeliveryMode, type Invocable, type MessageOrigin, type RunnerEvent, type RunState, type SessionSummary, type TranscriptEntry, type UpdateCheck, type ModelChoice, type SessionStatus, type Accomplished, type Screenshot, type ContextUse, type AccountUsage, type SessionFailure, type NewSessionModel, type RelaySettings, type MeetingReminder, type MeetingsState, type Agent, type AgentWait, type IssuesState } from '@relay/shared';
+import { type ApprovalDecision, type PrEvent, type PrWatch, type SessionState, type DeliveryMode, type MessageOrigin, type RunnerEvent, type RunState, type SessionSummary, type TranscriptEntry, type UpdateCheck, type ModelChoice, type AccountUsage, type SessionFailure, type NewSessionModel, type RelaySettings, type MeetingReminder, type MeetingsState, type Agent, type AgentWait, type IssuesState } from '@relay/shared';
 import { MeetingWatcher, type ReadCalendar } from './meetings/meeting-watcher';
 import { ApprovalQueue } from './approvals/approval-queue';
 import { QuestionQueue } from './questions/question-queue';
 import { ExecGitInfoProvider, type GitInfoProvider } from './git/git-info';
-import { branchWork, commitsInSpan, type BranchWork } from './git/branch-work';
-import { attribute, filesOf, filesWrittenIn, spanOf, COMMITS_SHOWN, FILES_SHOWN } from './attribution/session-work';
-import { workState, type WorkState } from './git/work-state';
 import { SessionIndex } from './index/session-index';
 import { createWorktree, removeWorktree, repoRoot } from './git/worktrees';
 import { AgentDesk, agentWaitId } from './agents/agent-desk';
 import { agentBranch, agentPrompt } from './agents/agent-prompt';
 import { turnOutcome } from './agents/turn-outcome';
 import { JiraClient } from './jira/jira-client';
-import { ExecGhClient, repoFromPrUrl, type GhClient, type PrRef } from './pr/gh-client';
+import { ExecGhClient, type GhClient } from './pr/gh-client';
 import { PrWatcher } from './pr/pr-watcher';
 import type { AgentClient } from './runner/agent-client';
 import { SdkAgentClient } from './runner/sdk-agent-client';
 import { SessionBusyError } from './runner/session-busy-error';
 import { ClaudeSessionRegistry, type SessionRegistry } from './runner/session-registry';
 import { CommandCatalog } from './commands/command-catalog';
-import { RELAY_COMMANDS } from './commands/relay-commands';
 import { checkForUpdate, type UpdateSource } from './updates/update-check';
-import { AsyncQueue } from './runner/async-queue';
-import type { AgentInput } from './runner/agent-client';
 import { SessionRunner, type TurnEnd } from './runner/session-runner';
 import { SessionStore } from './store/session-store';
-import { imagesIn, mediaTypeOf } from './visual/screenshots';
-import { contextUseFrom } from './context/context-use';
 import { accountUsageFrom } from './usage/account-usage';
 import { describeFailure } from './failures/classify';
 import { claudeDefaultModel, claudeSettingsPath } from './models/default-model';
 import { newSessionModel as resolveNewSessionModel } from './models/new-session-model';
 import { modelInEffect } from '@relay/shared';
-
-/** At most this many images are reported for one session, newest first. */
-const SCREENSHOTS_MAX = 8;
-/** Larger than this is left on disk rather than inlined into the window. */
-const SCREENSHOT_INLINE_MAX = 4 * 1024 * 1024;
 
 /** A transcript written more recently than this is assumed to have another writer. */
 const BUSY_WINDOW_MS = 15_000;
@@ -118,10 +105,6 @@ export interface RelayEngineOptions {
   externalPollMs?: number;
   /** How long createSession waits for a new session to report its id. */
   createTimeoutMs?: number;
-  /** Reads git facts about a directory; the real one shells out to git. */
-  workState?: (cwd: string) => Promise<WorkState>;
-  /** Reads what a branch added over its base; the real one shells out to git. */
-  branchWork?: (cwd: string) => Promise<BranchWork>;
   /** Where releases are published and what version this is; without it, checks report that. */
   updates?: UpdateSource;
   /** Sessions working in any of these directories are neither listed nor sent to; missing ones are fine. */
@@ -167,8 +150,6 @@ export class RelayEngine {
   private readonly watcher: PrWatcher;
   private closing = false;
   private updates: UpdateSource | null = null;
-  private readState: (cwd: string) => Promise<WorkState> = workState;
-  private readBranchWork: (cwd: string) => Promise<BranchWork> = branchWork;
   private external: Record<string, 'busy' | 'idle'> = {};
   /** `hiddenCwds` as given and with symlinks resolved, since transcripts record the real path. */
   private readonly hidden = new Set<string>();
@@ -255,8 +236,6 @@ export class RelayEngine {
     engine.pruneWatches();
     engine.watcher.start();
     engine.updates = opts.updates ?? null;
-    if (opts.workState) engine.readState = opts.workState;
-    if (opts.branchWork) engine.readBranchWork = opts.branchWork;
     engine.watchExternal(opts.externalPollMs ?? 3_000);
     if (opts.readCalendar) {
       const watcher = new MeetingWatcher({ read: opts.readCalendar, leadMinutes: () => engine.meetingLeadMinutes(), now: opts.now });
@@ -308,154 +287,6 @@ export class RelayEngine {
     }
     const runner = await this.runnerFor(opts.sessionId);
     return runner.send(opts.prompt, { mode: opts.mode, origin: opts.origin });
-  }
-
-  /**
-   * Answers a question about a session without touching it. The question runs against a fork of
-   * the conversation as saved so far, kept off disk, so the session's own turn carries on and its
-   * history never contains the aside. Both halves are shown under the session as a side thread.
-   * Mid-turn, the fork knows the conversation only up to its last saved line.
-   */
-  async aside(sessionId: string, question: string): Promise<string> {
-    const session = this.listSessions().find((s) => s.id === sessionId);
-    if (!session) throw new Error(`Unknown session ${sessionId}`);
-    const cwd = session.cwd;
-    const input = new AsyncQueue<AgentInput>();
-    const run = this.agent.start({
-      sessionId,
-      cwd,
-      input,
-      fork: true,
-      persist: false,
-      canUseTool: (toolName, args, blockedPath, signal) =>
-        toolName === 'AskUserQuestion'
-          ? this.questions.ask(sessionId, args, signal)
-          : this.approvals.request({ sessionId, toolName, input: args, cwd, blockedPath, signal }),
-      needsApproval: (toolName, args) => this.approvals.needsApproval({ sessionId, toolName, input: args, cwd }),
-    });
-    const asked = this.now().toISOString();
-    this.publish({
-      type: 'entry',
-      sessionId,
-      entry: { uuid: randomUUID(), role: 'user', timestamp: asked, isSidechain: false, isMeta: false, blocks: [{ kind: 'text', text: question }], origin: 'aside' },
-    });
-    input.push({ id: randomUUID(), text: question, priority: 'now', origin: 'aside' });
-    let answer = '';
-    try {
-      for await (const m of run.messages) {
-        if (m.type === 'init') continue; // the fork announcing its own id: nothing to show
-        if (m.type === 'result') {
-          if (m.isError) throw new Error(m.error ?? 'the side question failed');
-          break;
-        }
-        this.publish({
-          type: 'entry',
-          sessionId,
-          entry: { uuid: m.uuid, role: m.type === 'assistant' ? 'assistant' : 'user', timestamp: m.timestamp, isSidechain: m.sidechain, isMeta: false, blocks: m.blocks, origin: 'aside' },
-        });
-        if (m.type === 'assistant') {
-          const text = m.blocks.flatMap((b) => (b.kind === 'text' ? [b.text] : [])).join('\n').trim();
-          if (text) answer = text;
-        }
-      }
-    } finally {
-      input.end();
-    }
-    return answer;
-  }
-
-  /**
-   * Where a session's work actually stands, read from git and the forge rather than narrated.
-   *
-   * Checks come from the pull request, which is the only place Relay can see whether the
-   * typecheck, tests and end-to-end run passed. Without one there is nothing to report, and
-   * `note` says so instead of leaving a blank that looks like a pass.
-   */
-  async sessionStatus(sessionId: string): Promise<SessionStatus> {
-    const session = this.listSessions().find((s) => s.id === sessionId);
-    if (!session) throw new Error(`Unknown session ${sessionId}`);
-    const git = await this.readState(session.cwd);
-    const base: SessionStatus = { ...git, pr: null, checks: null, note: null };
-
-    const repo = session.prUrl?.match(/github\.com\/([^/]+\/[^/]+)\/pull\//)?.[1];
-    if (!session.prNumber || !repo) {
-      return { ...base, note: 'No pull request for this branch, so there are no checks to report.' };
-    }
-    try {
-      const pr = await this.gh.viewPr(repo, session.prNumber);
-      return {
-        ...base,
-        pr: { number: pr.number, url: pr.url, state: pr.state },
-        checks: pr.checks.map((c) => ({ name: c.name, conclusion: c.conclusion ?? c.status ?? 'pending' })),
-        note: pr.checks.length === 0 ? 'No checks have run on this pull request.' : null,
-      };
-    } catch (err) {
-      return { ...base, note: `Could not ask GitHub: ${err instanceof Error ? err.message : String(err)}` };
-    }
-  }
-
-  /**
-   * What a session produced, and what it still has open.
-   *
-   * The commits and files come from git; the open threads are what Relay itself is holding —
-   * approvals waiting on the user, instructions never answered, and a watch that could not
-   * wake its session. Test status is not repeated here: it belongs to the pull request and is
-   * shown by sessionStatus, which reads it from the forge rather than guessing.
-   */
-  async accomplished(sessionId: string): Promise<Accomplished> {
-    const session = this.listSessions().find((s) => s.id === sessionId);
-    if (!session) throw new Error(`Unknown session ${sessionId}`);
-    const work = await this.readBranchWork(session.cwd);
-    // what the session itself wrote, from its own tool calls: the branch is not evidence of authorship
-    const entries = await this.getTranscript(sessionId);
-    const written = filesWrittenIn(entries, session.cwd);
-    const span = spanOf(entries);
-    const mine =
-      span.from && span.to && written.length > 0
-        ? attribute(await commitsInSpan(session.cwd, span.from, span.to), written)
-        : [];
-    const open: string[] = [];
-
-    const waiting = this.approvals.pending().filter((a) => a.sessionId === sessionId).length;
-    if (waiting > 0) open.push(`${waiting} approval${waiting === 1 ? '' : 's'} waiting on you`);
-
-    const unanswered = (this.runners.get(sessionId)?.queue ?? []).filter((m) => m.state === 'pending').length;
-    if (unanswered > 0) open.push(`${unanswered} instruction${unanswered === 1 ? '' : 's'} not answered yet`);
-
-    const lost = (this.runners.get(sessionId)?.queue ?? []).filter((m) => m.state === 'dropped').length;
-    if (lost > 0) open.push(`${lost} instruction${lost === 1 ? '' : 's'} never answered`);
-
-    for (const watch of this.watcher.list()) {
-      if (watch.sessionId !== sessionId) continue;
-      if (watch.wakeError) open.push(`a PR update could not reach this session: ${watch.wakeError}`);
-    }
-
-    return {
-      base: work.base,
-      note: work.note,
-      commits: mine.slice(0, COMMITS_SHOWN).map(({ sha, subject, at }) => ({ sha, subject, at })),
-      moreCommits: Math.max(0, mine.length - COMMITS_SHOWN),
-      files: filesOf(written, mine).slice(0, FILES_SHOWN),
-      moreFiles: Math.max(0, filesOf(written, mine).length - FILES_SHOWN),
-      open,
-    };
-  }
-
-  /** The models this session can run on, with the one it is on marked. */
-  async listModels(sessionId: string): Promise<ModelChoice[]> {
-    const session = this.listSessions().find((s) => s.id === sessionId);
-    if (!session) throw new Error(`Unknown session ${sessionId}`);
-    const { models } = await this.commands.list(session.cwd);
-    const current = this.runners.get(sessionId)?.currentModel ?? this.store.getMeta(modelKey(sessionId));
-    return models.map((m) => ({ ...m, current: current !== null && (m.id === current || m.name === current) }));
-  }
-
-  /** Switches a session to another model, now and for its later runs. */
-  async setModel(sessionId: string, model: string): Promise<void> {
-    const session = this.listSessions().find((s) => s.id === sessionId);
-    if (!session) throw new Error(`Unknown session ${sessionId}`);
-    this.store.setMeta(modelKey(sessionId), model);
-    await this.runners.get(sessionId)?.setModel(model);
   }
 
   /** Whether a newer release exists than the one running. Never throws; failures come back in `error`. */
@@ -765,44 +596,6 @@ export class RelayEngine {
     this.approvals.setAllowAll(on);
   }
 
-  /** Watches the session's PR: the one recorded in its transcript, else the open PR for its branch. */
-  async watchCreate(sessionId: string): Promise<PrWatch> {
-    const session = this.listSessions().find((s) => s.id === sessionId);
-    if (!session) throw new Error(`Unknown session ${sessionId}`);
-    let ref: PrRef | null = null;
-    let closedRecorded: string | null = null;
-    const recordedRepo = session.prUrl ? repoFromPrUrl(session.prUrl) : null;
-    if (session.prUrl && session.prNumber !== null && recordedRepo) {
-      // the transcript remembers the last PR it linked; it may be merged and the branch moved on
-      const recorded = await this.gh.viewPr(recordedRepo, session.prNumber);
-      if (recorded.state === 'OPEN') ref = { repo: recordedRepo, number: session.prNumber, url: session.prUrl };
-      else closedRecorded = `PR #${session.prNumber} is ${recorded.state.toLowerCase()}`;
-    }
-    if (!ref && session.branch && session.cwdExists) {
-      ref = await this.gh.findPrForBranch(session.cwd, session.branch);
-    }
-    if (!ref) {
-      const branch = `branch ${session.branch ?? 'none'}`;
-      throw new Error(
-        closedRecorded
-          ? `${closedRecorded} and there is no open pull request for session "${session.title}" (${branch})`
-          : `No pull request found for session "${session.title}" (${branch})`,
-      );
-    }
-    return this.watcher.add({ sessionId, repo: ref.repo, prNumber: ref.number, prUrl: ref.url });
-  }
-
-  /** What this session can be asked to run: its slash commands, skills and plugin commands. */
-  async listCommands(sessionId: string): Promise<Invocable[]> {
-    const session = this.listSessions().find((x) => x.id === sessionId);
-    if (!session) throw new Error(`Unknown session ${sessionId}`);
-    return [...RELAY_COMMANDS, ...(await this.commands.list(session.cwd)).commands];
-  }
-
-  watchDelete(watchId: string): void {
-    this.watcher.remove(watchId);
-  }
-
   /** Sessions with a turn in flight, for the quit confirmation. */
   activeSessions(): { id: string; title: string; state: SessionState }[] {
     const titles = new Map(this.listSessions().map((s) => [s.id, s.title]));
@@ -868,7 +661,6 @@ export class RelayEngine {
       client: this.agent,
       approvals: this.approvals,
       questions: this.questions,
-      profile: { kind: 'session' },
       // always asked for, so a new session never inherits whatever a past /model command saved
       model,
     });
@@ -913,58 +705,6 @@ export class RelayEngine {
     if (model) this.store.setMeta(modelKey(sessionId), model);
     this.publish({ type: 'state', sessionId, state: runner.state, error: runner.error });
     return { sessionId, cwd };
-  }
-
-  /**
-   * How full this session's context was when it last called the model.
-   *
-   * Read straight from the transcript's own usage records, so the token counts are the model's
-   * and not a guess; only the size of the window is assumed.
-   */
-  async contextUse(sessionId: string): Promise<ContextUse | null> {
-    const session = this.listSessions().find((s) => s.id === sessionId);
-    if (!session) return null;
-    try {
-      const text = await readFile(session.filePath, 'utf8');
-      const records = text.split('\n').filter(Boolean).map((line) => {
-        try {
-          return JSON.parse(line) as unknown;
-        } catch {
-          return null;
-        }
-      });
-      return contextUseFrom(records);
-    } catch {
-      return null;
-    }
-  }
-
-  /**
-   * Images this session produced, newest first.
-   *
-   * Relay takes no screenshots of its own: these are files the agent wrote and that are still on
-   * disk. Small ones are inlined so the window can show them without file access.
-   */
-  async screenshots(sessionId: string): Promise<Screenshot[]> {
-    const session = this.listSessions().find((s) => s.id === sessionId);
-    if (!session) return [];
-    const entries = await this.getTranscript(sessionId);
-    const shots: Screenshot[] = [];
-    for (const image of imagesIn(entries, session.cwd)) {
-      if (shots.length >= SCREENSHOTS_MAX) break;
-      try {
-        const info = await stat(image.path);
-        if (!info.isFile()) continue;
-        const inlineable = info.size <= SCREENSHOT_INLINE_MAX;
-        shots.push({
-          ...image,
-          dataUrl: inlineable ? `data:${mediaTypeOf(image.name)};base64,${(await readFile(image.path)).toString('base64')}` : null,
-        });
-      } catch {
-        // written earlier in the run and since removed, or never written at all: not evidence
-      }
-    }
-    return shots;
   }
 
   /** Stops a session's current turn; false when it was not running. */

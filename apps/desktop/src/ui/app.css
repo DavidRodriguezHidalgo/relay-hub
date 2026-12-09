@@ -30,7 +30,6 @@
   /* thin, quiet scrollbars that only show a thumb; the gutter is reserved so content never jumps */
   * { scrollbar-width: thin; scrollbar-color: var(--scrollbar) transparent; }
   *:hover { scrollbar-color: var(--scrollbar-hover) transparent; }
-  .session-list, .session-panel { scrollbar-gutter: stable; }
   button {
     @apply cursor-pointer rounded-md border border-line bg-surface-2 px-2.5 py-1 text-[13px] text-fg transition-colors
       hover:border-accent focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus
@@ -56,123 +55,10 @@
   .shell { @apply flex h-screen flex-col bg-bg; }
   /* macOS puts the traffic lights over this strip, so it stays tall enough to clear them */
   .titlebar { @apply relative flex h-10 shrink-0 items-center justify-end gap-2 bg-bg pr-3; -webkit-app-region: drag; }
-  .app { @apply grid min-h-0 flex-1 overflow-hidden bg-bg; grid-template-columns: 300px 6px minmax(0, 1fr) 6px 440px; }
-  .resizer { @apply cursor-col-resize bg-line/40 transition-colors hover:bg-accent focus-visible:bg-accent focus-visible:outline-none; }
-  .session-list { @apply overflow-auto border-r border-line bg-surface px-2 pt-2 pb-2; }
-  .session-list__controls { @apply mb-2 flex items-center gap-2 text-[12px] text-muted; }
-  .session-list__controls input[type='search'] { @apply flex-1; }
-  /* the checkbox rides the text baseline otherwise, which leaves it a couple of pixels high */
-  .session-list__controls label { @apply flex shrink-0 items-center gap-1.5; }
-  .session-list__controls input[type='checkbox'] { @apply m-0; }
-  .session-list h2 { @apply mx-0 mt-4 mb-1; }
-  .session-list__group {
-    @apply flex w-full items-center gap-1.5 border-0 bg-transparent px-2 py-0.5 text-left text-[11px] font-semibold tracking-wider text-muted uppercase hover:text-fg;
-  }
-  .session-list__caret { @apply inline-block w-3 text-[11px] text-accent-fg; }
-  .session-list__count { @apply ml-auto rounded-full bg-surface-2 px-1.5 text-[10px] text-fg; }
-  .session-list__new { @apply mb-3 w-full; }
-  .new-session { @apply mb-3 flex flex-col gap-2 rounded-lg border border-line bg-surface-2 p-3 text-[12px]; }
-  .new-session label { @apply flex flex-col gap-1 text-muted; }
-  .new-session input, .new-session select, .new-session textarea { @apply w-full text-[13px]; }
-  .new-session__where { @apply m-0 font-mono text-[11px] break-all text-muted; }
-  .new-session__actions { @apply flex gap-1.5; }
-  .new-session__where-to { @apply m-0 flex gap-3 border-0 p-0 text-muted; }
-  .new-session__where-to legend { @apply mb-1 p-0; }
-  .new-session__where-to label { @apply flex flex-row items-center gap-1 text-fg; }
-  /* the trade-off, where the choice is made */
-  .new-session__risk { @apply m-0 rounded border border-waiting px-2 py-1.5 text-[11px] text-waiting; }
-  .session-list ul { @apply m-0 list-none p-0; }
-  .session-row { @apply block w-full rounded-md border-0 border-l-2 border-transparent bg-transparent px-2 py-1.5 text-left hover:bg-surface-2; }
-  .session-row--selected { @apply border-accent bg-surface-2; }
-  .session-row__title { @apply block truncate text-[13px]; }
-  .session-row__meta { @apply mt-0.5 flex gap-1.5 text-[11px] text-muted; }
-  .badge { @apply rounded border border-line px-1 text-[11px] text-fg; }
 
-  .orchestrator { @apply flex min-h-0 min-w-0 flex-col overflow-hidden px-5 pt-3; }
-  /* a column, so the dev box sits at the bottom even when the transcript is short */
-  .session-panel { @apply flex min-w-0 flex-col overflow-x-hidden overflow-y-auto border-l border-line bg-surface pl-6 pr-4; }
-  .session-panel > * { @apply shrink-0; }
-  .placeholder { @apply text-muted; }
-  /* the panel's top padding moved into the pinned header, so the empty state carries its own */
-  .session-panel > .placeholder { @apply pt-3; }
-
-  .transcript { @apply m-0 list-none p-0; }
-  .entry { @apply mb-3 min-w-0 rounded-lg px-3 py-2 text-[15px] leading-[1.55] [overflow-wrap:anywhere]; }
-  .entry--user { @apply border border-line bg-surface-2; }
-  /* marked by position and a dashed rule, not by fading: faded text would fail the contrast rules */
-  /* a side question and its answer: beside the work, never part of it */
-  /* Relay's own word about a turn, not the agent's */
-  .entry--notice { @apply my-2 border-none bg-transparent px-0 py-0 text-center text-[12px] font-semibold text-waiting; }
-  .stop { @apply flex items-center justify-between gap-3; }
-  .stop__button { @apply shrink-0 border-waiting text-waiting; }
-  .entry--aside { @apply border-l-2 border-accent bg-surface-2; }
-  .entry--sidechain { @apply ml-3 border-l-2 border-dashed border-line; }
-  .entry header { @apply mb-1 flex justify-between gap-2 text-[11px] text-muted; }
-  .block-text { @apply m-0 mb-1.5 whitespace-pre-wrap; }
-  .md { @apply text-[15px] leading-[1.55]; }
-  .md > :first-child { @apply mt-0; }
-  .md > :last-child { @apply mb-0; }
-  .md p { @apply my-1.5; }
-  .md h1, .md h2, .md h3, .md h4 { @apply mt-3 mb-1.5 font-semibold text-fg; }
-  .md h1 { @apply text-[17px]; }
-  .md h2 { @apply text-[16px]; }
-  .md h3, .md h4 { @apply text-[15px]; }
-  .md ul { @apply my-1.5 list-disc pl-5; }
-  .md ol { @apply my-1.5 list-decimal pl-5; }
-  .md li { @apply my-0.5; }
-  .md strong { @apply font-semibold text-fg; }
-  .md a { @apply text-accent-fg underline; }
-  .session-link { @apply inline border-0 bg-transparent p-0 font-mono text-[12.5px] text-accent-fg underline; }
-  .md code { @apply rounded bg-bg px-1 py-0.5 font-mono text-[12.5px]; }
-  .md pre { @apply my-2 max-h-96 overflow-auto rounded bg-bg p-2; }
-  .md pre code { @apply bg-transparent p-0 text-[12px]; }
-  .md blockquote { @apply my-2 border-l-2 border-line pl-3 text-muted; }
-  .md table { @apply my-2 border-collapse text-[13px]; }
-  .md th, .md td { @apply border border-line px-2 py-1 text-left align-top; }
-  .md hr { @apply my-3 border-line; }
-  .block-tool { @apply font-mono text-[12px] text-muted; }
-  .block-result summary { @apply cursor-pointer font-mono text-[12px] text-muted; }
-  .block-result pre { @apply max-h-60 overflow-y-auto rounded bg-bg p-2 font-mono text-[12px] whitespace-pre-wrap text-fg; }
-  .block-result--error summary { @apply text-danger; }
-  .origin { @apply text-accent-fg italic; }
-
-  /*
-    Pinned to the top of the panel. Opaque and full-bleed — the negative margins cancel the panel's
-    own padding, as .dev-send does at the other end — so the conversation passes cleanly underneath
-    rather than showing through or peeking down the sides.
-
-    z-5 is deliberately below .slash-menu's z-10: the menu opens upward from the send box and in a
-    short panel can reach this far, and it must come out on top rather than be hidden by the header.
-  */
-  .session-panel__bar { @apply sticky top-0 z-[5] -mr-4 -ml-6 flex items-center gap-2 border-b border-line bg-surface pt-3 pr-4 pb-2 pl-6; }
-  /* one line whatever the width: the title gives way, the status never wraps */
-  .session-panel__bar h1 { @apply m-0 min-w-0 flex-1 truncate text-[15px] font-semibold; }
-  .session-panel__bar > :not(h1) { @apply shrink-0; }
-  /* the model name is the only variable-width thing here, so it is the one that gives way */
-  .session-panel__bar .model { @apply max-w-28 truncate; }
   .bar-pr { @apply text-[12px] no-underline hover:underline; }
   .bar-toggle { @apply flex items-center rounded border-line px-1 py-0.5 text-muted; }
   .bar-toggle--on { @apply border-accent text-accent-fg; }
-  .session-panel__detail { @apply pt-2; }
-  .session-panel__detail p { @apply m-0 mb-2 flex flex-wrap items-center gap-1.5 text-[12px]; }
-
-  .state { @apply rounded-full border px-2 py-px text-[11px] font-medium; }
-  .state--idle, .state--proposed, .state--queued, .state--skipped, .state--cancelled { @apply border-line text-muted; }
-  .state--running { @apply border-running text-running; }
-  .state--waiting-approval { @apply border-waiting text-waiting; }
-  .state--error { @apply border-danger text-danger; }
-  .state--done, .state--finished { @apply border-success text-success; }
-  /* the badge now reads the dot's state, which knows about sessions held in another process */
-  .state--elsewhere { @apply border-running text-running; }
-  .state--open { @apply border-line text-muted; }
-  .dot { @apply mr-1.5 inline-block size-2 rounded-full bg-line align-middle; }
-  .dot--running { @apply animate-pulse bg-running; }
-  /* busy in another Claude process (a terminal, the desktop app): a pulsing ring */
-  .dot--elsewhere { @apply animate-pulse bg-transparent ring-2 ring-running ring-inset; }
-  .dot--open { @apply bg-transparent ring-1 ring-muted ring-inset; }
-  /* shapes as well as colours: waiting is a ring, error a square */
-  .dot--waiting-approval { @apply bg-transparent ring-2 ring-waiting ring-inset; }
-  .dot--error { @apply rounded-[1px] bg-danger; }
 
   .approval { @apply mb-2.5 rounded-lg border border-waiting bg-surface-2 px-3 py-2; }
   .approval__reason { @apply mb-1 font-semibold text-waiting; }
@@ -182,65 +68,11 @@
   .approval__actions { @apply mt-2 flex flex-wrap gap-1.5; }
 
   .error { @apply text-danger; }
-  /* sits above the box it belongs to, like a terminal's own command menu */
-  .slash-menu { @apply absolute bottom-full left-0 right-0 z-10 m-0 max-h-72 list-none overflow-y-auto rounded-t-lg border border-line bg-surface-2 p-1 shadow-lg; }
-  .slash-menu__item { @apply flex cursor-pointer items-baseline gap-2 rounded px-2 py-1; }
-  .slash-menu__item--active { @apply bg-accent text-on-accent; }
-  .slash-menu__name { @apply shrink-0 font-mono text-[12px]; }
-  .slash-menu__hint { @apply text-muted; }
-  .slash-menu__desc { @apply truncate text-[12px] text-muted; }
-  .slash-menu__item--active .slash-menu__desc, .slash-menu__item--active .slash-menu__hint { @apply text-on-accent; }
-  .working { @apply my-2 px-1; }
-  .working__head { @apply m-0 text-[13px] text-accent-fg; }
-  .working__mark { @apply inline-block animate-pulse; }
-  .working__meta { @apply text-muted; }
-  .working__tip { @apply m-0 pl-4 text-[12px] text-muted; }
-  .collision { @apply mb-2 rounded-lg border border-waiting bg-surface-2 px-3 py-2; }
-  .collision__what { @apply m-0 text-waiting; }
-  .collision__who { @apply mt-1 mb-2 text-[12px] text-muted; }
-  .collision__actions { @apply flex flex-wrap gap-1.5; }
-  .done { @apply mb-2 rounded-lg border border-line bg-surface-2 px-3 py-2; }
-  .done__heading { @apply m-0 mb-1 text-[12px] font-semibold text-muted; }
-  .done__commits { @apply m-0 list-none p-0 text-[13px] [overflow-wrap:anywhere]; }
-  .done__files { @apply m-0 mt-1 text-[12px] text-muted [overflow-wrap:anywhere]; }
-  .done__names { @apply font-mono; }
-  .done__more { @apply italic; }
-  .done__open { @apply m-0 mt-1 list-disc pl-5 text-[12px] text-waiting; }
-  .done__none { @apply m-0 text-[13px] text-muted; }
-  .done__note { @apply m-0 mt-1 text-[12px] text-muted; }
-  .standing { @apply mb-2 rounded-lg border border-line bg-surface-2 px-3 py-2; }
-  .standing__heading { @apply m-0 mb-1 text-[12px] font-semibold text-muted; }
-  .standing__commit { @apply m-0 text-[13px] [overflow-wrap:anywhere]; }
-  .standing__git { @apply m-0 mt-0.5 text-[12px] text-muted; }
-  .standing__checks { @apply m-0 mt-0.5 text-[12px]; }
-  .standing__note { @apply m-0 mt-0.5 text-[12px] text-muted; }
-  .standing__pr { @apply m-0 mt-0.5 text-[12px]; }
-  .standing__warn { @apply text-waiting; }
-  .standing__failed { @apply font-semibold text-danger; }
-  .standing__passed { @apply text-success; }
-  .standing__pending { @apply text-muted; }
-  .queue { @apply mb-2 rounded-lg border border-line bg-surface-2 px-3 py-2; }
-  .queue__heading { @apply m-0 mb-1 text-[12px] font-semibold text-muted; }
-  .queue__list { @apply m-0 list-none p-0; }
-  .queue__item { @apply py-0.5 text-[13px] [overflow-wrap:anywhere]; }
-  .queue__item--dropped { @apply text-danger; }
-  .queue__origin { @apply font-mono text-[11px] text-accent-fg; }
-  .queue__lost { @apply font-semibold; }
-  .working { @apply px-1 pb-2; }
-  .working__line { @apply m-0 text-accent-fg; }
-  .working__mark { @apply inline-block animate-pulse; }
-  .working__meta { @apply text-muted; }
-  .working__tip { @apply m-0 pl-5 text-[13px] text-muted; }
-  .held-elsewhere { @apply sticky bottom-0 flex items-center gap-3 border-t border-line bg-surface px-1 py-2 text-[13px] text-muted; }
-  .dev-send { @apply relative sticky bottom-0 -mr-4 -ml-6 mt-auto border-t border-line bg-surface pr-4 pl-6 pt-3 pb-4; }
-  .dev-send textarea { @apply w-full; }
-  .dev-send__row { @apply mt-1 flex gap-1.5; }
 
   .approvals-drawer { @apply sticky bottom-0 mt-auto max-h-[45vh] overflow-auto border-t border-waiting bg-bg pt-2 pb-2; }
+  .approvals-drawer__session { @apply mb-1 block text-[13px] font-semibold; }
   .approvals-drawer h2 { @apply m-0 mb-2 text-[12px] font-semibold text-waiting; }
   .link { @apply mb-1 border-0 bg-transparent p-0 text-accent-fg underline; }
-
-
 
   .update-banner { @apply flex shrink-0 items-center justify-center gap-3 bg-accent px-3 py-1 text-[12px] font-semibold text-on-accent; }
   .update-banner a { @apply text-on-accent underline; }
@@ -249,7 +81,7 @@
   .settings__notes { @apply mt-1 mb-0 max-h-40 overflow-auto rounded bg-bg p-2 text-[12px] whitespace-pre-wrap text-muted; }
   .stale-banner { @apply shrink-0 bg-danger px-3 py-1 text-center text-[12px] font-semibold text-bg; }
   .allow-all-banner { @apply flex shrink-0 items-center justify-center gap-3 bg-waiting px-3 py-1 text-[12px] font-semibold text-bg; }
-  .titlebar__settings, .titlebar__view { @apply text-[12px]; }
+  .titlebar__settings { @apply text-[12px]; }
   .settings-backdrop { @apply fixed inset-0 z-20 flex items-center justify-center bg-bg/80 p-6; }
   /* max-h + scroll, or a dialog taller than the window centres itself half off the top and the
      first sections become unclickable — which is what happens as settings are added */
@@ -282,54 +114,6 @@
   .settings__section h3 { @apply mt-0 mb-1.5 text-[13px] font-semibold text-muted uppercase; }
   .settings__row { @apply flex items-center gap-2 py-0.5; }
   .settings__note { @apply mt-1.5 mb-0 text-[12px] leading-[1.5] text-muted; }
-  .gh-banner { @apply shrink-0 bg-accent px-3 py-1 text-center text-[12px] font-semibold text-on-accent; }
-  .watch { @apply text-[11px] text-muted; }
-}
-
-@layer components {
-
-  /* The quiet line that says what the recent window is holding back. */
-  /* what a list is holding back, and the way back: one rule for both lists */
-  .list-more { @apply mt-2 w-full border-0 bg-transparent px-0 py-1 text-left text-[11px] text-muted hover:text-fg; }
-
-  /* Images a session produced while working. */
-  .shots { @apply mt-3 border-t border-line pt-3; }
-  .shots__toggle { @apply flex w-full items-center gap-1.5 border-0 bg-transparent p-0 text-left text-[11px] text-muted hover:text-fg; }
-  .shots__caret { @apply text-[10px] text-accent-fg; }
-  .shots__strip { @apply mt-1.5 flex gap-2 overflow-x-auto pb-1; }
-  .shots__item { @apply m-0 flex w-40 shrink-0 flex-col gap-1; }
-  .shots__item img { @apply w-full rounded-md border border-line; }
-  .shots__toobig { @apply rounded-md border border-line p-2 text-[11px] text-muted; }
-  .shots figcaption { @apply truncate text-[10px] text-muted; }
-}
-
-@layer components {
-  .context { @apply text-[11px] text-muted; }
-  .context--full { @apply text-danger; }
-}
-
-@layer components {
-  .session-row__row { @apply relative; }
-  .session-row__title { @apply flex items-baseline gap-1.5; }
-  .session-row__name { @apply truncate; }
-  .session-row__context { @apply ml-auto shrink-0 text-[10px] text-muted tabular-nums; }
-  .session-row__context--full { @apply text-danger; }
-  .session-row__state { @apply text-accent-fg; }
-  .session-row__stop { @apply absolute right-2 bottom-1 px-1.5 py-0 text-[10px]; }
-}
-
-@layer components {
-  /* Claude Code reporting that the request failed: not a reply, and it says what to do next. */
-  .entry--error { @apply border border-danger bg-surface-2; }
-  .entry--error header span:first-child { @apply font-semibold text-danger; }
-  .entry__fix { @apply mt-2 mb-0 text-[13px] leading-snug text-fg; }
-}
-
-@layer components {
-  .session-row__model { @apply truncate text-muted; }
-  .model { @apply text-[11px] text-muted; }
-  .model--unknown { @apply italic; }
-  .model--pick { @apply border-0 bg-transparent p-0 text-[11px] text-muted hover:text-fg; }
 }
 
 @layer components {
@@ -344,7 +128,6 @@
   .settings__standing--restart { @apply font-semibold text-danger; }
   .settings__standing--current { @apply text-muted; }
 }
-
 
 @layer components {
   /* the office floor: meeting room and your desk on top, the agents' area across the bottom */
