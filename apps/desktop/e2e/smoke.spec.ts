@@ -54,7 +54,7 @@ test('the ＋ seat opens the issue picker', async () => {
   const page = await app.firstWindow();
   await page.getByRole('region', { name: 'Zona de agentes' }).getByRole('button', { name: /Lanzar agente/ }).click();
   await expect(page.getByLabel('Instrucciones (opcional)')).toBeVisible();
-  await expect(page.getByText('DEMO-1')).toBeVisible();
+  await expect(page.getByRole('group', { name: 'Lanzar agente' }).getByText('DEMO-1', { exact: true })).toBeVisible();
   await app.close();
 });
 
@@ -103,7 +103,7 @@ test('the allow-all toggle ticks, sticks, and survives a restart', async () => {
 
   const app = await launch();
   const page = await app.firstWindow();
-  await page.getByRole('button', { name: 'Ajustes' }).click();
+  await page.getByRole('button', { name: 'Ajustes', exact: true }).click();
   const toggle = page.getByRole('checkbox', { name: /Permitir todas las acciones/ });
   await expect(toggle).not.toBeChecked();
   await toggle.click();
@@ -113,7 +113,7 @@ test('the allow-all toggle ticks, sticks, and survives a restart', async () => {
   // the choice belongs to the engine, so a new run of the app must still have it on
   const again = await launch();
   const page2 = await again.firstWindow();
-  await page2.getByRole('button', { name: 'Ajustes' }).click();
+  await page2.getByRole('button', { name: 'Ajustes', exact: true }).click();
   await expect(page2.getByRole('checkbox', { name: /Permitir todas las acciones/ })).toBeChecked();
   await again.close();
 });
@@ -121,7 +121,7 @@ test('the allow-all toggle ticks, sticks, and survives a restart', async () => {
 test('Ajustes › Conexiones shows gh and acli signed in', async () => {
   const app = await launchWithFixtures(['no-prompt.jsonl']);
   const page = await app.firstWindow();
-  await page.getByRole('button', { name: 'Ajustes' }).click();
+  await page.getByRole('button', { name: 'Ajustes', exact: true }).click();
   const connections = page.getByRole('region', { name: 'Conexiones' });
   await expect(connections.getByRole('listitem').filter({ hasText: 'gh' })).toContainText('Sesión iniciada');
   await expect(connections.getByRole('listitem').filter({ hasText: 'acli' })).toContainText('Sesión iniciada');
@@ -135,7 +135,7 @@ test('starts no Claude Code process, so nothing reaches the Claude account', asy
   const children = new Set<string>();
   // the window asks for usage and the model list as it mounts, and Ajustes asks again
   await page.locator('.floor').waitFor();
-  await page.getByRole('button', { name: 'Ajustes' }).click();
+  await page.getByRole('button', { name: 'Ajustes', exact: true }).click();
   const until = Date.now() + 8_000;
   while (Date.now() < until) {
     for (const line of execFileSync('ps', ['-A', '-o', 'ppid=,command=']).toString().split('\n')) {
