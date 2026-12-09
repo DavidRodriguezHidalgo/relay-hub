@@ -431,16 +431,14 @@ export class RelayEngine {
     } else if (wait.kind === 'approval' && answer.kind === 'approval') {
       if (this.approvals.pending().some((a) => a.id === waitId)) return this.approvals.decide(waitId, answer.decision);
       const allowed = answer.decision.kind !== 'deny';
-      if (allowed) this.approvals.allowLike(wait.approval);
+      if (answer.decision.kind === 'allow-pattern') this.approvals.allowLike(wait.approval);
       text = allowed
         ? `Te doy permiso para: ${wait.approval.summary}. Continúa.`
         : `No te doy permiso para: ${wait.approval.summary}. Sigue sin ello.`;
     } else {
       throw new Error(`Esa espera es ${wait.kind === 'question' ? 'una pregunta' : 'un permiso'}`);
     }
-    // removed only once the session has it, so a failed send leaves the wait on the desk
-    await this.sendToAgent(this.agentOrThrow(wait.agentId), text);
-    this.desk.removeWait(waitId);
+    await this.sendToAgent(this.agentOrThrow(wait.agentId), text, waitId);
   }
 
   /** Takes an agent off the floor; its worktree and branch stay on disk. */
@@ -464,10 +462,13 @@ export class RelayEngine {
     return agent;
   }
 
-  private async sendToAgent(agent: Agent, text: string): Promise<void> {
-    if (!agent.sessionId) throw new Error('Este agente no llegó a tener sesión; lánzalo de nuevo');
+  /** Sends to the agent's session; `answers` is the wait it settles, removed only once the session has it. */
+  private async sendToAgent(agent: Agent, text: string, answers?: string): Promise<void> {
+    if (!agent.sessionId) throw new Error('Este agente no llegó a tener sesión; retíralo y lánzalo de nuevo');
     await this.send({ sessionId: agent.sessionId, prompt: text, mode: 'steer', origin: 'user' });
-    this.desk.update(agent.id, { state: 'working', failure: null });
+    if (answers) this.desk.removeWait(answers);
+    const waiting = this.desk.waits().some((w) => w.agentId === agent.id);
+    this.desk.update(agent.id, { state: waiting ? 'needs-you' : 'working', failure: null });
   }
 
   private emitAgentEvent(kind: AgentEvent['kind'], agent: Agent): Agent {
@@ -888,14 +889,9 @@ export class RelayEngine {
     this.publish({ type: 'turn-end', sessionId, origins: end.origins, lastText: end.lastText, error: end.error, aborted: end.aborted });
   }
 
-  /** A PR event is published; unless it is a merge, the session is woken with it as a queued message. */
+  /** A PR event is published only; it is not sent into the session. */
   private onPrEvent(watch: PrWatch, event: PrEvent): void {
     this.publish({ type: 'pr-event', sessionId: watch.sessionId, watchId: watch.id, event });
-    if (event.kind === 'merged' || this.closing) return;
-    this.send({ sessionId: watch.sessionId, prompt: event.details, mode: 'queue', origin: `watch:${event.kind}` }).then(
-      () => this.watcher.clearWakeError(watch.id),
-      (err: unknown) => this.watcher.noteWakeError(watch.id, err instanceof Error ? err.message : String(err)),
-    );
   }
 
   /** Polls Claude Code's process registry so sessions busy in a terminal show as running too. */

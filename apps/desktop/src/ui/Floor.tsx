@@ -63,7 +63,12 @@ export function Floor({ meetings, approvals, sessions, onDecide, agents, waits, 
             onClose={() => setPicking(false)}
           />
         ) : (
-          focused && <AgentSeat key={focused.id} agent={focused} api={agentApi} />
+          focused && <AgentSeat
+              key={focused.id}
+              agent={focused}
+              api={agentApi}
+              waits={waits.filter((w) => w.agentId === focused.id).length}
+            />
         )}
       </section>
     </main>

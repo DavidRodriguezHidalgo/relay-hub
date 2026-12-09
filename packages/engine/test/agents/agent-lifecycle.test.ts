@@ -169,6 +169,7 @@ describe('agent lifecycle', () => {
     expect(agent.failure?.message).toContain('Jira no responde');
     expect(agent.cwd).toBeNull();
     expect(events).toEqual(['stuck']);
+    await expect(engine!.resumeAgent(agent.id)).rejects.toThrow('Este agente no llegó a tener sesión; retíralo y lánzalo de nuevo');
   });
 
   it('keeps the worktree when the session fails to start', async () => {
@@ -339,11 +340,38 @@ describe('agent lifecycle', () => {
     await transcript('s-agent', agent.cwd!);
     await restart();
     const w = engine!.agentWaits()[0]!;
-    await engine!.answerAgentWait(w.kind === 'approval' ? w.approval.id : '', { kind: 'approval', decision: { kind: 'allow-once' } });
+    await engine!.answerAgentWait(w.kind === 'approval' ? w.approval.id : '', { kind: 'approval', decision: { kind: 'allow-pattern' } });
     await until(() => client.received.length > 0, 'the answer to reach the session');
     expect(client.received[0]!.text).toBe('Te doy permiso para: git push --force. Continúa.');
     expect(await client.askTool('Bash', { command: 'git push --force' })).toEqual({ behavior: 'allow' });
     expect(engine!.agents()[0]!.state).toBe('working');
+  });
+
+  it('after a restart, a permission allowed once is told to the session and asked again next time', async () => {
+    await start();
+    engine!.setAgentRepo(repo);
+    const agent = await launch();
+    void client.askTool('Bash', { command: 'git push --force' });
+    await until(() => engine!.agentWaits().length === 1, 'the wait');
+    await transcript('s-agent', agent.cwd!);
+    await restart();
+    const w = engine!.agentWaits()[0]!;
+    await engine!.answerAgentWait(w.kind === 'approval' ? w.approval.id : '', { kind: 'approval', decision: { kind: 'allow-once' } });
+    await until(() => client.received.length > 0, 'the answer to reach the session');
+    expect(client.received[0]!.text).toBe('Te doy permiso para: git push --force. Continúa.');
+    void client.askTool('Bash', { command: 'git push --force' });
+    await until(() => engine!.agentWaits().length === 1, 'the permission to be asked again');
+  });
+
+  it('feedback to an agent that still waits on you leaves it needing you', async () => {
+    await start();
+    engine!.setAgentRepo(repo);
+    const agent = await launch();
+    void client.askTool('AskUserQuestion', ASK);
+    await until(() => engine!.agentWaits().length === 1, 'the wait');
+    await engine!.feedback(agent.id, 'Mira también el test');
+    await until(() => client.received.length > 0, 'the feedback to reach the session');
+    expect(engine!.agents()[0]!.state).toBe('needs-you');
   });
 
   it('after a restart, a denied permission is told to the session', async () => {

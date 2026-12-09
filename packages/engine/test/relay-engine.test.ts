@@ -5,6 +5,8 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { RunnerEvent } from '@relay/shared';
 import { RelayEngine } from '../src/relay-engine';
+import type { GhClient, PrData } from '../src/pr/gh-client';
+import type { PrWatcher } from '../src/pr/pr-watcher';
 import type { AgentClient } from '../src/runner/agent-client';
 
 import { SessionBusyError } from '../src/runner/session-busy-error';
@@ -38,6 +40,7 @@ describe('RelayEngine', () => {
       more?: boolean;
       worktrees?: { repoRoot(cwd: string): Promise<string | null>; createWorktree(root: string, branch: string): Promise<string>; removeWorktree(path: string): Promise<void> };
       createTimeoutMs?: number;
+      gh?: GhClient;
       hiddenCwds?: string[];
       updates?: { repo: string; currentVersion: string; fetch?: (url: string) => Promise<{ ok: boolean; status: number; json(): Promise<unknown> }> };
     } = {},
@@ -114,6 +117,30 @@ describe('RelayEngine', () => {
     expect(events.filter((e) => e.type === 'turn-end')).toEqual([
       { type: 'turn-end', sessionId: 's-basic', origins: ['user'], lastText: 'all done', error: null, aborted: false },
     ]);
+  });
+
+  it('publishes an event of a PR watched from before, without sending it into the session', async () => {
+    const client = new FakeAgentClient();
+    let data: PrData = {
+      number: 42, url: 'https://github.com/org/repo/pull/42', title: 'M', state: 'OPEN', headRefName: 'feat/a',
+      headRefOid: 'h1', baseRefName: 'main', mergeable: 'MERGEABLE', mergeStateStatus: 'BLOCKED', checks: [], feedback: [],
+    };
+    const gh: GhClient = {
+      viewer: async () => 'me',
+      viewPr: async () => data,
+      findPrForBranch: async () => null,
+      listMyPrs: async () => [],
+    };
+    await startWithBasic(client, undefined, { gh });
+    const watcher = (engine as unknown as { watcher: PrWatcher }).watcher;
+    await watcher.add({ sessionId: 's-basic', repo: 'org/repo', prNumber: 42, prUrl: data.url });
+    const events: RunnerEvent[] = [];
+    engine!.onEvent((e) => events.push(e));
+    data = { ...data, checks: [{ name: 'test', conclusion: 'FAILURE', status: 'COMPLETED' }] };
+    await watcher.pollAll();
+    await tick();
+    expect(events.find((e) => e.type === 'pr-event')).toMatchObject({ sessionId: 's-basic', event: { kind: 'ci_failed' } });
+    expect(client.starts).toEqual([]);
   });
 
   it('send refuses a session whose transcript someone else wrote in the last 15 s', async () => {

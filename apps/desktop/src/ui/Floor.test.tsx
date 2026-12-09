@@ -77,6 +77,13 @@ describe('Floor', () => {
     expect(screen.getByRole('button', { name: 'Retomar' })).toBeInTheDocument();
   });
 
+  it('tells the selected agent’s seat it waits on you', () => {
+    const waits: AgentWait[] = [{ kind: 'approval', agentId: 'ag1', approval: approvalFixture }];
+    renderFloor({ agents: [agentFixture({ state: 'interrupted' })], waits, focusedId: 'ag1' });
+    expect(screen.queryByRole('button', { name: 'Retomar' })).not.toBeInTheDocument();
+    expect(screen.getByText('Contesta en Tu mesa para retomarlo')).toBeInTheDocument();
+  });
+
   it('still shows the approval of a retired agent, which has no wait on the desk', () => {
     renderFloor({ agents: [agentFixture({ state: 'retired' })], approvals: [approvalFixture] });
     expect(screen.getByRole('region', { name: 'Tu mesa' })).toHaveTextContent('git push -f');

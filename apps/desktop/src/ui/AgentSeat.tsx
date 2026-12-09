@@ -5,10 +5,12 @@ import { AGENT_STATE, FEEDBACK_STATES, RESUME_STATES, RETIRE_STATES, deleteFolde
 interface Props {
   agent: Agent;
   api: Pick<RelayApi, 'resumeAgent' | 'feedback' | 'retireAgent' | 'deleteAgentWorktree'>;
+  /** How many of its questions and permissions are on your desk. */
+  waits: number;
 }
 
 /** The selected agent: what it did, why it stopped, and what can be done with it from here. */
-export function AgentSeat({ agent, api }: Props) {
+export function AgentSeat({ agent, api, waits }: Props) {
   const [feedback, setFeedback] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -24,6 +26,8 @@ export function AgentSeat({ agent, api }: Props) {
     }
   };
   const { state, cwd } = agent;
+  // an agent waiting on you resumes when you answer; one without a session cannot be resumed
+  const resumable = RESUME_STATES.includes(state) && agent.sessionId !== null;
   return (
     <div className={`agent-seat floor__seat--${state}`} role="group" aria-label={`Agente ${agent.issueKey}`}>
       <p className="meeting-room__title">
@@ -43,6 +47,7 @@ export function AgentSeat({ agent, api }: Props) {
           {error}
         </p>
       )}
+      {resumable && waits > 0 && <p className="meeting-room__note">Contesta en Tu mesa para retomarlo</p>}
       {FEEDBACK_STATES.includes(state) && (
         <label className="agent-seat__feedback">
           Feedback
@@ -50,7 +55,7 @@ export function AgentSeat({ agent, api }: Props) {
         </label>
       )}
       <div className="agent-seat__actions">
-        {RESUME_STATES.includes(state) && (
+        {resumable && waits === 0 && (
           <button type="button" className="btn-primary" disabled={busy} onClick={() => void act(() => api.resumeAgent(agent.id))}>
             Retomar
           </button>
