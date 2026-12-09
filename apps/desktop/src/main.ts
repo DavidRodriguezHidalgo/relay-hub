@@ -16,6 +16,7 @@ import { loadWhenServing } from './dev-server-load';
 import { createCalendarReader } from './calendar-reader';
 import { meetingNotification } from './meeting-notification';
 import { agentNotification } from './agent-notification';
+import { sessionNotification } from './session-notification';
 import { createTray } from './tray';
 import { calendarAlert, trayTitle } from './calendar-status';
 import { startCrashReporting, reportingChoice, setReportingChoice } from './telemetry';
@@ -232,14 +233,9 @@ async function start(): Promise<void> {
     return path;
   });
   engine.onEvent((event) => {
-    if (event.type === 'approval') {
-      new Notification({ title: 'Relay Hub: approval needed', body: event.approval.summary }).show();
-    } else if (event.type === 'pr-event') {
-      const title = engine?.listSessions().find((s) => s.id === event.sessionId)?.title ?? event.sessionId;
-      new Notification({ title: `Relay Hub: ${event.event.summary}`, body: title }).show();
-    } else if (event.type === 'state' && event.state === 'error') {
-      new Notification({ title: 'Relay Hub: session error', body: event.error ?? 'unknown error' }).show();
-    }
+    if (!engine) return;
+    const note = sessionNotification(event, engine.agents(), engine.listSessions());
+    if (note) new Notification(note).show();
   });
   if (app.isPackaged) app.setLoginItemSettings({ openAtLogin: true });
   showDockIcon();
