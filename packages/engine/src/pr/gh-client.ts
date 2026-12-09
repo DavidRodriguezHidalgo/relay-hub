@@ -55,8 +55,8 @@ export interface GhClient {
 }
 
 const PR_FIELDS = 'number url title repository { nameWithOwner } author { login }';
-const deskQuery = (viewer: string) => `query {
-  mine: search(query: "is:pr is:open author:${viewer} archived:false", type: ISSUE, first: 50) {
+const DESK_QUERY = `query($mine: String!, $review: String!) {
+  mine: search(query: $mine, type: ISSUE, first: 50) {
     nodes { ... on PullRequest {
       ${PR_FIELDS} mergeStateStatus
       commits(last: 1) { nodes { commit { oid statusCheckRollup { state contexts(first: 100) { nodes {
@@ -66,7 +66,7 @@ const deskQuery = (viewer: string) => `query {
       } } } } } }
     } }
   }
-  review: search(query: "is:pr is:open user-review-requested:${viewer} archived:false", type: ISSUE, first: 50) {
+  review: search(query: $review, type: ISSUE, first: 50) {
     nodes { ... on PullRequest { ${PR_FIELDS} } }
   }
 }`;
@@ -217,7 +217,12 @@ export class ExecGhClient implements GhClient {
   }
 
   async deskPrs(viewer: string): Promise<DeskPr[]> {
-    const { data } = JSON.parse(await this.run(['api', 'graphql', '-f', `query=${deskQuery(viewer)}`])) as {
+    const { data } = JSON.parse(await this.run([
+      'api', 'graphql',
+      '-f', `query=${DESK_QUERY}`,
+      '-f', `mine=is:pr is:open author:${viewer} archived:false`,
+      '-f', `review=is:pr is:open user-review-requested:${viewer} archived:false`,
+    ])) as {
       data: { mine: { nodes: GqlPr[] }; review: { nodes: GqlPr[] } };
     };
     const base = (pr: GqlPr) => ({
@@ -231,7 +236,7 @@ export class ExecGhClient implements GhClient {
       const commit = pr.commits?.nodes[0]?.commit;
       const rollup = commit?.statusCheckRollup;
       // CLEAN means GitHub already considers the PR mergeable: whatever failed is not required
-      if (!commit || rollup?.state !== 'FAILURE' || pr.mergeStateStatus === 'CLEAN') return [];
+      if (!commit || !rollup || !isFailingConclusion(rollup.state) || pr.mergeStateStatus === 'CLEAN') return [];
       const failingChecks = rollup.contexts.nodes
         .flatMap((c) => {
           if (c.__typename === 'StatusContext') return isFailingConclusion(c.state ?? null) ? [c.context ?? ''] : [];

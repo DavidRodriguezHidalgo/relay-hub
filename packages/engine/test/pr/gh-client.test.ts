@@ -104,10 +104,11 @@ describe('ExecGhClient.deskPrs', () => {
     const { run, calls } = fake(reply([]));
     await new ExecGhClient(run).deskPrs('me');
     expect(calls).toHaveLength(1);
-    const query = calls[0]!.args.find((a) => a.startsWith('query='))!;
-    expect(calls[0]!.args.slice(0, 3)).toEqual(['api', 'graphql', '-f']);
-    expect(query).toContain('is:pr is:open author:me archived:false');
-    expect(query).toContain('is:pr is:open user-review-requested:me archived:false');
+    const args = calls[0]!.args;
+    expect(args.slice(0, 2)).toEqual(['api', 'graphql']);
+    expect(args).toContain('mine=is:pr is:open author:me archived:false');
+    expect(args).toContain('review=is:pr is:open user-review-requested:me archived:false');
+    expect(args.find((a) => a.startsWith('query='))).not.toContain('author:me');
   });
 
   it('reports own blocked PRs with a failing rollup, and the PRs awaiting the viewer review', async () => {
@@ -116,6 +117,14 @@ describe('ExecGhClient.deskPrs', () => {
       { kind: 'ci-failed', repo: 'o/r', number: 5, url: 'https://github.com/o/r/pull/5', title: 'Mine', author: 'me', headOid: 'abc', failingChecks: ['CI / test', 'ci/lint'] },
       { kind: 'review-requested', repo: 'o/r', number: 9, url: 'https://github.com/o/r/pull/9', title: 'Theirs', author: 'ana', headOid: '', failingChecks: [] },
     ]);
+  });
+
+  it('reports a PR whose rollup state is ERROR', async () => {
+    const { run } = fake(reply([mine({}, {
+      state: 'ERROR',
+      contexts: { nodes: [{ __typename: 'StatusContext', context: 'ci/lint', state: 'ERROR' }] },
+    })]));
+    expect((await new ExecGhClient(run).deskPrs('me')).map((p) => [p.kind, p.failingChecks])).toEqual([['ci-failed', ['ci/lint']]]);
   });
 
   it('skips own PRs that are CLEAN or whose rollup is not FAILURE', async () => {
