@@ -4,6 +4,9 @@ import userEvent from '@testing-library/user-event';
 import { IPC, type RelayApi, type RunnerEvent, type SessionSummary } from '@relay/shared';
 import { App } from './App';
 
+/** The window opens on the office floor; the session view is behind the header's toggle. */
+const openSessions = async () => userEvent.click(await screen.findByRole('button', { name: 'Sesiones' }));
+
 const s = (over: Partial<SessionSummary>): SessionSummary => ({
   id: 'x', filePath: '/f', cwd: '/c', cwdExists: true, repo: 'repo', branch: 'main', title: 'T',
   lastActivity: '2026-09-20T00:00:00.000Z', messageCount: 1, prNumber: null, prUrl: null, continuedIn: null,
@@ -69,8 +72,21 @@ describe('App', () => {
     Reflect.deleteProperty(window, 'relay');
   });
 
+  it('opens on the office floor and toggles to the sessions and back', async () => {
+    render(<App />);
+    expect(await screen.findByRole('heading', { name: /Sala de reuniones/ })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: /Tu mesa/ })).toBeInTheDocument();
+    expect(screen.getByText('Nada pendiente')).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: /Zona de agentes/ })).toBeInTheDocument();
+    await openSessions();
+    expect(await screen.findByText('Alpha')).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Oficina' }));
+    expect(screen.getByRole('heading', { name: /Sala de reuniones/ })).toBeInTheDocument();
+  });
+
   it("offers the selected session's own commands when the user types a slash", async () => {
     render(<App />);
+    await openSessions();
     await userEvent.click(await screen.findByText('Alpha'));
     expect(relay.listCommands).toHaveBeenCalledWith('a');
     await userEvent.click(screen.getByPlaceholderText('Send to this session'));
@@ -91,6 +107,7 @@ describe('App', () => {
     });
     relay.watchCreate.mockRejectedValue(new Error('No pull request found for session "Alpha" (branch main)'));
     render(<App />);
+    await openSessions();
     await userEvent.click(await screen.findByText('Alpha'));
     await userEvent.click(screen.getByRole('button', { name: 'Watch PR' }));
     expect(relay.watchCreate).toHaveBeenCalledWith('a');
@@ -112,6 +129,7 @@ describe('App', () => {
       return () => undefined;
     });
     render(<App />);
+    await openSessions();
     await userEvent.click(await screen.findByText('Alpha'));
     await act(async () => {
       emit!({
@@ -137,6 +155,7 @@ describe('App', () => {
     let resolveSnapshot!: (v: unknown) => void;
     relay.runState.mockReturnValue(new Promise((r) => (resolveSnapshot = r)));
     render(<App />);
+    await openSessions();
     await userEvent.click(await screen.findByText('Alpha'));
     await act(async () => {
       emit!({ type: 'state', sessionId: 'a', state: 'running', error: null });
@@ -154,6 +173,7 @@ describe('App', () => {
       return () => undefined;
     });
     render(<App />);
+    await openSessions();
     await userEvent.click(await screen.findByText('Alpha'));
     await act(async () => {
       for (let i = 0; i < 520; i += 1) {
@@ -166,6 +186,7 @@ describe('App', () => {
 
   it('New session opens the form and creates through the engine', async () => {
     render(<App />);
+    await openSessions();
     await screen.findByText('Alpha');
     await userEvent.click(screen.getByRole('button', { name: 'New session' }));
     await userEvent.selectOptions(await screen.findByLabelText('Project'), '/code/factorial');
@@ -178,6 +199,7 @@ describe('App', () => {
 
   it('re-fetches the transcript only when the selected session itself changed', async () => {
     render(<App />);
+    await openSessions();
     await userEvent.click(await screen.findByText('Alpha'));
     expect(relay.getTranscript).toHaveBeenCalledTimes(1);
 
@@ -201,6 +223,7 @@ describe('App', () => {
       return () => undefined;
     });
     render(<App />);
+    await openSessions();
     await userEvent.click(await screen.findByText('Alpha'));
     const liveEntry = (uuid: string, text: string) => ({
       uuid, role: 'assistant' as const, timestamp: '2026-09-23T00:00:00.000Z', isSidechain: false, isMeta: false,
@@ -225,6 +248,7 @@ describe('App', () => {
     });
     relay.getTranscript.mockResolvedValue([entry('e1')]);
     render(<App />);
+    await openSessions();
     await userEvent.click(await screen.findByText('Alpha'));
     const panel = screen.getByLabelText('Session panel');
     await screen.findByText('e1');
@@ -252,12 +276,14 @@ describe('App', () => {
   });
   it('gives the window a strip to drag it by', async () => {
     const { container } = render(<App />);
+    await openSessions();
     await screen.findByText('Alpha');
     expect(container.querySelector('.titlebar')).toBeInTheDocument();
   });
 
   it('widens the session list and keeps that width for next time', async () => {
     render(<App />);
+    await openSessions();
     await screen.findByText('Alpha');
     const divider = screen.getByRole('separator', { name: 'Resize list column' });
     divider.focus();
@@ -281,6 +307,7 @@ describe('App', () => {
           }),
     );
     render(<App />);
+    await openSessions();
     await userEvent.click(await screen.findByText('Alpha'));
     expect(await screen.findByText('belongs to Alpha')).toBeInTheDocument();
 
@@ -293,6 +320,7 @@ describe('App', () => {
 
   it('opens settings, switches the theme, and shows when everything is allowed', async () => {
     render(<App />);
+    await openSessions();
     await screen.findByText('Alpha');
     await userEvent.click(screen.getByRole('button', { name: 'Settings' }));
     const dialog = screen.getByRole('dialog', { name: 'Settings' });
@@ -314,17 +342,20 @@ describe('App', () => {
   it('says plainly when the process behind the window is older than the window', async () => {
     relay.channels.mockResolvedValue(Object.values(IPC).filter((c) => c !== IPC.setAllowAllActions));
     render(<App />);
+    await openSessions();
     expect(await screen.findByRole('alert')).toHaveTextContent(/newer than the app process.*Restart/);
   });
 
   it('treats a process that cannot even list its channels as older too', async () => {
     relay.channels.mockRejectedValue(new Error("No handler registered for 'relay:channels'"));
     render(<App />);
+    await openSessions();
     expect(await screen.findByRole('alert')).toHaveTextContent(/Restart the app/);
   });
   it('points at a newer release as soon as it starts', async () => {
     relay.checkForUpdate.mockResolvedValue({ current: '0.1.0', latest: '0.2.0', newer: true, url: 'https://github.com/o/r/releases/tag/v0.2.0', notes: 'x', publishedAt: null, assetUrl: null, assetName: null, error: null });
     render(<App />);
+    await openSessions();
     expect(await screen.findByText(/Relay Hub 0\.2\.0 is available/)).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Open the release' })).toHaveAttribute('href', 'https://github.com/o/r/releases/tag/v0.2.0');
   });
@@ -336,6 +367,7 @@ describe('App', () => {
       return () => undefined;
     });
     render(<App />);
+    await openSessions();
     await userEvent.click(await screen.findByText('Alpha'));
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
 
@@ -346,6 +378,7 @@ describe('App', () => {
   it('still puts the app process first, since nothing works until it restarts', async () => {
     relay.channels.mockResolvedValue(Object.values(IPC).filter((c) => c !== IPC.sessionStatus));
     render(<App />);
+    await openSessions();
     expect(await screen.findByRole('alert')).toHaveTextContent(/Restart the app/);
   });
 });
@@ -396,6 +429,7 @@ describe('App collisions', () => {
 
   it('warns as soon as a session sharing its directory is opened', async () => {
     render(<App />);
+    await openSessions();
     await userEvent.click(await screen.findByText('Alpha'));
     const warning = await screen.findByRole('alert');
     expect(warning).toHaveTextContent(/same directory/i);

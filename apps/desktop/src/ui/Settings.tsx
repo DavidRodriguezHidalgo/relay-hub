@@ -1,4 +1,4 @@
-import type { CheckoutPlan, CheckoutResult, UpdateCheck, UpdateMode } from '@relay/shared';
+import type { CalendarAccess, CheckoutPlan, CheckoutResult, MeetingsState, UpdateCheck, UpdateMode } from '@relay/shared';
 import { modelLabel, newSessionModelSentence, type ModelChoice, type NewSessionModel } from '@relay/shared';
 import { useState } from 'react';
 import type { AccountUsage } from '@relay/shared';
@@ -45,7 +45,17 @@ interface Props {
   checkoutResult: CheckoutResult | null;
   pulling: boolean;
   onPull: () => void;
+  /** The calendar's state, or null before it has been read. */
+  meetings: MeetingsState | null;
+  onMeetingLeadMinutes: (minutes: number) => void;
 }
+
+const ACCESS_TEXT: Record<CalendarAccess, string> = {
+  granted: 'Concedido',
+  denied: 'Denegado',
+  'not-determined': 'Sin decidir',
+  unavailable: 'No disponible',
+};
 
 /** One line saying where the app stands against its releases. */
 function updateLine(u: UpdateCheck): string {
@@ -66,6 +76,9 @@ export type SettingsTab = (typeof TABS)[number]['id'];
 
 export function Settings(p: Props) {
   const [tab, setTab] = useState<SettingsTab>(p.initialTab ?? 'general');
+  /** What was last typed in the lead-time field; null until it is edited, so the saved value shows. */
+  const [leadDraft, setLeadDraft] = useState<string | null>(null);
+  const leadValid = (v: string) => /^\d+$/.test(v) && Number(v) >= 1 && Number(v) <= 30;
   return (
     <div className="settings-backdrop" onClick={p.onClose}>
       <div className="settings" role="dialog" aria-label="Settings" onClick={(e) => e.stopPropagation()}>
@@ -164,6 +177,33 @@ export function Settings(p: Props) {
             A report says what failed and where in Relay it happened. File paths, branch names and session titles are
             removed first, and nothing from your conversations is included. This takes effect the next time Relay
             starts, and a copy run from a checkout never reports at all.
+          </p>
+        </section>
+        <section className="settings__section">
+          <h3>Reuniones</h3>
+          <label className="settings__row">
+            Avisar con
+            <input
+              type="number"
+              min={1}
+              max={30}
+              className="settings__minutes"
+              value={leadDraft ?? String(p.meetings?.leadMinutes ?? '')}
+              onChange={(e) => {
+                const v = e.target.value;
+                setLeadDraft(v);
+                if (leadValid(v)) p.onMeetingLeadMinutes(Number(v));
+              }}
+            />
+            minutos de antelación
+          </label>
+          {leadDraft !== null && !leadValid(leadDraft) && (
+            <p role="alert" className="error">
+              Entre 1 y 30 minutos
+            </p>
+          )}
+          <p className="settings__note">
+            Permiso de calendario: {p.meetings ? ACCESS_TEXT[p.meetings.access] : '—'}
           </p>
         </section>
         </div>

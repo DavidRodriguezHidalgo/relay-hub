@@ -16,9 +16,21 @@ async function launchWithFixtures(names: string[]) {
   });
 }
 
+test('opens on the office floor, and Sesiones shows the fixture sessions', async () => {
+  const app = await launchWithFixtures(['no-prompt.jsonl']);
+  const page = await app.firstWindow();
+
+  await expect(page.getByRole('heading', { name: /Sala de reuniones/ })).toBeVisible();
+  await page.getByRole('button', { name: 'Sesiones' }).click();
+  await page.getByLabel('Show stale').check(); // fixture cwd does not exist here
+  await expect(page.getByText('Untitled session')).toBeVisible();
+  await app.close();
+});
+
 test('lists sessions from a fixtures dir and opens a transcript', async () => {
   const app = await launchWithFixtures(['no-prompt.jsonl']);
   const page = await app.firstWindow();
+  await page.getByRole('button', { name: 'Sesiones' }).click(); // the window opens on the office floor
 
   await page.getByLabel('Show stale').check(); // fixture cwd does not exist here
   await page.getByText('Untitled session').click();
@@ -38,6 +50,7 @@ test('a PR link opens in the system browser, never in an app window', async () =
   });
   expect(opened).toBe(0);
   const page = await app.firstWindow();
+  await page.getByRole('button', { name: 'Sesiones' }).click(); // the window opens on the office floor
 
   await page.getByLabel('Show stale').check();
   await page.getByText('Add tests for the zero-rate case').click();
@@ -54,6 +67,7 @@ test('a PR link opens in the system browser, never in an app window', async () =
 test('renders readably in dark and light', async () => {
   const app = await launchWithFixtures(['basic.jsonl', 'no-prompt.jsonl']);
   const page = await app.firstWindow();
+  await page.getByRole('button', { name: 'Sesiones' }).click(); // the window opens on the office floor
   await page.setViewportSize({ width: 1400, height: 900 });
   await page.getByLabel('Show stale').check();
   await page.getByText('Add tests for the zero-rate case').click();
@@ -70,6 +84,7 @@ test('renders readably in dark and light', async () => {
 test('the window can be dragged by its top strip, and controls still take clicks', async () => {
   const app = await launchWithFixtures(['basic.jsonl']);
   const page = await app.firstWindow();
+  await page.getByRole('button', { name: 'Sesiones' }).click(); // the window opens on the office floor
   await page.locator('.titlebar').waitFor(); // the strip only exists once the renderer has mounted
   const regions = await page.evaluate(() => {
     const at = (sel: string) => {
@@ -87,6 +102,7 @@ test('the window can be dragged by its top strip, and controls still take clicks
 test("the search row and its stale toggle sit on one line", async () => {
   const app = await launchWithFixtures(["basic.jsonl"]);
   const page = await app.firstWindow();
+  await page.getByRole('button', { name: 'Sesiones' }).click(); // the window opens on the office floor
   await page.locator(".titlebar").waitFor();
   const middles = await page.evaluate(() => {
     const middle = (sel: string) => {
@@ -102,6 +118,7 @@ test("the search row and its stale toggle sit on one line", async () => {
 test("the Relay name is the focal point of the chat", async () => {
   const app = await launchWithFixtures(["basic.jsonl"]);
   const page = await app.firstWindow();
+  await page.getByRole('button', { name: 'Sesiones' }).click(); // the window opens on the office floor
   await page.locator(".chat__header strong").waitFor();
   const size = await page.evaluate(() =>
     parseFloat(getComputedStyle(document.querySelector(".chat__header strong")!).fontSize),

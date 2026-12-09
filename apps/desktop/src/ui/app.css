@@ -249,7 +249,7 @@
   .settings__notes { @apply mt-1 mb-0 max-h-40 overflow-auto rounded bg-bg p-2 text-[12px] whitespace-pre-wrap text-muted; }
   .stale-banner { @apply shrink-0 bg-danger px-3 py-1 text-center text-[12px] font-semibold text-bg; }
   .allow-all-banner { @apply flex shrink-0 items-center justify-center gap-3 bg-waiting px-3 py-1 text-[12px] font-semibold text-bg; }
-  .titlebar__settings { @apply text-[12px]; }
+  .titlebar__settings, .titlebar__view { @apply text-[12px]; }
   .settings-backdrop { @apply fixed inset-0 z-20 flex items-center justify-center bg-bg/80 p-6; }
   /* max-h + scroll, or a dialog taller than the window centres itself half off the top and the
      first sections become unclickable — which is what happens as settings are added */
@@ -345,3 +345,26 @@
   .settings__standing--current { @apply text-muted; }
 }
 
+
+@layer components {
+  /* the office floor: meeting room and your desk on top, the agents' area across the bottom */
+  .floor { @apply grid min-h-0 flex-1 auto-rows-min grid-cols-2 gap-4 overflow-auto bg-bg p-5; }
+  .floor__room { @apply flex flex-col items-start gap-1.5 rounded-2xl border-2 border-line bg-surface p-4 transition-shadow; }
+  .floor__room--wide { @apply col-span-2; }
+  .floor__heading { @apply m-0 mb-1 flex items-center gap-2 text-[14px] font-semibold; }
+  .floor__desk { @apply m-0 flex w-full list-none flex-col gap-1.5 p-0; }
+  .floor__item { @apply flex items-center justify-between gap-2 rounded-lg bg-surface-2 px-2.5 py-1.5 text-[13px]; }
+  .floor__item-text { @apply truncate font-mono text-[12px]; }
+  .floor__tag { @apply shrink-0 rounded-full border border-waiting px-2 text-[11px] text-waiting; }
+  .floor__seat { @apply flex w-20 flex-col items-center gap-1 border-0 bg-transparent text-[11px] text-muted disabled:opacity-100; }
+  .floor__seat-icon { @apply flex h-9 w-9 items-center justify-center rounded-full border border-dashed border-muted text-[16px]; }
+  .meeting-room__title { @apply m-0 text-[15px] font-semibold; }
+  .meeting-room__time { @apply m-0 font-mono text-[12px] text-muted; }
+  .meeting-room__when { @apply m-0 text-[13px] font-semibold text-accent-fg; }
+  .meeting-room__note { @apply m-0 text-[13px] text-muted; }
+  .meeting-room__error { @apply m-0 mt-1 text-[11px] text-danger; }
+  .meeting-room__join { @apply mt-1; }
+  /* decorative glow while a meeting is near or on: not text, so not held to the contrast checks */
+  .meeting-room--soon, .meeting-room--live { border-color: #7c3aed; box-shadow: 0 0 0 4px rgb(124 58 237 / 0.18); }
+  .settings__minutes { @apply w-16 rounded-md border border-line bg-surface px-2 py-1 text-fg focus:border-focus focus:outline-none; }
+}

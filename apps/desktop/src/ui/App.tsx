@@ -31,6 +31,8 @@ import { SessionPanel } from './SessionPanel';
 import { dotState } from './sessionDot';
 import { useFollowBottom } from './useFollowBottom';
 import { useRunState } from './useRunState';
+import { useMeetings } from './useMeetings';
+import { Floor } from './Floor';
 
 /** Usage barely moves minute to minute, and the engine caches anyway; this is a slow background check. */
 const USAGE_POLL_MS = 5 * 60 * 1_000;
@@ -202,6 +204,18 @@ export function App() {
       return next;
     });
   const run = useRunState();
+  const meetings = useMeetings();
+  /** The office floor opens first; the session view is one press away. */
+  const [view, setView] = useState<'floor' | 'sessions'>('floor');
+  /** The engine broadcasts the new state once it has saved it. */
+  const changeMeetingLead = async (minutes: number) => {
+    try {
+      await window.relay.setMeetingLeadMinutes(minutes);
+      setSettingsError(null);
+    } catch (e: unknown) {
+      setSettingsError(e instanceof Error ? e.message : String(e));
+    }
+  };
   /** The engine owns this one, so it is set there first and only then shown as on. */
   const changeAllowAll = async (on: boolean) => {
     try {
@@ -311,6 +325,9 @@ export function App() {
             setSettingsOpen(true);
           }}
         />
+        <button type="button" className="titlebar__view" onClick={() => setView((v) => (v === 'floor' ? 'sessions' : 'floor'))}>
+          {view === 'floor' ? 'Sesiones' : 'Oficina'}
+        </button>
         <button
           type="button"
           className="titlebar__settings"
@@ -381,9 +398,14 @@ export function App() {
           checkoutResult={checkoutResult}
           pulling={pulling}
           onPull={() => void pull()}
+          meetings={meetings}
+          onMeetingLeadMinutes={(minutes) => void changeMeetingLead(minutes)}
           onClose={() => setSettingsOpen(false)}
         />
       )}
+      {view === 'floor' ? (
+        <Floor meetings={meetings} approvals={run.approvals} sessions={sessions} />
+      ) : (
       <div
         className="app"
         style={{ gridTemplateColumns: `${widths.left}px 6px minmax(0,1fr) 6px ${widths.right}px` }}
@@ -495,6 +517,7 @@ export function App() {
         )}
       </section>
       </div>
+      )}
     </div>
   );
 }
