@@ -777,6 +777,26 @@ describe('RelayEngine', () => {
     });
     expect(calls.sort()).toEqual(['acli', 'gh']);
   });
+  it('reads the calendar access again each time it checks the connections', async () => {
+    await startWithBasic(new FakeAgentClient());
+    await engine!.close();
+    let access: 'denied' | 'granted' = 'denied';
+    engine = await RelayEngine.start({
+      gh: fakeGh,
+      projectsDir: join(root, 'projects'),
+      dbPath: join(root, 'relay.db'),
+      git: { inspect: async () => ({ branch: 'feat/a', repo: 'r' }) },
+      agent: new FakeAgentClient(),
+      registry: { foreignHolders: async () => [] },
+      runCommand: async () => ({ code: 0, stdout: '', stderr: '' }),
+      readCalendar: async () => ({ access, events: [] }),
+    });
+    await new Promise((r) => setTimeout(r, 20));
+    expect(engine.meetings().access).toBe('denied');
+    access = 'granted';
+    expect((await engine.connections()).calendar.ok).toBe(true);
+    expect(engine.meetings().access).toBe('granted');
+  });
   it('reads the calendar it is given and passes on a lead time change at once', async () => {
     await startWithBasic(new FakeAgentClient());
     await engine!.close();

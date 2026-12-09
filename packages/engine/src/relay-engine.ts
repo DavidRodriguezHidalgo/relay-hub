@@ -540,8 +540,9 @@ export class RelayEngine {
     return this.meetingWatcher?.state() ?? { access: 'unavailable', next: null, leadMinutes: this.meetingLeadMinutes(), error: null };
   }
 
-  /** Runs gh and acli each time it is called. */
-  connections(): Promise<ConnectionsState> {
+  /** Runs gh and acli and reads the calendar access each time it is called. */
+  async connections(): Promise<ConnectionsState> {
+    await this.meetingWatcher?.refresh();
     return checkConnections(this.runCommand, this.meetings().access);
   }
 
