@@ -24,8 +24,8 @@ describe('MeetingWatcher', () => {
     vi.useRealTimers();
   });
 
-  function watch(read: ReadCalendar) {
-    watcher = new MeetingWatcher({ read, leadMinutes: () => 5 });
+  function watch(read: ReadCalendar, opts: { readIntervalMs?: number } = {}) {
+    watcher = new MeetingWatcher({ read, leadMinutes: () => 5, ...opts });
     const states: MeetingsState[] = [];
     const reminders: MeetingReminder[] = [];
     watcher.on('state', (s) => states.push(s));
@@ -87,10 +87,57 @@ describe('MeetingWatcher', () => {
     let calls = 0;
     watch(() => {
       calls++;
+      return new Promise((r) => setTimeout(() => r(answer('granted')), 30_000));
+    }, { readIntervalMs: 10_000 });
+    await vi.advanceTimersByTimeAsync(25_000);
+    expect(calls).toBe(1);
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(calls).toBe(2);
+  });
+
+  it('gives up on a read that never settles, keeps the last meetings, and reads again', async () => {
+    let calls = 0;
+    const { watcher } = watch(() => {
+      calls++;
+      return calls === 1 ? Promise.resolve(answer('granted', [event('review', 120)])) : new Promise(() => {});
+    });
+    await vi.advanceTimersByTimeAsync(0);
+    const before = watcher.state().next;
+    expect(before?.id).toBe('review');
+
+    await vi.advanceTimersByTimeAsync(60_000 + 45_000);
+    expect(watcher.state()).toMatchObject({ error: 'No se pudo leer el calendario a tiempo', next: before });
+    expect(calls).toBe(2);
+    await vi.advanceTimersByTimeAsync(15_000);
+    expect(calls).toBe(3);
+  });
+
+  it('ignores a late answer from a read that timed out', async () => {
+    let calls = 0;
+    const { watcher } = watch(() => {
+      calls++;
+      if (calls === 1) return new Promise((r) => setTimeout(() => r(answer('granted', [event('late', 120)])), 50_000));
       return new Promise(() => {});
     });
-    await vi.advanceTimersByTimeAsync(5 * 60_000);
-    expect(calls).toBe(1);
+    await vi.advanceTimersByTimeAsync(55_000);
+    expect(watcher.state()).toMatchObject({ access: 'not-determined', next: null, error: 'No se pudo leer el calendario a tiempo' });
+  });
+
+  it('keeps raising reminders when a listener throws', async () => {
+    const errors = vi.spyOn(console, 'error').mockImplementation(() => {});
+    watcher = new MeetingWatcher({ read: async () => answer('granted', [event('standup', 4), event('sync', 6)]), leadMinutes: () => 5 });
+    const got: string[] = [];
+    watcher.on('reminder', () => {
+      throw new Error('bad listener');
+    });
+    watcher.on('reminder', (r) => got.push(r.meeting.id));
+    watcher.start();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(got).toEqual(['standup']);
+    await vi.advanceTimersByTimeAsync(70_000);
+    expect(got).toEqual(['standup', 'sync']);
+    expect(errors).toHaveBeenCalled();
+    errors.mockRestore();
   });
 
   it('raises nothing for a read that finishes after stop', async () => {

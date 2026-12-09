@@ -10,19 +10,25 @@ export interface MeetingWatcherOptions {
   now?: () => Date;
   readIntervalMs?: number;
   tickMs?: number;
+  /** How long a read may take before it counts as failed; the next interval reads again. */
+  readTimeoutMs?: number;
 }
 
 const HOUR_MS = 3_600_000;
 const READ_BEHIND_MS = 2 * HOUR_MS;
 const READ_AHEAD_MS = 24 * HOUR_MS;
+const READ_TIMEOUT_MESSAGE = 'No se pudo leer el calendario a tiempo';
+
+type WatcherEvents = { state: [MeetingsState]; reminder: [MeetingReminder] };
 
 /** Reads the calendar on an interval, keeps the next meeting, and raises each reminder once. */
-export class MeetingWatcher extends EventEmitter<{ state: [MeetingsState]; reminder: [MeetingReminder] }> {
+export class MeetingWatcher extends EventEmitter<WatcherEvents> {
   private readonly read: ReadCalendar;
   private readonly leadMinutes: () => number;
   private readonly now: () => Date;
   private readonly readIntervalMs: number;
   private readonly tickMs: number;
+  private readonly readTimeoutMs: number;
   private access: CalendarAccess = 'not-determined';
   private meetings: Meeting[] = [];
   private error: string | null = null;
@@ -39,6 +45,7 @@ export class MeetingWatcher extends EventEmitter<{ state: [MeetingsState]; remin
     this.now = opts.now ?? (() => new Date());
     this.readIntervalMs = opts.readIntervalMs ?? 60_000;
     this.tickMs = opts.tickMs ?? 10_000;
+    this.readTimeoutMs = opts.readTimeoutMs ?? 45_000;
   }
 
   start(): void {
@@ -73,19 +80,37 @@ export class MeetingWatcher extends EventEmitter<{ state: [MeetingsState]; remin
     const now = this.now();
     for (const r of dueReminders(this.meetings, now, this.leadMinutes(), this.sent)) {
       this.sent.add(reminderKey(r));
-      this.emit('reminder', r);
+      this.emitSafely('reminder', r);
     }
     const state = this.state();
     const json = JSON.stringify(state);
     if (json === this.lastEmitted) return;
     this.lastEmitted = json;
-    this.emit('state', state);
+    this.emitSafely('state', state);
+  }
+
+  /** Calls every listener even when one throws, so one bad listener cannot stop reminders. */
+  private emitSafely<K extends keyof WatcherEvents>(event: K, ...args: WatcherEvents[K]): void {
+    for (const listener of this.rawListeners(event) as ((...a: WatcherEvents[K]) => void)[]) {
+      try {
+        listener(...args);
+      } catch (err) {
+        console.error(`Meeting watcher ${event} listener failed`, err);
+      }
+    }
   }
 
   private async readOnce(): Promise<void> {
     const t = this.now().getTime();
+    let timer: NodeJS.Timeout | undefined;
+    const timeout = new Promise<never>((_, reject) => {
+      timer = setTimeout(() => reject(new Error(READ_TIMEOUT_MESSAGE)), this.readTimeoutMs);
+    });
     try {
-      const { access, events } = await this.read(new Date(t - READ_BEHIND_MS), new Date(t + READ_AHEAD_MS));
+      const { access, events } = await Promise.race([
+        this.read(new Date(t - READ_BEHIND_MS), new Date(t + READ_AHEAD_MS)),
+        timeout,
+      ]);
       this.access = access;
       this.meetings = toMeetings(events);
       this.error = null;
@@ -93,6 +118,8 @@ export class MeetingWatcher extends EventEmitter<{ state: [MeetingsState]; remin
       for (const key of this.sent) if (!kept.has(key.slice(0, key.lastIndexOf('|') + 1))) this.sent.delete(key);
     } catch (err) {
       this.error = err instanceof Error ? err.message : String(err);
+    } finally {
+      clearTimeout(timer);
     }
     // the owner may have closed what `leadMinutes` reads while this read was in flight
     if (!this.stopped) this.tick();
