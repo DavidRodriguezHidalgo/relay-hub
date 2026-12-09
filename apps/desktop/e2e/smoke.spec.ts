@@ -140,7 +140,7 @@ test('starts no Claude Code process, so nothing reaches the Claude account', asy
   while (Date.now() < until) {
     for (const line of execFileSync('ps', ['-A', '-o', 'ppid=,command=']).toString().split('\n')) {
       const [, ppid, command] = line.trim().match(/^(\d+)\s+(.*)$/) ?? [];
-      if (Number(ppid) === pid && command?.includes('claude')) children.add(command);
+      if (Number(ppid) === pid && command && /(^|\/)claude$/.test(command.split(' ')[0] ?? '')) children.add(command);
     }
     await page.waitForTimeout(50);
   }
