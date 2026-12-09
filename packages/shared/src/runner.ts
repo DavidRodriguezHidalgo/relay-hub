@@ -28,6 +28,14 @@ export interface PendingApproval {
   createdAt: string;
 }
 
+/** An `AskUserQuestion` call from the agent, waiting for the user's answers. */
+export interface PendingQuestion {
+  id: string;
+  sessionId: string;
+  questions: { question: string; header: string; options: { label: string; description: string }[]; multiSelect: boolean }[];
+  createdAt: string;
+}
+
 export type ApprovalDecision =
   | { kind: 'allow-once' }
   | { kind: 'deny'; message?: string }
@@ -69,6 +77,8 @@ export type RunnerEvent =
   | { type: 'entry'; sessionId: string; entry: LiveEntry }
   | { type: 'approval'; approval: PendingApproval }
   | { type: 'approval-resolved'; approvalId: string; decision: ApprovalDecision['kind'] }
+  | { type: 'question'; question: PendingQuestion }
+  | { type: 'question-resolved'; questionId: string }
   | { type: 'watch'; watch: PrWatch; gh: GhStatus }
   | { type: 'watch-removed'; watchId: string; gh: GhStatus }
   | { type: 'external'; external: ExternalSessions }
@@ -80,6 +90,7 @@ export type RunnerEvent =
 export interface RunState {
   states: Record<string, { state: SessionState; error: string | null }>;
   approvals: PendingApproval[];
+  questions: PendingQuestion[];
   watches: PrWatch[];
   gh: GhStatus;
   external: ExternalSessions;

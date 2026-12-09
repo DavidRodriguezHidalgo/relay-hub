@@ -1,5 +1,5 @@
 import { DatabaseSync } from 'node:sqlite';
-import type { PrWatch, SessionSummary } from '@relay/shared';
+import type { Agent, AgentWait, PrWatch, SessionSummary } from '@relay/shared';
 import type { PrSnapshot } from '../pr/snapshot';
 
 export interface CachedSession {
@@ -25,6 +25,8 @@ export class SessionStore {
       );
       create table if not exists meta (key text primary key, value text not null);
       create table if not exists pr_watches (id text primary key, created_at text not null, watch text not null, snapshot text);
+      create table if not exists agents (id text primary key, agent text not null);
+      create table if not exists agent_waits (id text primary key, agent_id text not null, wait text not null);
       create table if not exists allowed_patterns (session_id text not null, pattern_key text not null, primary key (session_id, pattern_key));
     `);
   }
@@ -103,6 +105,38 @@ export class SessionStore {
 
   deleteWatch(id: string): void {
     this.db.prepare('delete from pr_watches where id = ?').run(id);
+  }
+
+  /** Oldest first. */
+  loadAgents(): Agent[] {
+    const rows = this.db.prepare('select agent from agents').all() as { agent: string }[];
+    return rows.map((r) => JSON.parse(r.agent) as Agent).sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+  }
+
+  saveAgent(a: Agent): void {
+    this.db
+      .prepare('insert into agents (id, agent) values (?, ?) on conflict(id) do update set agent = excluded.agent')
+      .run(a.id, JSON.stringify(a));
+  }
+
+  loadWaits(): AgentWait[] {
+    return (this.db.prepare('select wait from agent_waits').all() as { wait: string }[]).map(
+      (r) => JSON.parse(r.wait) as AgentWait,
+    );
+  }
+
+  /** `id` is the id of the question or approval being waited on. */
+  saveWait(id: string, w: AgentWait): void {
+    this.db
+      .prepare(
+        'insert into agent_waits (id, agent_id, wait) values (?, ?, ?) ' +
+          'on conflict(id) do update set agent_id = excluded.agent_id, wait = excluded.wait',
+      )
+      .run(id, w.agentId, JSON.stringify(w));
+  }
+
+  deleteWait(id: string): void {
+    this.db.prepare('delete from agent_waits where id = ?').run(id);
   }
 
   /** Kinds of call a session's owner has said may run without asking again. */

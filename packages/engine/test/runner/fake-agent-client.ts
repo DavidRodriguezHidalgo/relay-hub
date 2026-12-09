@@ -67,15 +67,6 @@ export class FakeAgentClient implements AgentClient {
     return this.lastOpts!.canUseTool(toolName, input, undefined, new AbortController().signal);
   }
 
-  /** Calls a tool the orchestrator was started with, as the model would. */
-  callTool(name: string, args: Record<string, unknown>) {
-    const profile = this.lastOpts?.profile;
-    if (profile?.kind !== 'orchestrator') throw new Error('not an orchestrator run');
-    const t = profile.tools.find((x) => x.name === name);
-    if (!t) throw new Error(`no tool ${name}`);
-    return t.handler(args as never);
-  }
-
   init(sessionId: string, model?: string) {
     this.out.push({ type: 'init', sessionId, model });
   }

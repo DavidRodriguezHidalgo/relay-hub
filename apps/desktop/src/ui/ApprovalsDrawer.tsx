@@ -5,11 +5,10 @@ interface Props {
   approvals: PendingApproval[];
   sessions: SessionSummary[];
   onDecide: (id: string, decision: ApprovalDecision) => void;
-  onOpenSession: (id: string) => void;
 }
 
-/** Every pending approval across sessions; lives in the middle column. */
-export function ApprovalsDrawer({ approvals, sessions, onDecide, onOpenSession }: Props) {
+/** Every pending approval across sessions, under the title of the session that asked. */
+export function ApprovalsDrawer({ approvals, sessions, onDecide }: Props) {
   if (approvals.length === 0) return null;
   const title = (id: string) => sessions.find((s) => s.id === id)?.title ?? id;
   return (
@@ -19,9 +18,7 @@ export function ApprovalsDrawer({ approvals, sessions, onDecide, onOpenSession }
       </h2>
       {approvals.map((a) => (
         <div key={a.id} className="approvals-drawer__item">
-          <button type="button" className="link" onClick={() => onOpenSession(a.sessionId)}>
-            {title(a.sessionId)}
-          </button>
+          <span className="approvals-drawer__session">{title(a.sessionId)}</span>
           <ApprovalCard approval={a} onDecide={onDecide} />
         </div>
       ))}

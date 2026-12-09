@@ -10,11 +10,13 @@ import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
-import { RelayEngine } from '@relay/engine';
+import { JiraClient, RelayEngine } from '@relay/engine';
 import { registerEngineIpc } from './ipc';
 import { loadWhenServing } from './dev-server-load';
 import { createCalendarReader } from './calendar-reader';
 import { meetingNotification } from './meeting-notification';
+import { agentNotification } from './agent-notification';
+import { sessionNotification } from './session-notification';
 import { createTray } from './tray';
 import { calendarAlert, trayTitle } from './calendar-status';
 import { startCrashReporting, reportingChoice, setReportingChoice } from './telemetry';
@@ -24,6 +26,8 @@ import { startCrashReporting, reportingChoice, setReportingChoice } from './tele
 let engine: RelayEngine | null = null;
 // Notifications stay referenced until clicked or closed; Electron drops the handlers of collected ones.
 const liveNotifications = new Set<Notification>();
+/** The agent the last notification click named, kept until the window takes it: a window the click creates is not listening yet. */
+let focusAgentId: string | null = null;
 
 /** A bundled file: in the app's Resources folder when packaged, under apps/desktop when run from the checkout. */
 function bundledFile(checkoutPath: string, name: string): string {
@@ -80,15 +84,16 @@ function showDockIcon(): void {
   if (existsSync(icon)) app.dock.setIcon(icon);
 }
 
-function showWindow(): void {
+function showWindow(): BrowserWindow {
   const win = BrowserWindow.getAllWindows()[0];
   if (!win) return createWindow();
   if (win.isMinimized()) win.restore();
   win.show();
   win.focus();
+  return win;
 }
 
-function createWindow(): void {
+function createWindow(): BrowserWindow {
   const win = new BrowserWindow({
     width: 1400,
     height: 900,
@@ -104,6 +109,7 @@ function createWindow(): void {
   } else {
     void win.loadFile(join(__dirname, `../renderer/${MAIN_WINDOW_VITE_NAME}/index.html`));
   }
+  return win;
 }
 
 /** Shows a notification that runs `onClick` when clicked, kept referenced until clicked or closed. */
@@ -117,6 +123,17 @@ function notify(title: string, body: string, onClick: () => void): void {
   notification.on('close', release);
   liveNotifications.add(notification);
   notification.show();
+}
+
+/** Notifies when an agent needs the user, finishes or gets stuck; a click shows that agent in the window. */
+function watchAgents(current: RelayEngine): void {
+  current.onAgentEvent((e) => {
+    const { title, body } = agentNotification(e, current.agentWaits());
+    notify(title, body, () => {
+      focusAgentId = e.agent.id;
+      showWindow().webContents.send(IPC.focusAgent, e.agent.id);
+    });
+  });
 }
 
 /** Meeting reminders, the menu bar line and the lost-calendar warning; called before the first read can answer. */
@@ -149,6 +166,7 @@ async function start(): Promise<void> {
     projectsDir: process.env.RELAY_PROJECTS_DIR ?? join(homedir(), '.claude', 'projects'),
     dbPath: join(app.getPath('userData'), 'relay.db'),
     updates: releasesFor(app),
+    jira: new JiraClient(),
     // transcripts of the removed central chat
     hiddenCwds: [join(app.getPath('userData'), 'orchestrator')],
     readCalendar: createCalendarReader({
@@ -162,6 +180,7 @@ async function start(): Promise<void> {
     }),
   });
   watchMeetings(engine);
+  watchAgents(engine);
   engine.onError((err) => console.error('[relay] indexing problem:', err.message));
   registerEngineIpc(engine);
   // unsigned builds cannot install over themselves, so this fetches the build and shows it
@@ -171,6 +190,15 @@ async function start(): Promise<void> {
     const { stdout } = await runCommand(cmd, args, { cwd, timeout: 300_000, maxBuffer: 16 * 1024 * 1024 });
     return { stdout };
   };
+  ipcMain.handle(IPC.takeFocusAgent, () => {
+    const id = focusAgentId;
+    focusAgentId = null;
+    return id;
+  });
+  ipcMain.handle(IPC.pickAgentRepo, async () => {
+    const { canceled, filePaths } = await dialog.showOpenDialog({ properties: ['openDirectory'] });
+    return canceled ? null : (filePaths[0] ?? null);
+  });
   ipcMain.handle(IPC.crashReports, () => reportingChoice(app.getPath('userData')) === 'yes');
   // only the choice is written: the SDK cannot be started once the app is ready, so it is read
   // at the next launch rather than re-initialised into an error of its own
@@ -205,14 +233,9 @@ async function start(): Promise<void> {
     return path;
   });
   engine.onEvent((event) => {
-    if (event.type === 'approval') {
-      new Notification({ title: 'Relay Hub: approval needed', body: event.approval.summary }).show();
-    } else if (event.type === 'pr-event') {
-      const title = engine?.listSessions().find((s) => s.id === event.sessionId)?.title ?? event.sessionId;
-      new Notification({ title: `Relay Hub: ${event.event.summary}`, body: title }).show();
-    } else if (event.type === 'state' && event.state === 'error') {
-      new Notification({ title: 'Relay Hub: session error', body: event.error ?? 'unknown error' }).show();
-    }
+    if (!engine) return;
+    const note = sessionNotification(event, engine.agents(), engine.listSessions());
+    if (note) new Notification(note).show();
   });
   if (app.isPackaged) app.setLoginItemSettings({ openAtLogin: true });
   showDockIcon();

@@ -5,31 +5,10 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { RunnerEvent } from '@relay/shared';
 import { RelayEngine } from '../src/relay-engine';
+import type { GhClient, PrData } from '../src/pr/gh-client';
+import type { PrWatcher } from '../src/pr/pr-watcher';
 import type { AgentClient } from '../src/runner/agent-client';
-import type { GhClient, PrData, PrRef } from '../src/pr/gh-client';
 
-class FakeGh implements GhClient {
-  data: PrData = {
-    number: 42, url: 'https://github.com/org/repo/pull/42', title: 'M', state: 'OPEN', headRefName: 'feat/a',
-    headRefOid: 'h1', baseRefName: 'main', mergeable: 'MERGEABLE', mergeStateStatus: 'BLOCKED', checks: [], feedback: [],
-  };
-  found: PrRef | null = null;
-  /** Per-number overrides; anything else reads `data`. */
-  prs: Record<number, PrData> = {};
-  async viewer() {
-    return 'me';
-  }
-  async viewPr(_repo: string, n: number) {
-    return this.prs[n] ?? this.data;
-  }
-  async findPrForBranch() {
-    return this.found;
-  }
-  mine: { repo: string; number: number; url: string; title: string; headRefName: string; state: string }[] = [];
-  async listMyPrs() {
-    return this.mine;
-  }
-}
 import { SessionBusyError } from '../src/runner/session-busy-error';
 import { FakeAgentClient, tick } from './runner/fake-agent-client';
 
@@ -59,12 +38,9 @@ describe('RelayEngine', () => {
       registry?: { foreignHolders(id: string): Promise<number[]>; openSessions?(): Promise<Record<string, 'busy' | 'idle'>>; release?(id: string): Promise<number[]> };
       externalPollMs?: number;
       more?: boolean;
-      noPr?: boolean;
-      gh?: GhClient;
-      worktrees?: { repoRoot(cwd: string): Promise<string | null>; createWorktree(root: string, branch: string): Promise<string> };
+      worktrees?: { repoRoot(cwd: string): Promise<string | null>; createWorktree(root: string, branch: string): Promise<string>; removeWorktree(path: string): Promise<void> };
       createTimeoutMs?: number;
-      workState?: () => Promise<import('../src/git/work-state').WorkState>;
-      branchWork?: () => Promise<import('../src/git/branch-work').BranchWork>;
+      gh?: GhClient;
       hiddenCwds?: string[];
       updates?: { repo: string; currentVersion: string; fetch?: (url: string) => Promise<{ ok: boolean; status: number; json(): Promise<unknown> }> };
     } = {},
@@ -78,15 +54,7 @@ describe('RelayEngine', () => {
     await writeFile(file, src.replaceAll('/repo/wt-a', cwd));
     const old = new Date('2026-09-20T10:01:00.000Z');
     await utimes(file, old, old); // last written days ago: nobody else is driving it
-    const { more, noPr, ...engineExtra } = extra;
-    if (noPr) {
-      const cwdC = join(root, 'wt-c');
-      await mkdir(cwdC);
-      const nopr = join(root, 'projects', 'p', 's-nopr.jsonl');
-      const withoutPr = src.split('\n').filter((l) => !l.includes('"pr-link"')).join('\n');
-      await writeFile(nopr, withoutPr.replaceAll('/repo/wt-a', cwdC).replaceAll('s-basic', 's-nopr'));
-      await utimes(nopr, old, old);
-    }
+    const { more, ...engineExtra } = extra;
     if (more) {
       const cwdB = join(root, 'wt-b');
       await mkdir(cwdB);
@@ -120,16 +88,6 @@ describe('RelayEngine', () => {
     expect(await engine.getTranscript('s-noprompt')).toHaveLength(2);
   });
 
-  it("lists what a session can be asked to run, from that session's own directory", async () => {
-    const client = new FakeAgentClient();
-    client.invocables = [{ name: 'review', description: 'Review the diff', argumentHint: '[pr]' }];
-    const { cwd } = await startWithBasic(client);
-    // Relay's own commands come first, then what this directory offers
-    expect((await engine!.listCommands('s-basic')).map((c) => c.name)).toEqual(['btw', 'review']);
-    expect(client.described).toEqual([cwd]);
-    await expect(engine!.listCommands('nope')).rejects.toThrow('Unknown session nope');
-  });
-
   it('send starts a runner for a listed session and relays events', async () => {
     const client = new FakeAgentClient();
     const { cwd } = await startWithBasic(client);
@@ -159,6 +117,30 @@ describe('RelayEngine', () => {
     expect(events.filter((e) => e.type === 'turn-end')).toEqual([
       { type: 'turn-end', sessionId: 's-basic', origins: ['user'], lastText: 'all done', error: null, aborted: false },
     ]);
+  });
+
+  it('publishes an event of a PR watched from before, without sending it into the session', async () => {
+    const client = new FakeAgentClient();
+    let data: PrData = {
+      number: 42, url: 'https://github.com/org/repo/pull/42', title: 'M', state: 'OPEN', headRefName: 'feat/a',
+      headRefOid: 'h1', baseRefName: 'main', mergeable: 'MERGEABLE', mergeStateStatus: 'BLOCKED', checks: [], feedback: [],
+    };
+    const gh: GhClient = {
+      viewer: async () => 'me',
+      viewPr: async () => data,
+      findPrForBranch: async () => null,
+      listMyPrs: async () => [],
+    };
+    await startWithBasic(client, undefined, { gh });
+    const watcher = (engine as unknown as { watcher: PrWatcher }).watcher;
+    await watcher.add({ sessionId: 's-basic', repo: 'org/repo', prNumber: 42, prUrl: data.url });
+    const events: RunnerEvent[] = [];
+    engine!.onEvent((e) => events.push(e));
+    data = { ...data, checks: [{ name: 'test', conclusion: 'FAILURE', status: 'COMPLETED' }] };
+    await watcher.pollAll();
+    await tick();
+    expect(events.find((e) => e.type === 'pr-event')).toMatchObject({ sessionId: 's-basic', event: { kind: 'ci_failed' } });
+    expect(client.starts).toEqual([]);
   });
 
   it('send refuses a session whose transcript someone else wrote in the last 15 s', async () => {
@@ -384,82 +366,6 @@ describe('RelayEngine', () => {
     engine = null;
   });
 
-  function perSessionRouter() {
-    const perSession = new Map<string, FakeAgentClient>();
-    const router: AgentClient = {
-      start: (opts) => {
-        const c = perSession.get(opts.sessionId!) ?? new FakeAgentClient();
-        perSession.set(opts.sessionId!, c);
-        return c.start(opts);
-      },
-    };
-    return { perSession, router };
-  }
-
-  const pollNow = () => (engine as unknown as { watcher: { pollAll(): Promise<void> } }).watcher.pollAll();
-
-  it("watching a session's PR wakes it with a queued watch message when CI fails", async () => {
-    const { perSession, router } = perSessionRouter();
-    const gh = new FakeGh();
-    await startWithBasic(router, undefined, { gh });
-    const watch = await engine!.watchCreate('s-basic');
-    expect(watch).toMatchObject({ repo: 'org/repo', prNumber: 42, active: true });
-    const events: RunnerEvent[] = [];
-    engine!.onEvent((e) => events.push(e));
-    gh.data = { ...gh.data, checks: [{ name: 'test', conclusion: 'FAILURE', status: 'COMPLETED' }] };
-    await pollNow();
-    // the wake creates a runner first (busy checks read the process registry), so wait for it to land
-    for (let i = 0; !perSession.get('s-basic')?.received.length && i < 100; i += 1) await tick();
-    expect(engine!.runState().watches[0]!.lastError).toBeNull();
-    expect(events.find((e) => e.type === 'pr-event')).toMatchObject({ sessionId: 's-basic', event: { kind: 'ci_failed' } });
-    expect(events.find((e) => e.type === 'watch')).toMatchObject({ gh: { state: 'ok' } });
-    const woke = perSession.get('s-basic')!.received;
-    expect(woke).toHaveLength(1);
-    expect(woke[0]).toMatchObject({ priority: 'next', origin: 'watch:ci_failed' });
-    expect(woke[0]!.text).toContain('Newly failing checks: test');
-    perSession.get('s-basic')!.result();
-    await tick();
-    expect(engine!.runState().watches).toHaveLength(1);
-  });
-
-  it('falls back to gh for a session without a recorded PR, and says so when there is none', async () => {
-    const gh = new FakeGh();
-    await startWithBasic(new FakeAgentClient(), undefined, { gh, noPr: true });
-    await expect(engine!.watchCreate('nope')).rejects.toThrow(/unknown session/i);
-    gh.found = { repo: 'o/r', number: 5, url: 'https://github.com/o/r/pull/5' };
-    expect(await engine!.watchCreate('s-nopr')).toMatchObject({ repo: 'o/r', prNumber: 5 });
-    engine!.watchDelete(engine!.runState().watches[0]!.id);
-    gh.found = null;
-    await expect(engine!.watchCreate('s-nopr')).rejects.toThrow(/No pull request found for session/);
-  });
-
-  it('a wake refused because the session is busy elsewhere is recorded on the watch', async () => {
-    const gh = new FakeGh();
-    let holders: number[] = [];
-    await startWithBasic(new FakeAgentClient(), undefined, { gh, registry: { foreignHolders: async () => holders } });
-    await engine!.watchCreate('s-basic');
-    holders = [99];
-    gh.data = { ...gh.data, checks: [{ name: 'test', conclusion: 'FAILURE', status: 'COMPLETED' }] };
-    await pollNow();
-    for (let i = 0; !engine!.runState().watches[0]!.wakeError && i < 100; i += 1) await tick();
-    expect(engine!.runState().watches[0]!.wakeError).toMatch(/open in another Claude process/);
-  });
-
-  it('a merged PR notifies but does not wake the session', async () => {
-    const { perSession, router } = perSessionRouter();
-    const gh = new FakeGh();
-    await startWithBasic(router, undefined, { gh });
-    await engine!.watchCreate('s-basic');
-    const events: RunnerEvent[] = [];
-    engine!.onEvent((e) => events.push(e));
-    gh.data = { ...gh.data, state: 'MERGED' };
-    await pollNow();
-    await tick();
-    expect(events.find((e) => e.type === 'pr-event')).toMatchObject({ event: { kind: 'merged' } });
-    expect(perSession.has('s-basic')).toBe(false);
-    expect(engine!.runState().watches[0]!.active).toBe(false);
-  });
-
   it('activeSessions lists running sessions for the quit dialog', async () => {
     const client = new FakeAgentClient();
     await startWithBasic(client);
@@ -467,29 +373,6 @@ describe('RelayEngine', () => {
     await engine!.send({ sessionId: 's-basic', prompt: 'x', mode: 'steer', origin: 'user' });
     await tick();
     expect(engine!.activeSessions()).toEqual([{ id: 's-basic', title: 'Add tests for the zero-rate case', state: 'running' }]);
-  });
-
-  it('a recorded PR that is merged is not watched: falls back to the open PR for the branch, else says so', async () => {
-    const gh = new FakeGh();
-    await startWithBasic(new FakeAgentClient(), undefined, { gh });
-    gh.data = { ...gh.data, state: 'MERGED' };
-    gh.found = null;
-    await expect(engine!.watchCreate('s-basic')).rejects.toThrow(/PR #42 is merged/);
-    expect(engine!.runState().watches).toEqual([]);
-    gh.found = { repo: 'org/repo', number: 43, url: 'https://github.com/org/repo/pull/43' };
-    gh.prs[42] = { ...gh.data, number: 42, state: 'MERGED' };
-    gh.data = { ...gh.data, state: 'OPEN', number: 43 };
-    expect(await engine!.watchCreate('s-basic')).toMatchObject({ prNumber: 43, active: true });
-  });
-
-  it('deleting a watch publishes its removal', async () => {
-    const gh = new FakeGh();
-    await startWithBasic(new FakeAgentClient(), undefined, { gh });
-    const events: RunnerEvent[] = [];
-    engine!.onEvent((e) => events.push(e));
-    const w = await engine!.watchCreate('s-basic');
-    engine!.watchDelete(w.id);
-    expect(events.at(-1)).toEqual({ type: 'watch-removed', watchId: w.id, gh: { state: 'ok' } });
   });
 
   function fakeWorktrees(roots: Record<string, string>) {
@@ -503,6 +386,7 @@ describe('RelayEngine', () => {
         created.push(dir);
         return dir;
       },
+      removeWorktree: async () => undefined,
     };
   }
 
@@ -518,7 +402,7 @@ describe('RelayEngine', () => {
     orchClient.models = MODELS;
     const sessionClient = new FakeAgentClient();
     const router: AgentClient = {
-      start: (opts) => (opts.profile?.kind === 'orchestrator' ? orchClient : sessionClient).start(opts),
+      start: (opts) => sessionClient.start(opts),
       describe: (cwd: string) => orchClient.describe(cwd),
     };
     const wt = fakeWorktrees({});
@@ -528,7 +412,7 @@ describe('RelayEngine', () => {
     wt.repoRoot = async (cwd: string) => (cwd.endsWith('wt-a') ? repo : null);
     const creating = engine!.createSession({ project: 'myrepo', branch: 'feat/new', prompt: 'Add a README', origin: 'user' });
     for (let i = 0; !sessionClient.lastOpts && i < 100; i += 1) await tick();
-    expect(sessionClient.lastOpts).toMatchObject({ sessionId: null, cwd: join(repo + '-worktrees', 'feat-new'), profile: { kind: 'session' } });
+    expect(sessionClient.lastOpts).toMatchObject({ sessionId: null, cwd: join(repo + '-worktrees', 'feat-new') });
     sessionClient.init('new-session-1');
     const created = await creating;
     expect(created).toEqual({ sessionId: 'new-session-1', cwd: join(repo + '-worktrees', 'feat-new') });
@@ -540,7 +424,7 @@ describe('RelayEngine', () => {
     orchClient.models = MODELS;
     const sessionClient = new FakeAgentClient();
     const router: AgentClient = {
-      start: (opts) => (opts.profile?.kind === 'orchestrator' ? orchClient : sessionClient).start(opts),
+      start: (opts) => sessionClient.start(opts),
       describe: (cwd: string) => orchClient.describe(cwd),
     };
     const wt = fakeWorktrees({});
@@ -562,7 +446,7 @@ describe('RelayEngine', () => {
     orchClient.models = MODELS;
     const sessionClient = new FakeAgentClient();
     const router: AgentClient = {
-      start: (opts) => (opts.profile?.kind === 'orchestrator' ? orchClient : sessionClient).start(opts),
+      start: (opts) => sessionClient.start(opts),
       describe: (cwd: string) => orchClient.describe(cwd),
     };
     const wt = fakeWorktrees({});
@@ -581,7 +465,7 @@ describe('RelayEngine', () => {
     orchClient.models = MODELS;
     const sessionClient = new FakeAgentClient();
     const router: AgentClient = {
-      start: (opts) => (opts.profile?.kind === 'orchestrator' ? orchClient : sessionClient).start(opts),
+      start: (opts) => sessionClient.start(opts),
       describe: (cwd: string) => orchClient.describe(cwd),
     };
     const wt = fakeWorktrees({});
@@ -601,7 +485,7 @@ describe('RelayEngine', () => {
     orchClient.models = MODELS;
     const sessionClient = new FakeAgentClient();
     const router: AgentClient = {
-      start: (opts) => (opts.profile?.kind === 'orchestrator' ? orchClient : sessionClient).start(opts),
+      start: (opts) => sessionClient.start(opts),
       describe: (cwd: string) => orchClient.describe(cwd),
     };
     const wt = fakeWorktrees({});
@@ -647,7 +531,7 @@ describe('RelayEngine', () => {
     const orchClient = new FakeAgentClient();
     const sessionClient = new FakeAgentClient();
     const router: AgentClient = {
-      start: (opts) => (opts.profile?.kind === 'orchestrator' ? orchClient : sessionClient).start(opts),
+      start: (opts) => sessionClient.start(opts),
       describe: (cwd: string) => orchClient.describe(cwd),
     };
     const wt = fakeWorktrees({});
@@ -812,17 +696,6 @@ describe('RelayEngine', () => {
     expect(warnings).not.toContain("MaxListenersExceededWarning");
   });
 
-  it("watches of sessions that no longer exist are dropped", async () => {
-    const gh = new FakeGh();
-    await startWithBasic(new FakeAgentClient(), undefined, { gh });
-    const w = await engine!.watchCreate("s-basic");
-    await rm(join(root, "wt-a"), { recursive: true });
-    await (engine as unknown as { index: { scan(): Promise<unknown>; emit(e: string, v: unknown): void; list(): unknown[] } }).index.scan();
-    (engine as unknown as { index: { emit(e: string, v: unknown): void; list(): unknown[] } }).index.emit("changed", []);
-    await tick();
-    expect(engine!.runState().watches.map((x) => x.id)).not.toContain(w.id);
-  });
-
   it("publishes which sessions are open in other Claude processes, and only when that changes", async () => {
     let open: Record<string, "busy" | "idle"> = {};
     await startWithBasic(new FakeAgentClient(), undefined, {
@@ -897,43 +770,7 @@ describe('RelayEngine', () => {
     expect(engine.meetings().leadMinutes).toBe(15);
     expect(seen).toContain(15);
   });
-  it('answers a side question from a fork of the session, leaving the session and its turn alone', async () => {
-    const client = new FakeAgentClient();
-    await startWithBasic(client);
-    // the main session is mid-turn
-    await engine!.send({ sessionId: 's-basic', prompt: 'keep working', mode: 'steer', origin: 'user' });
-    await tick();
-    expect(client.starts).toHaveLength(1);
-    const seen: RunnerEvent[] = [];
-    engine!.onEvent((e) => seen.push(e));
-
-    const answer = engine!.aside('s-basic', 'why did you pick sqlite?');
-    await tick();
-    // a second run, forked from the same id, kept off disk, and never registered as the session's runner
-    expect(client.starts).toHaveLength(2);
-    expect(client.starts[1]).toMatchObject({ sessionId: 's-basic', fork: true, persist: false });
-    expect(client.received.at(-1)).toMatchObject({ text: 'why did you pick sqlite?', origin: 'aside', priority: 'now' });
-    client.assistant('a1', 'Because it needs no server.');
-    client.result();
-    await expect(answer).resolves.toBe('Because it needs no server.');
-
-    const entries = seen.filter((e) => e.type === 'entry' && e.sessionId === 's-basic');
-    expect(entries.map((e) => (e.type === 'entry' ? e.entry.origin : null))).toEqual(['aside', 'aside']);
-    expect(entries.map((e) => (e.type === 'entry' ? e.entry.role : null))).toEqual(['user', 'assistant']);
-    // the main turn was never interrupted or touched
-    expect(client.interrupts).toBe(0);
-    expect(engine!.runState().states['s-basic']?.state).toBe('running');
-    await expect(engine!.aside('nope', 'x')).rejects.toThrow('Unknown session nope');
-  });
-
-  it('puts Relay’s own commands ahead of the session’s in the / menu', async () => {
-    const client = new FakeAgentClient();
-    client.invocables = [{ name: 'review', description: 'Review the diff', argumentHint: '[pr]' }];
-    await startWithBasic(client);
-    const names = (await engine!.listCommands('s-basic')).map((c) => c.name);
-    expect(names).toEqual(['btw', 'review']);
-  });
-  it('asks GitHub whether a newer release exists, using the version it was started with', async () => {
+ it('asks GitHub whether a newer release exists, using the version it was started with', async () => {
     const client = new FakeAgentClient();
     const asked: string[] = [];
     await startWithBasic(client, undefined, {
@@ -954,49 +791,6 @@ describe('RelayEngine', () => {
     await startWithBasic(new FakeAgentClient());
     expect(await engine!.checkForUpdate()).toMatchObject({ newer: false, error: expect.stringContaining('releases') });
   });
-  it('lists the models a session can run on, marking the one it is on', async () => {
-    const client = new FakeAgentClient();
-    client.models = [
-      { id: 'opus[1m]', name: 'Opus', description: 'Best for complex work', resolvedModel: 'opus[1m]', current: false },
-      { id: 'sonnet', name: 'Sonnet', description: 'Efficient', resolvedModel: 'sonnet', current: false },
-    ];
-    await startWithBasic(client);
-    // nothing has run yet: the session's own default is in force, so nothing is marked
-    expect((await engine!.listModels('s-basic')).map((m) => [m.id, m.current])).toEqual([['opus[1m]', false], ['sonnet', false]]);
-
-    await engine!.send({ sessionId: 's-basic', prompt: 'go', mode: 'steer', origin: 'user' });
-    await tick();
-    client.init('s-basic', 'sonnet');
-    await tick();
-    expect((await engine!.listModels('s-basic')).find((m) => m.current)?.id).toBe('sonnet');
-    await expect(engine!.listModels('nope')).rejects.toThrow('Unknown session nope');
-  });
-
-  it('switches a running session to another model, and starts the next run on it', async () => {
-    const client = new FakeAgentClient();
-    client.models = [{ id: 'opus[1m]', name: 'Opus', description: '', resolvedModel: 'opus[1m]', current: false }];
-    await startWithBasic(client);
-    await engine!.send({ sessionId: 's-basic', prompt: 'go', mode: 'steer', origin: 'user' });
-    await tick();
-
-    await engine!.setModel('s-basic', 'opus[1m]');
-    expect(client.modelChanges).toEqual(['opus[1m]']);
-
-    // the choice outlives the app: a later run starts on it without being told again
-    await engine!.close();
-    engine = await RelayEngine.start({
-      projectsDir: join(root, 'projects'),
-      dbPath: join(root, 'relay.db'),
-      git: { inspect: async () => ({ branch: 'feat/a', repo: 'r' }) },
-      agent: client,
-      registry: { foreignHolders: async () => [] },
-    });
-    await engine!.send({ sessionId: 's-basic', prompt: 'again', mode: 'steer', origin: 'user' });
-    await tick();
-    expect(client.starts.at(-1)?.model).toBe('opus[1m]');
-    await expect(engine!.setModel('nope', 'x')).rejects.toThrow('Unknown session nope');
-  });
-
   it('reports what was sent to a session and what became of it', async () => {
     const client = new FakeAgentClient();
     await startWithBasic(client);
@@ -1011,102 +805,6 @@ describe('RelayEngine', () => {
     client.result();
     await tick();
     expect(engine!.runState().queue['s-basic']?.[0]?.state).toBe('done');
-  });
-
-  it('reports where the work stands, from git and the pull request', async () => {
-    const client = new FakeAgentClient();
-    await startWithBasic(client, undefined, {
-      workState: async () => ({
-        branch: 'feat/a',
-        lastCommit: { sha: 'abc1234def', subject: 'the last thing', at: '2026-09-25T09:00:00.000Z' },
-        uncommitted: 2,
-        unpushed: 1,
-        upstream: 'origin/feat/a',
-      }),
-      gh: {
-        viewer: async () => 'me',
-        viewPr: async () => ({
-          number: 12, url: 'https://github.com/o/r/pull/12', title: 'T', state: 'OPEN' as const,
-          headRefName: 'feat/a', headRefOid: 'x', baseRefName: 'main', mergeable: 'MERGEABLE' as const,
-          mergeStateStatus: 'CLEAN',
-          checks: [{ name: 'typecheck', conclusion: 'SUCCESS', status: null }, { name: 'e2e', conclusion: 'FAILURE', status: null }],
-          feedback: [],
-        }),
-        findPrForBranch: async () => null,
-        listMyPrs: async () => [],
-      },
-    });
-    const status = await engine!.sessionStatus('s-basic');
-    expect(status).toMatchObject({
-      branch: 'feat/a', uncommitted: 2, unpushed: 1,
-      lastCommit: { subject: 'the last thing' },
-      pr: { number: 12, state: 'OPEN' },
-      note: null,
-    });
-    expect(status.checks).toEqual([{ name: 'typecheck', conclusion: 'SUCCESS' }, { name: 'e2e', conclusion: 'FAILURE' }]);
-  });
-
-  it('says there is nothing to report rather than leaving a blank that looks like a pass', async () => {
-    const client = new FakeAgentClient();
-    await startWithBasic(client, undefined, {
-      noPr: true,
-      workState: async () => ({ branch: 'feat/a', lastCommit: null, uncommitted: 0, unpushed: 0, upstream: null }),
-    });
-    const status = await engine!.sessionStatus('s-nopr');
-    expect(status.checks).toBeNull();
-    expect(status.note).toMatch(/no pull request/i);
-  });
-
-  it('reports a forge that could not be asked, instead of pretending there are no checks', async () => {
-    const client = new FakeAgentClient();
-    await startWithBasic(client, undefined, {
-      workState: async () => ({ branch: 'feat/a', lastCommit: null, uncommitted: 0, unpushed: 0, upstream: null }),
-      gh: {
-        viewer: async () => 'me',
-        viewPr: async () => { throw new Error('gh: not logged in'); },
-        findPrForBranch: async () => null,
-        listMyPrs: async () => [],
-      },
-    });
-    const status = await engine!.sessionStatus('s-basic');
-    expect(status.checks).toBeNull();
-    expect(status.note).toMatch(/not logged in/);
-    await expect(engine!.sessionStatus('nope')).rejects.toThrow('Unknown session nope');
-  });
-
-  it('reports what a session produced and what it still has open', async () => {
-    const client = new FakeAgentClient();
-    await startWithBasic(client, undefined, {
-      branchWork: async () => ({
-        commits: [{ sha: 'a'.repeat(40), subject: 'did the thing', at: '2026-09-25T09:00:00.000Z' }],
-        files: ['src/a.ts', 'src/b.ts'],
-        moreFiles: 3,
-        base: 'main',
-        note: null,
-      }),
-    });
-    await engine!.send({ sessionId: 's-basic', prompt: 'unanswered', mode: 'steer', origin: 'user' });
-    await tick();
-    const done = await engine!.accomplished('s-basic');
-    // the branch's own commits are not this session's: it wrote nothing, so it claims nothing
-    expect(done.commits).toEqual([]);
-    expect(done.files).toEqual([]);
-    expect(done.moreCommits).toBe(0);
-    expect(done.open).toEqual(['1 instruction not answered yet']);
-    await expect(engine!.accomplished('nope')).rejects.toThrow('Unknown session nope');
-  });
-
-  it('counts an approval waiting on the user as an open thread', async () => {
-    const client = new FakeAgentClient();
-    await startWithBasic(client, undefined, {
-      branchWork: async () => ({ commits: [], files: [], moreFiles: 0, base: 'main', note: null }),
-    });
-    await engine!.send({ sessionId: 's-basic', prompt: 'go', mode: 'steer', origin: 'user' });
-    await tick();
-    void client.askTool('Bash', { command: 'git push --force' });
-    await tick();
-    const done = await engine!.accomplished('s-basic');
-    expect(done.open).toContain('1 approval waiting on you');
   });
 
   it('marks a stopped turn in the transcript, so it reads differently from a normal ending', async () => {

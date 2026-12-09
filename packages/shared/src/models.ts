@@ -50,6 +50,8 @@ export interface RelaySettings {
   claudeSettingsPath: string;
   /** Minutes before a meeting that its "soon" reminder fires, 1–30. */
   meetingLeadMinutes: number;
+  /** The repo agents make their worktrees in; null until the user picks one. */
+  agentRepo: string | null;
 }
 
 const WHY: Record<Exclude<NewSessionModel['source'], 'unknown'>, string> = {

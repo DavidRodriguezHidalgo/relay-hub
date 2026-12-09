@@ -1,9 +1,15 @@
 import { _electron as electron, expect, test } from '@playwright/test';
 import { copyFile, mkdir, mkdtemp } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { delimiter, join, resolve } from 'node:path';
 
 const fixtures = resolve(__dirname, '../../../packages/engine/test/fixtures');
+// the app sees a stub `acli` first, so no test reaches the real Jira
+const env = (root: string) => ({
+  ...process.env,
+  PATH: `${resolve(__dirname, 'fixtures/bin')}${delimiter}${process.env.PATH ?? ''}`,
+  RELAY_PROJECTS_DIR: join(root, 'projects'),
+});
 
 async function launchWithFixtures(names: string[]) {
   const root = await mkdtemp(join(tmpdir(), 'relay-e2e-'));
@@ -12,65 +18,33 @@ async function launchWithFixtures(names: string[]) {
   return electron.launch({
     // its own data directory: a test must not read or write the real app's settings
     args: [resolve(__dirname, '../.vite/build/main.js'), `--user-data-dir=${join(root, 'userData')}`],
-    env: { ...process.env, RELAY_PROJECTS_DIR: join(root, 'projects') },
+    env: env(root),
   });
 }
 
-test('opens on the office floor, and Sesiones shows the fixture sessions', async () => {
+test('opens on the office floor, with no way into the old sessions view', async () => {
   const app = await launchWithFixtures(['no-prompt.jsonl']);
   const page = await app.firstWindow();
 
   await expect(page.getByRole('heading', { name: /Sala de reuniones/ })).toBeVisible();
-  await page.getByRole('button', { name: 'Sesiones' }).click();
-  await page.getByLabel('Show stale').check(); // fixture cwd does not exist here
-  await expect(page.getByText('Untitled session')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Sesiones' })).toHaveCount(0);
   await app.close();
 });
 
-test('lists sessions from a fixtures dir and opens a transcript', async () => {
+test('the ＋ seat opens the issue picker', async () => {
   const app = await launchWithFixtures(['no-prompt.jsonl']);
   const page = await app.firstWindow();
-  await page.getByRole('button', { name: 'Sesiones' }).click(); // the window opens on the office floor
-
-  await page.getByLabel('Show stale').check(); // fixture cwd does not exist here
-  await page.getByText('Untitled session').click();
-  await expect(page.getByLabel('Session panel')).toContainText('/repo/wt-c-moved');
+  await page.getByRole('region', { name: 'Zona de agentes' }).getByRole('button', { name: /Lanzar agente/ }).click();
+  await expect(page.getByLabel('Instrucciones (opcional)')).toBeVisible();
+  await expect(page.getByText('DEMO-1')).toBeVisible();
   await app.close();
 });
 
-test('a PR link opens in the system browser, never in an app window', async () => {
-  const app = await launchWithFixtures(['basic.jsonl']);
-  const opened = await app.evaluate(({ shell }) => {
-    const calls: string[] = [];
-    shell.openExternal = async (url: string) => {
-      calls.push(url);
-    };
-    (globalThis as { __opened?: string[] }).__opened = calls;
-    return calls.length;
-  });
-  expect(opened).toBe(0);
-  const page = await app.firstWindow();
-  await page.getByRole('button', { name: 'Sesiones' }).click(); // the window opens on the office floor
-
-  await page.getByLabel('Show stale').check();
-  await page.getByText('Add tests for the zero-rate case').click();
-  await page.getByRole('link', { name: 'PR #42' }).click();
-  await page.waitForTimeout(500);
-
-  expect(app.windows()).toHaveLength(1);
-  expect(await app.evaluate(() => (globalThis as { __opened?: string[] }).__opened)).toEqual([
-    'https://github.com/org/repo/pull/42',
-  ]);
-  await expect(page.getByLabel('Session panel')).toContainText('/repo/wt-a');
-  await app.close();
-});
 test('renders readably in dark and light', async () => {
   const app = await launchWithFixtures(['basic.jsonl', 'no-prompt.jsonl']);
   const page = await app.firstWindow();
-  await page.getByRole('button', { name: 'Sesiones' }).click(); // the window opens on the office floor
   await page.setViewportSize({ width: 1400, height: 900 });
-  await page.getByLabel('Show stale').check();
-  await page.getByText('Add tests for the zero-rate case').click();
+  await page.locator('.floor').waitFor();
   for (const theme of ['dark', 'light'] as const) {
     await page.emulateMedia({ colorScheme: theme });
     await page.waitForTimeout(300);
@@ -90,27 +64,11 @@ test('the window can be dragged by its top strip, and controls still take clicks
       const el = document.querySelector(sel);
       return el ? getComputedStyle(el).getPropertyValue('-webkit-app-region') : null;
     };
-    return { strip: at('.titlebar'), stripButton: at('.titlebar__view'), floorButton: at('.floor button') };
+    return { strip: at('.titlebar'), stripButton: at('.titlebar__settings'), floorButton: at('.floor button') };
   });
   expect(regions.strip).toBe('drag');
   expect(regions.stripButton).toBe('no-drag');
   expect(regions.floorButton).toBe('no-drag');
-  await app.close();
-});
-
-test("the search row and its stale toggle sit on one line", async () => {
-  const app = await launchWithFixtures(["basic.jsonl"]);
-  const page = await app.firstWindow();
-  await page.getByRole('button', { name: 'Sesiones' }).click(); // the window opens on the office floor
-  await page.locator(".titlebar").waitFor();
-  const middles = await page.evaluate(() => {
-    const middle = (sel: string) => {
-      const box = document.querySelector(sel)!.getBoundingClientRect();
-      return box.top + box.height / 2;
-    };
-    return { search: middle('input[type="search"]'), stale: middle('input[type="checkbox"]') };
-  });
-  expect(Math.abs(middles.search - middles.stale)).toBeLessThan(2);
   await app.close();
 });
 
@@ -121,7 +79,7 @@ test('the allow-all toggle ticks, sticks, and survives a restart', async () => {
   const launch = () =>
     electron.launch({
       args: [resolve(__dirname, '../.vite/build/main.js'), `--user-data-dir=${join(root, 'userData')}`],
-      env: { ...process.env, RELAY_PROJECTS_DIR: join(root, 'projects') },
+      env: env(root),
     });
 
   const app = await launch();
