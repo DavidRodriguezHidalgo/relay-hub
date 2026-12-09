@@ -11,7 +11,8 @@ type Waiting = {
   onAbort: () => void;
 };
 
-type QueueEvents = { pending: [PendingQuestion]; resolved: [string] };
+/** `cancelled` is true when the question was withdrawn (run died, interrupted, closed), not answered. */
+type QueueEvents = { pending: [PendingQuestion]; resolved: [string, boolean] };
 
 /** Holds the agent's `AskUserQuestion` calls until the user answers them. */
 export class QuestionQueue extends EventEmitter<QueueEvents> {
@@ -29,7 +30,7 @@ export class QuestionQueue extends EventEmitter<QueueEvents> {
       createdAt: new Date().toISOString(),
     };
     return new Promise((resolve) => {
-      const onAbort = () => this.settle(question.id, { behavior: 'deny', message: 'aborted' });
+      const onAbort = () => this.settle(question.id, { behavior: 'deny', message: 'aborted' }, true);
       signal.addEventListener('abort', onAbort, { once: true });
       this.waiting.set(question.id, { question, input, resolve, signal, onAbort });
       this.emit('pending', question);
@@ -49,16 +50,16 @@ export class QuestionQueue extends EventEmitter<QueueEvents> {
   /** Denies every pending question of a session, e.g. on interrupt or when its run dies. */
   cancelSession(sessionId: string, message: string): void {
     for (const [id, w] of this.waiting) {
-      if (w.question.sessionId === sessionId) this.settle(id, { behavior: 'deny', message });
+      if (w.question.sessionId === sessionId) this.settle(id, { behavior: 'deny', message }, true);
     }
   }
 
-  private settle(id: string, outcome: PermissionOutcome): void {
+  private settle(id: string, outcome: PermissionOutcome, cancelled = false): void {
     const w = this.waiting.get(id);
     if (!w) return;
     this.waiting.delete(id);
     w.signal.removeEventListener('abort', w.onAbort);
     w.resolve(outcome);
-    this.emit('resolved', id);
+    this.emit('resolved', id, cancelled);
   }
 }

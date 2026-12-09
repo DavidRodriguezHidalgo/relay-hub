@@ -215,9 +215,9 @@ export class RelayEngine {
     questions.on('resolved', (questionId) => this.publish({ type: 'question-resolved', questionId }));
     this.desk = new AgentDesk(store, now);
     approvals.on('pending', (approval) => this.agentWaiting(approval.sessionId, (agentId) => ({ kind: 'approval', agentId, approval })));
-    approvals.on('resolved', (approvalId) => this.agentWaitSettled(approvalId));
+    approvals.on('resolved', (approvalId, _kind, cancelled) => this.agentWaitSettled(approvalId, cancelled));
     questions.on('pending', (question) => this.agentWaiting(question.sessionId, (agentId) => ({ kind: 'question', agentId, question })));
-    questions.on('resolved', (questionId) => this.agentWaitSettled(questionId));
+    questions.on('resolved', (questionId, cancelled) => this.agentWaitSettled(questionId, cancelled));
   }
 
   static async start(opts: RelayEngineOptions): Promise<RelayEngine> {
@@ -552,8 +552,12 @@ export class RelayEngine {
       this.desk.update(id, { issueTitle: issue.summary });
       const cwd = await this.worktrees.createWorktree((await this.worktrees.repoRoot(repo)) ?? repo, branch);
       this.desk.update(id, { cwd });
-      const { sessionId } = await this.createSession({ project: cwd, prompt: agentPrompt(issue, note), origin: 'user', inPlace: true });
-      return this.desk.update(id, { sessionId, state: 'working' });
+      await this.createSession({
+        project: cwd, prompt: agentPrompt(issue, note), origin: 'user', inPlace: true,
+        onSessionId: (sessionId) => this.desk.update(id, { sessionId, state: 'working' }),
+      });
+      // read back: the session may already have moved the agent on, e.g. to stuck
+      return this.agentOrThrow(id);
     } catch (err) {
       const failure = describeFailure(err instanceof Error ? err.message : String(err), this.now().toISOString());
       return this.emitAgentEvent('stuck', this.desk.update(id, { state: 'stuck', failure }));
@@ -648,9 +652,9 @@ export class RelayEngine {
     this.emitAgentEvent('needs-you', this.desk.update(agent.id, { state: 'needs-you' }));
   }
 
-  private agentWaitSettled(waitId: string): void {
-    // closing denies whatever is pending; those waits are kept for after the restart
-    if (this.closing) return;
+  private agentWaitSettled(waitId: string, cancelled: boolean): void {
+    // withdrawn by the run dying, an interrupt or quitting: still unanswered, so the wait stays
+    if (cancelled) return;
     const wait = this.desk.waits().find((w) => agentWaitId(w) === waitId);
     if (!wait) return;
     this.desk.removeWait(waitId);
@@ -833,6 +837,11 @@ export class RelayEngine {
     prompt: string;
     origin: MessageOrigin;
     /**
+     * Told the session's id as soon as it reports it, before the session's next message is read, so
+     * a caller can record it before anything the session does reaches the engine.
+     */
+    onSessionId?: (sessionId: string) => void;
+    /**
      * Work in `project` as it stands instead of making a worktree, main checkout included.
      *
      * Off by default, and deliberately so: two sessions editing one directory is what produces
@@ -873,7 +882,13 @@ export class RelayEngine {
           if (err) reject(err);
           else resolveId(id!);
         };
-        const onId = (id: string) => done(null, id);
+        const onId = (id: string) => {
+          // wired while the runner reports its id, so no later message of the session goes unseen
+          runner.rekey(id);
+          req.onSessionId?.(id);
+          this.wire(runner, { id, title: req.prompt.trim().slice(0, NEW_TITLE_MAX), branch: req.branch ?? null });
+          done(null, id);
+        };
         const onState = (state: SessionState, error: string | null) => {
           if (state === 'error') done(new Error(error ?? 'unknown error'));
         };
@@ -886,7 +901,6 @@ export class RelayEngine {
       await runner.close();
       throw new Error(`Could not start a session in ${cwd}: ${err instanceof Error ? err.message : String(err)}`);
     }
-    runner.rekey(sessionId);
     // Kept for this session, so every later run asks for it again by name.
     //
     // A runner is closed ten minutes after its last turn and rebuilt on the next send, and rebuilt
@@ -897,7 +911,6 @@ export class RelayEngine {
     // Written only for sessions Relay started. A session Relay merely found keeps no record, so it
     // stays on whatever it was last set to, including from a terminal.
     if (model) this.store.setMeta(modelKey(sessionId), model);
-    this.wire(runner, { id: sessionId, title: req.prompt.trim().slice(0, NEW_TITLE_MAX), branch: req.branch ?? null });
     this.publish({ type: 'state', sessionId, state: runner.state, error: runner.error });
     return { sessionId, cwd };
   }

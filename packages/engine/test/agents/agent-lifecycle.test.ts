@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { PendingQuestion } from '@relay/shared';
 import { RelayEngine } from '../../src/relay-engine';
+import type { AgentMessage } from '../../src/runner/agent-client';
 import { JiraClient } from '../../src/jira/jira-client';
 import type { GhClient, PrData, PrRef } from '../../src/pr/gh-client';
 import { FakeAgentClient } from '../runner/fake-agent-client';
@@ -216,6 +217,61 @@ describe('agent lifecycle', () => {
     await until(() => engine!.agents()[0]!.state === 'stuck', 'the agent to be stuck');
     expect(engine!.agents()[0]!.failure).toMatchObject({ message: 'boom' });
     expect(events).toEqual(['stuck']);
+  });
+
+  it('is stuck when the session fails in the same breath as it reports its id', async () => {
+    await start();
+    engine!.setAgentRepo(repo);
+    // init and the failure back to back, with nothing between them for launchAgent to run in
+    client.start = (opts) => {
+      client.starts.push(opts);
+      const out: AgentMessage[] = [
+        { type: 'init', sessionId: 's-agent' },
+        { type: 'result', isError: true, aborted: false, error: 'boom', queuedTurns: 0, settledSendIds: [] },
+      ];
+      const messages: AsyncIterable<AgentMessage> = {
+        [Symbol.asyncIterator]: () => ({
+          next: () => Promise.resolve(out.length > 0 ? { done: false as const, value: out.shift()! } : { done: true as const, value: undefined }),
+        }),
+      };
+      return { messages, setModel: async () => undefined, interrupt: async () => undefined };
+    };
+    await engine!.launchAgent('FCT-1', null);
+    await until(() => engine!.agents()[0]!.state !== 'working', 'the failure to be judged');
+    expect(engine!.agents()[0]).toMatchObject({ state: 'stuck', sessionId: 's-agent', failure: { message: 'boom' } });
+  });
+
+  it('keeps a question when the run dies under it, and answers it into the same session', async () => {
+    await start();
+    engine!.setAgentRepo(repo);
+    const agent = await launch();
+    void client.askTool('AskUserQuestion', ASK);
+    await until(() => engine!.agentWaits().length === 1, 'the wait');
+    client.result('boom');
+    await until(() => engine!.agents()[0]!.state === 'stuck', 'the agent to be stuck');
+    expect(engine!.agentWaits()).toHaveLength(1);
+    // the transcript is read by a restart's scan; the wait and the stuck state outlive it
+    await transcript('s-agent', agent.cwd!);
+    await restart();
+    expect(engine!.agents()[0]!.state).toBe('stuck');
+    const id = (engine!.agentWaits()[0] as { question: PendingQuestion }).question.id;
+    await engine!.answerAgentWait(id, { kind: 'question', answers: { '¿A o B?': 'B' } });
+    await until(() => client.received.length > 0, 'the answer to reach the session');
+    expect(client.starts[0]).toMatchObject({ sessionId: 's-agent', cwd: agent.cwd });
+    expect(client.received[0]!.text).toBe('Respuesta a tu pregunta «¿A o B?»: B');
+    expect(engine!.agentWaits()).toEqual([]);
+  });
+
+  it('keeps a question when its turn is interrupted', async () => {
+    await start();
+    engine!.setAgentRepo(repo);
+    const agent = await launch();
+    void client.askTool('AskUserQuestion', ASK);
+    await until(() => engine!.agentWaits().length === 1, 'the wait');
+    await engine!.interrupt('s-agent');
+    await until(() => engine!.agents()[0]!.state !== 'needs-you' || engine!.runState().questions.length === 0, 'the interrupt');
+    expect(engine!.agentWaits()).toHaveLength(1);
+    expect(engine!.agents()[0]!.id).toBe(agent.id);
   });
 
   it('turns a question into a saved wait, and goes back to work once it is answered', async () => {

@@ -28,7 +28,8 @@ type Waiting = {
   onAbort: () => void;
 };
 
-type QueueEvents = { pending: [PendingApproval]; resolved: [string, ApprovalDecision['kind']] };
+/** `cancelled` is true when the approval was withdrawn (run died, interrupted, closed), not decided. */
+type QueueEvents = { pending: [PendingApproval]; resolved: [string, ApprovalDecision['kind'], boolean] };
 
 /** Turns `canUseTool` callbacks into pending decisions; safe calls pass straight through. */
 export class ApprovalQueue extends EventEmitter<QueueEvents> {
@@ -85,7 +86,7 @@ export class ApprovalQueue extends EventEmitter<QueueEvents> {
       createdAt: new Date().toISOString(),
     };
     return new Promise((resolve) => {
-      const onAbort = () => this.settle(approval.id, { behavior: 'deny', message: 'aborted' }, 'deny');
+      const onAbort = () => this.settle(approval.id, { behavior: 'deny', message: 'aborted' }, 'deny', true);
       req.signal.addEventListener('abort', onAbort, { once: true });
       this.waiting.set(approval.id, { approval, patternKey: verdict.patternKey, resolve, signal: req.signal, onAbort });
       this.emit('pending', approval);
@@ -126,17 +127,17 @@ export class ApprovalQueue extends EventEmitter<QueueEvents> {
   /** Denies every pending item of a session, e.g. on interrupt or when its run dies. */
   cancelSession(sessionId: string, message: string): void {
     for (const [id, w] of this.waiting) {
-      if (w.approval.sessionId === sessionId) this.settle(id, { behavior: 'deny', message }, 'deny');
+      if (w.approval.sessionId === sessionId) this.settle(id, { behavior: 'deny', message }, 'deny', true);
     }
   }
 
 
-  private settle(id: string, outcome: PermissionOutcome, kind: ApprovalDecision['kind']): void {
+  private settle(id: string, outcome: PermissionOutcome, kind: ApprovalDecision['kind'], cancelled = false): void {
     const w = this.waiting.get(id);
     if (!w) return;
     this.waiting.delete(id);
     w.signal.removeEventListener('abort', w.onAbort);
     w.resolve(outcome);
-    this.emit('resolved', id, kind);
+    this.emit('resolved', id, kind, cancelled);
   }
 }
