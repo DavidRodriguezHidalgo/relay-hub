@@ -440,7 +440,7 @@ describe('agent lifecycle', () => {
     engine!.setAgentRepo(repo);
     const agent = await launch();
     await expect(engine!.deleteAgentWorktree(agent.id)).rejects.toThrow();
-    engine!.retireAgent(agent.id);
+    await engine!.retireAgent(agent.id);
     expect(engine!.agents()[0]!.state).toBe('retired');
     expect(removeWorktree).not.toHaveBeenCalled();
     removeWorktree.mockRejectedValueOnce(new Error('contains modified or untracked files'));

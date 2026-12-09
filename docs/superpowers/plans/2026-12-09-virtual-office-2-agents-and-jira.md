@@ -1,6 +1,6 @@
 # Oficina virtual — Plan 2: agentes sobre issues de Jira
 
-> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [x]`) syntax for tracking.
+> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** Desde la zona de agentes se elige una issue de Jira asignada y se lanza un agente que la resuelve en su propio worktree y abre un PR en borrador; sus preguntas y permisos llegan a tu mesa con notificación, se le da feedback al terminar, sobrevive a cerrar la app como «interrumpido» y se retoma con un clic.
 
@@ -259,5 +259,5 @@ it('keeps an unanswered question across a restart and resumes the session with t
 
 - [x] **Step 1:** Borrar y quitar usos hasta que `pnpm typecheck` compile. Antes de borrar cada helper, `grep` que no lo use nada de Tasks 1–6. Se conservan `send`, `createSession`, `interrupt`, `decide`, el índice de sesiones y `PrWatcher` (los usa el Plan 3).
 - [x] **Step 2:** Run `pnpm typecheck && pnpm test && pnpm --filter @relay/desktop test:e2e` — Expected: PASS.
-- [x] **Step 3:** Run `pnpm dev` y comprobar a mano: la ventana solo muestra la planta; lanzar un agente sobre una issue real termina en un PR en borrador; contestarle una pregunta; Cmd+Q, reabrir, «Retomar».
+- [ ] **Step 3:** Run `pnpm dev` y comprobar a mano: la ventana solo muestra la planta; lanzar un agente sobre una issue real termina en un PR en borrador; contestarle una pregunta; Cmd+Q, reabrir, «Retomar».
 - [x] **Step 4: Commit** — `git commit -m "Remove the old sessions view now the floor covers agents"`
