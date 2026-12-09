@@ -130,6 +130,7 @@ describe('RelayEngine', () => {
       viewPr: async () => data,
       findPrForBranch: async () => null,
       listMyPrs: async () => [],
+      deskPrs: async () => [],
     };
     await startWithBasic(client, undefined, { gh });
     const watcher = (engine as unknown as { watcher: PrWatcher }).watcher;

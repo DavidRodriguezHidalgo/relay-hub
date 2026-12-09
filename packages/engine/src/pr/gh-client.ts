@@ -1,5 +1,7 @@
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
+import type { DeskPr } from '@relay/shared';
+import { isFailingConclusion } from './snapshot';
 
 const exec = promisify(execFile);
 const VIEW_FIELDS =
@@ -48,7 +50,44 @@ export interface GhClient {
   viewPr(repo: string, number: number): Promise<PrData>;
   findPrForBranch(cwd: string, branch: string): Promise<PrRef | null>;
   listMyPrs(): Promise<MyPr[]>;
+  /** The viewer's open PRs with failing CI, and the open PRs whose review the viewer was asked for. */
+  deskPrs(viewer: string): Promise<DeskPr[]>;
 }
+
+const PR_FIELDS = 'number url title repository { nameWithOwner } author { login }';
+const deskQuery = (viewer: string) => `query {
+  mine: search(query: "is:pr is:open author:${viewer} archived:false", type: ISSUE, first: 50) {
+    nodes { ... on PullRequest {
+      ${PR_FIELDS} mergeStateStatus
+      commits(last: 1) { nodes { commit { oid statusCheckRollup { state contexts(first: 100) { nodes {
+        __typename
+        ... on CheckRun { name conclusion checkSuite { workflowRun { workflow { name } } } }
+        ... on StatusContext { context state }
+      } } } } } }
+    } }
+  }
+  review: search(query: "is:pr is:open user-review-requested:${viewer} archived:false", type: ISSUE, first: 50) {
+    nodes { ... on PullRequest { ${PR_FIELDS} } }
+  }
+}`;
+
+type GqlPr = {
+  number: number;
+  url: string;
+  title: string;
+  repository: { nameWithOwner: string };
+  author: { login: string } | null;
+  mergeStateStatus?: string;
+  commits?: { nodes: { commit: { oid: string; statusCheckRollup: { state: string; contexts: { nodes: GqlContext[] } } | null } }[] };
+};
+type GqlContext = {
+  __typename: string;
+  name?: string;
+  conclusion?: string | null;
+  checkSuite?: { workflowRun?: { workflow?: { name?: string } } | null };
+  context?: string;
+  state?: string;
+};
 
 /** Runs `gh` with the given arguments and returns its stdout. */
 export type RunGh = (args: string[], opts?: { cwd?: string }) => Promise<string>;
@@ -175,6 +214,38 @@ export class ExecGhClient implements GhClient {
     const row = rows[0];
     const repo = row ? repoFromPrUrl(row.url) : null;
     return row && repo ? { repo, number: row.number, url: row.url } : null;
+  }
+
+  async deskPrs(viewer: string): Promise<DeskPr[]> {
+    const { data } = JSON.parse(await this.run(['api', 'graphql', '-f', `query=${deskQuery(viewer)}`])) as {
+      data: { mine: { nodes: GqlPr[] }; review: { nodes: GqlPr[] } };
+    };
+    const base = (pr: GqlPr) => ({
+      repo: pr.repository.nameWithOwner,
+      number: pr.number,
+      url: pr.url,
+      title: pr.title,
+      author: pr.author?.login ?? '',
+    });
+    const failing: DeskPr[] = data.mine.nodes.flatMap((pr) => {
+      const commit = pr.commits?.nodes[0]?.commit;
+      const rollup = commit?.statusCheckRollup;
+      // CLEAN means GitHub already considers the PR mergeable: whatever failed is not required
+      if (!commit || rollup?.state !== 'FAILURE' || pr.mergeStateStatus === 'CLEAN') return [];
+      const failingChecks = rollup.contexts.nodes
+        .flatMap((c) => {
+          if (c.__typename === 'StatusContext') return isFailingConclusion(c.state ?? null) ? [c.context ?? ''] : [];
+          if (!isFailingConclusion(c.conclusion ?? null)) return [];
+          const workflow = c.checkSuite?.workflowRun?.workflow?.name;
+          return [workflow ? `${workflow} / ${c.name ?? ''}` : (c.name ?? '')];
+        })
+        .sort();
+      return [{ kind: 'ci-failed' as const, ...base(pr), headOid: commit.oid, failingChecks }];
+    });
+    const review: DeskPr[] = data.review.nodes.map((pr) => ({
+      kind: 'review-requested' as const, ...base(pr), headOid: '', failingChecks: [],
+    }));
+    return [...failing, ...review];
   }
 
   /** `gh search prs` finds the repos but has no branch field; `gh pr list` per repo supplies it. */

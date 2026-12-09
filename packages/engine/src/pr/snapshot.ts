@@ -14,6 +14,7 @@ export const BOT_LOGINS: readonly string[] = [
 ];
 /** A cancelled job is superseded or stopped, not a failure to fix. */
 const FAILING = new Set(['FAILURE', 'TIMED_OUT', 'ACTION_REQUIRED', 'STARTUP_FAILURE', 'ERROR']);
+export const isFailingConclusion = (c: string | null): boolean => c !== null && FAILING.has(c);
 const BODY_MAX = 800;
 
 /** What one poll of a PR is compared on. */
@@ -54,7 +55,7 @@ export function toSnapshot(pr: PrData): PrSnapshot {
     mergeable: pr.mergeable,
     mergeStateStatus: pr.mergeStateStatus,
     failingChecks: pr.checks
-      .filter((c) => c.conclusion !== null && FAILING.has(c.conclusion))
+      .filter((c) => isFailingConclusion(c.conclusion))
       .map((c) => c.name)
       .sort(),
     lastFeedbackAt: pr.feedback.reduce((max, f) => (f.at > max ? f.at : max), ''),

@@ -81,6 +81,58 @@ describe('ExecGhClient', () => {
   });
 });
 
+describe('ExecGhClient.deskPrs', () => {
+  const mine = (over: Record<string, unknown> = {}, rollup: unknown = undefined) => ({
+    number: 5, url: 'https://github.com/o/r/pull/5', title: 'Mine', mergeStateStatus: 'BLOCKED',
+    repository: { nameWithOwner: 'o/r' }, author: { login: 'me' },
+    commits: { nodes: [{ commit: { oid: 'abc', statusCheckRollup: rollup === undefined ? {
+      state: 'FAILURE',
+      contexts: { nodes: [
+        { __typename: 'CheckRun', name: 'test', conclusion: 'FAILURE', checkSuite: { workflowRun: { workflow: { name: 'CI' } } } },
+        { __typename: 'CheckRun', name: 'build', conclusion: 'SUCCESS', checkSuite: { workflowRun: { workflow: { name: 'CI' } } } },
+        { __typename: 'StatusContext', context: 'ci/lint', state: 'ERROR' },
+      ] },
+    } : rollup } }] },
+    ...over,
+  });
+  const reviewPr = {
+    number: 9, url: 'https://github.com/o/r/pull/9', title: 'Theirs', repository: { nameWithOwner: 'o/r' }, author: { login: 'ana' },
+  };
+  const reply = (m: unknown[], r: unknown[] = []) => ({ 'api graphql': { data: { mine: { nodes: m }, review: { nodes: r } } } });
+
+  it('asks once, with both searches built from the viewer login', async () => {
+    const { run, calls } = fake(reply([]));
+    await new ExecGhClient(run).deskPrs('me');
+    expect(calls).toHaveLength(1);
+    const query = calls[0]!.args.find((a) => a.startsWith('query='))!;
+    expect(calls[0]!.args.slice(0, 3)).toEqual(['api', 'graphql', '-f']);
+    expect(query).toContain('is:pr is:open author:me archived:false');
+    expect(query).toContain('is:pr is:open user-review-requested:me archived:false');
+  });
+
+  it('reports own blocked PRs with a failing rollup, and the PRs awaiting the viewer review', async () => {
+    const { run } = fake(reply([mine()], [reviewPr]));
+    expect(await new ExecGhClient(run).deskPrs('me')).toEqual([
+      { kind: 'ci-failed', repo: 'o/r', number: 5, url: 'https://github.com/o/r/pull/5', title: 'Mine', author: 'me', headOid: 'abc', failingChecks: ['CI / test', 'ci/lint'] },
+      { kind: 'review-requested', repo: 'o/r', number: 9, url: 'https://github.com/o/r/pull/9', title: 'Theirs', author: 'ana', headOid: '', failingChecks: [] },
+    ]);
+  });
+
+  it('skips own PRs that are CLEAN or whose rollup is not FAILURE', async () => {
+    const { run } = fake(reply([
+      mine({ mergeStateStatus: 'CLEAN' }),
+      mine({ number: 6 }, { state: 'SUCCESS', contexts: { nodes: [] } }),
+      mine({ number: 7 }, { state: 'PENDING', contexts: { nodes: [] } }),
+      mine({ number: 8 }, null),
+    ]));
+    expect(await new ExecGhClient(run).deskPrs('me')).toEqual([]);
+  });
+
+  it('rejects with the gh message when gh fails', async () => {
+    await expect(new ExecGhClient(fake({}).run).deskPrs('me')).rejects.toThrow(/gh api graphql/);
+  });
+});
+
 describe('repoFromPrUrl', () => {
   it('extracts owner/name', () => {
     expect(repoFromPrUrl('https://github.com/factorialco/factorial/pull/115760')).toBe('factorialco/factorial');

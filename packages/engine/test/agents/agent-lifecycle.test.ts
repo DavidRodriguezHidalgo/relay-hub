@@ -33,6 +33,9 @@ class FakeGh implements GhClient {
   async listMyPrs() {
     return [];
   }
+  async deskPrs() {
+    return [];
+  }
 }
 
 const until = async (cond: () => boolean, what = 'condition') => {

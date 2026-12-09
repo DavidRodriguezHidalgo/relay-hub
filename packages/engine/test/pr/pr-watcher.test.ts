@@ -26,6 +26,7 @@ class FakeGh implements GhClient {
   }
   async findPrForBranch() { return null; }
   async listMyPrs() { return []; }
+  async deskPrs() { return []; }
 }
 
 function setup(store = new SessionStore(':memory:')) {

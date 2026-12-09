@@ -39,3 +39,4 @@ export type { CalendarEvent, Meeting, CalendarAccess, MeetingsState, MeetingRemi
 export { clockTime, minutesUntil } from './meetings';
 export type { Agent, AgentState, AgentWait } from './agents';
 export type { IssuesState, JiraIssue, JiraIssueDetail } from './jira';
+export type { DeskPr, PrDeskState } from './prs';
