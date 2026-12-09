@@ -36,6 +36,8 @@ struct Output: Codable {
 
 let formatter = ISO8601DateFormatter()
 formatter.formatOptions = [.withInternetDateTime]
+let fractionalFormatter = ISO8601DateFormatter()
+fractionalFormatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
 
 func fail(_ message: String) -> Never {
   FileHandle.standardError.write(Data((message + "\n").utf8))
@@ -45,7 +47,7 @@ func fail(_ message: String) -> Never {
 func argument(_ name: String) -> Date {
   let args = CommandLine.arguments
   guard let i = args.firstIndex(of: name), i + 1 < args.count else { fail("missing \(name)") }
-  guard let date = formatter.date(from: args[i + 1]) else { fail("invalid \(name): \(args[i + 1])") }
+  guard let date = formatter.date(from: args[i + 1]) ?? fractionalFormatter.date(from: args[i + 1]) else { fail("invalid \(name): \(args[i + 1])") }
   return date
 }
 
@@ -91,6 +93,11 @@ func finish(_ status: String) -> Never {
 }
 
 let status = EKEventStore.authorizationStatus(for: .event)
+
+// Exits 3 without output if the read hangs; the first-run permission dialog gets longer to be answered.
+let watchdogSeconds: Double = status == .notDetermined ? 120 : 25
+DispatchQueue.global().asyncAfter(deadline: .now() + watchdogSeconds) { exit(3) }
+
 if status != .notDetermined { finish(access(status)) }
 
 store.requestFullAccessToEvents { _, _ in
