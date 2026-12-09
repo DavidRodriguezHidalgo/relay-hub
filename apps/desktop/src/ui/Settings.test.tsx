@@ -36,6 +36,7 @@ const base = {
   meetings: null as MeetingsState | null,
   connections: null as ConnectionsState | null,
   checkingConnections: false,
+  connectionsFailed: false,
   onCheckConnections: vi.fn(),
   onMeetingLeadMinutes: vi.fn(),
   agentRepo: null as string | null,
@@ -382,6 +383,16 @@ describe('Settings › Conexiones', () => {
   it('says it is checking before the first answer', () => {
     render(<Settings {...base} connections={null} checkingConnections />);
     expect(within(screen.getByRole('region', { name: 'Conexiones' })).getByText('Comprobando…')).toBeInTheDocument();
+  });
+
+  it('says the check failed, and lets it be retried', async () => {
+    const onCheckConnections = vi.fn();
+    render(<Settings {...base} connections={null} connectionsFailed onCheckConnections={onCheckConnections} />);
+    const section = screen.getByRole('region', { name: 'Conexiones' });
+    expect(within(section).getByText('No se pudo comprobar las conexiones')).toBeInTheDocument();
+    expect(within(section).queryByText('Comprobando…')).not.toBeInTheDocument();
+    await userEvent.click(within(section).getByRole('button', { name: 'Comprobar de nuevo' }));
+    expect(onCheckConnections).toHaveBeenCalledOnce();
   });
 
   it('checks again on request', async () => {

@@ -52,6 +52,8 @@ interface Props {
   /** Whether the calendar, gh and acli work, or null before the first check has answered. */
   connections: ConnectionsState | null;
   checkingConnections: boolean;
+  /** The last check could not run at all; shown until a check answers. */
+  connectionsFailed: boolean;
   onCheckConnections: () => void;
   /** Where agents make their worktrees; null until one is chosen. */
   agentRepo: string | null;
@@ -240,7 +242,9 @@ export function Settings(p: Props) {
               ))}
             </ul>
           ) : (
-            <p className="settings__note">Comprobando…</p>
+            <p className="settings__note">
+              {p.connectionsFailed && !p.checkingConnections ? 'No se pudo comprobar las conexiones' : 'Comprobando…'}
+            </p>
           )}
           <button type="button" disabled={p.checkingConnections} onClick={p.onCheckConnections}>
             Comprobar de nuevo

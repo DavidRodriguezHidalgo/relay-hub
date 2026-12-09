@@ -101,6 +101,27 @@ describe('App', () => {
     expect(relay.connections).toHaveBeenCalledTimes(2);
   });
 
+  it('says so when the connection check fails, and a retry replaces it', async () => {
+    relay.connections.mockRejectedValueOnce(new Error('boom'));
+    render(<App />);
+    await userEvent.click(screen.getByRole('button', { name: 'Settings' }));
+    expect(await screen.findByText('No se pudo comprobar las conexiones')).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Comprobar de nuevo' }));
+    expect(await screen.findAllByText('Sesión iniciada')).toHaveLength(2);
+    expect(screen.queryByText('No se pudo comprobar las conexiones')).not.toBeInTheDocument();
+  });
+
+  it('does not start a second check while one is running', async () => {
+    let resolve!: (v: unknown) => void;
+    relay.connections.mockReturnValueOnce(new Promise((r) => (resolve = r)));
+    render(<App />);
+    await userEvent.click(screen.getByRole('button', { name: 'Settings' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Close' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Settings' }));
+    expect(relay.connections).toHaveBeenCalledTimes(1);
+    resolve({ calendar: { ok: true, detail: 'x' }, gh: { ok: true, detail: 'x' }, acli: { ok: true, detail: 'x' } });
+  });
+
   it('opens settings, switches the theme, and shows when everything is allowed', async () => {
     render(<App />);
     await userEvent.click(screen.getByRole('button', { name: 'Settings' }));

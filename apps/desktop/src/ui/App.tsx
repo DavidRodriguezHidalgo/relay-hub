@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   IPC,
   type SessionSummary,
@@ -47,14 +47,20 @@ export function App() {
   const [pulling, setPulling] = useState(false);
   const [connections, setConnections] = useState<ConnectionsState | null>(null);
   const [checkingConnections, setCheckingConnections] = useState(false);
+  const [connectionsFailed, setConnectionsFailed] = useState(false);
+  const checkRunning = useRef(false);
   /** Runs gh and acli, so it is asked for when Settings opens and when the user asks, never on a timer. */
   const checkConnections = useCallback(async () => {
+    if (checkRunning.current) return;
+    checkRunning.current = true;
     setCheckingConnections(true);
     try {
       setConnections(await window.relay.connections());
+      setConnectionsFailed(false);
     } catch {
-      // a failed check leaves the last answer on screen
+      setConnectionsFailed(true);
     } finally {
+      checkRunning.current = false;
       setCheckingConnections(false);
     }
   }, []);
@@ -310,6 +316,7 @@ export function App() {
           onMeetingLeadMinutes={(minutes) => void changeMeetingLead(minutes)}
           connections={connections}
           checkingConnections={checkingConnections}
+          connectionsFailed={connectionsFailed}
           onCheckConnections={() => void checkConnections()}
           agentRepo={agentRepo}
           onPickAgentRepo={() => void pickAgentRepo()}

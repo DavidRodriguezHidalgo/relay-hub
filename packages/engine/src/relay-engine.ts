@@ -121,9 +121,9 @@ export interface RelayEngineOptions {
   /** Reads Jira; the real one shells out to acli. */
   jira?: JiraClient;
   /** How often the PRs of done agents, and of those that need you, are checked for a merge. */
+  agentPrPollMs?: number;
   /** Runs gh and acli for the connection checks; the real one shells out. */
   runCommand?: RunCommand;
-  agentPrPollMs?: number;
 }
 
 /** Git operations createSession needs; injectable for tests. */
