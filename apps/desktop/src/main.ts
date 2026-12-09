@@ -90,6 +90,8 @@ async function start(): Promise<void> {
     projectsDir: process.env.RELAY_PROJECTS_DIR ?? join(homedir(), '.claude', 'projects'),
     dbPath: join(app.getPath('userData'), 'relay.db'),
     updates: releasesFor(app),
+    // transcripts of the removed central chat
+    hiddenCwds: [join(app.getPath('userData'), 'orchestrator')],
   });
   engine.onError((err) => console.error('[relay] indexing problem:', err.message));
   registerEngineIpc(engine);

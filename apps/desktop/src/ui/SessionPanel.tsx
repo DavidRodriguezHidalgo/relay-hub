@@ -47,7 +47,7 @@ interface Props {
   watch: PrWatch | null;
   onWatch: () => void;
   onUnwatch: (watchId: string) => void;
-  /** Set when another Claude process has this session open, so it can be taken over. */
+  /** Set when another Claude process has this session open, so Relay cannot send to it. */
   heldElsewhere: 'busy' | 'idle' | null;
   /** A /btw question: answered beside the work, never sent into it. */
   onAside: (question: string) => void;
@@ -117,7 +117,6 @@ export function SessionPanel(p: Props) {
   const working = panelState === 'running' || panelState === 'waiting-approval';
   const [draft, setDraft] = useState('');
   const [mode, setMode] = useState<DeliveryMode>('steer');
-  /** Taking over stops someone else's Claude, so it takes two presses. */
   /** Why the last thing typed was not sent, e.g. a /btw with no question. */
   const [hint, setHint] = useState<string | null>(null);
   const [caret, setCaret] = useState(0);

@@ -103,6 +103,8 @@ export interface RelayEngineOptions {
   branchWork?: (cwd: string) => Promise<BranchWork>;
   /** Where releases are published and what version this is; without it, checks report that. */
   updates?: UpdateSource;
+  /** Sessions working in any of these directories are neither listed nor sent to; missing ones are fine. */
+  hiddenCwds?: string[];
 }
 
 /** Git operations createSession needs; injectable for tests. */
@@ -140,6 +142,8 @@ export class RelayEngine {
   private readState: (cwd: string) => Promise<WorkState> = workState;
   private readBranchWork: (cwd: string) => Promise<BranchWork> = branchWork;
   private external: Record<string, 'busy' | 'idle'> = {};
+  /** `hiddenCwds` as given and with symlinks resolved, since transcripts record the real path. */
+  private readonly hidden = new Set<string>();
   private readonly commands: CommandCatalog;
   private externalTimer: NodeJS.Timeout | null = null;
   /** The last usage answer and when it was taken, so polling does not spawn a process each time. */
@@ -195,6 +199,10 @@ export class RelayEngine {
       opts.worktrees ?? { repoRoot, createWorktree },
       opts.createTimeoutMs ?? DEFAULT_CREATE_TIMEOUT_MS,
     );
+    for (const dir of opts.hiddenCwds ?? []) {
+      engine.hidden.add(resolve(dir));
+      engine.hidden.add(await realpath(dir).catch(() => resolve(dir)));
+    }
     engine.pruneWatches();
     engine.watcher.start();
     engine.updates = opts.updates ?? null;
@@ -209,6 +217,7 @@ export class RelayEngine {
     const chosen = this.store.metaByPrefix('model.');
     return this.index
       .list()
+      .filter((s) => !this.hidden.has(resolve(s.cwd)))
       .map((s) => ({ ...s, model: modelInEffect(chosen.get(s.id) ?? null, s.context?.model ?? null) }));
   }
 

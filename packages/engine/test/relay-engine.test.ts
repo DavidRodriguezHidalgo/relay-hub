@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest';
-import { copyFile, mkdir, mkdtemp, readFile, rm, utimes, writeFile } from 'node:fs/promises';
+import { copyFile, mkdir, mkdtemp, readFile, realpath, rm, symlink, utimes, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -65,6 +65,7 @@ describe('RelayEngine', () => {
       createTimeoutMs?: number;
       workState?: () => Promise<import('../src/git/work-state').WorkState>;
       branchWork?: () => Promise<import('../src/git/branch-work').BranchWork>;
+      hiddenCwds?: string[];
       updates?: { repo: string; currentVersion: string; fetch?: (url: string) => Promise<{ ok: boolean; status: number; json(): Promise<unknown> }> };
     } = {},
   ) {
@@ -348,6 +349,29 @@ describe('RelayEngine', () => {
     const afterQuit = await RelayEngine.start({ ...opts, agent: new FakeAgentClient() });
     engine = afterQuit;
     expect(afterQuit.failures()['s-basic']?.message).toBe('error_during_execution: boom');
+  });
+
+  it('hides sessions working in a hidden directory, from the list and from send, symlinked or not', async () => {
+    // the temp dir itself sits behind a symlink on macOS; transcripts record the resolved path
+    const realRoot = await realpath(await mkdtemp(join(tmpdir(), 'relay-hidden-')));
+    const hidden = join(realRoot, 'old-chat');
+    await mkdir(hidden);
+    const linked = join(realRoot, 'link');
+    await symlink(hidden, linked);
+    try {
+      // given through the symlink; one transcript records it that way, the other the real path
+      await startWithBasic(new FakeAgentClient(), undefined, { hiddenCwds: [linked] });
+      const own = join(root, 'projects', 'old-chat');
+      await mkdir(own, { recursive: true });
+      const src = await readFile(fixture('basic.jsonl'), 'utf8');
+      await writeFile(join(own, 'o-1.jsonl'), src.replaceAll('/repo/wt-a', linked).replaceAll('s-basic', 'o-1'));
+      await writeFile(join(own, 'o-2.jsonl'), src.replaceAll('/repo/wt-a', hidden).replaceAll('s-basic', 'o-2'));
+      await (engine as unknown as { index: { scan(): Promise<unknown> } }).index.scan();
+      expect(engine!.listSessions().map((x) => x.id)).toEqual(['s-basic']);
+      await expect(engine!.send({ sessionId: 'o-1', prompt: 'x', mode: 'steer', origin: 'user' })).rejects.toThrow(/unknown session/i);
+    } finally {
+      await rm(realRoot, { recursive: true, force: true });
+    }
   });
 
   it('close interrupts running sessions', async () => {
