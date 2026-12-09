@@ -1,5 +1,5 @@
 import { contextBridge, ipcRenderer, webUtils } from 'electron';
-import { IPC, type RelayApi, type RunnerEvent, type SessionSummary } from '@relay/shared';
+import { IPC, type MeetingsState, type RelayApi, type RunnerEvent, type SessionSummary } from '@relay/shared';
 
 function subscribe<T>(channel: string, listener: (payload: T) => void): () => void {
   const handler = (_e: unknown, payload: T) => listener(payload);
@@ -42,6 +42,9 @@ const api: RelayApi = {
   applyCheckout: () => ipcRenderer.invoke(IPC.applyCheckout),
   screenshots: (sessionId) => ipcRenderer.invoke(IPC.screenshots, sessionId),
   contextUse: (sessionId) => ipcRenderer.invoke(IPC.contextUse, sessionId),
+  meetings: () => ipcRenderer.invoke(IPC.meetings),
+  onMeetingsChanged: (listener) => subscribe<MeetingsState>(IPC.meetingsChanged, listener),
+  setMeetingLeadMinutes: (minutes) => ipcRenderer.invoke(IPC.setMeetingLeadMinutes, minutes),
   // File.path is gone in current Electron; only the preload world can still resolve one
   pathForFile: (file) => webUtils.getPathForFile(file),
 };

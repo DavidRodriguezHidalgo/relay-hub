@@ -3,7 +3,8 @@ import { access, readFile, realpath, stat } from 'node:fs/promises';
 import { basename, isAbsolute, resolve } from 'node:path';
 import { readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
-import { type ApprovalDecision, type PrEvent, type PrWatch, type SessionState, type DeliveryMode, type Invocable, type MessageOrigin, type RunnerEvent, type RunState, type SessionSummary, type TranscriptEntry, type UpdateCheck, type ModelChoice, type SessionStatus, type Accomplished, type Screenshot, type ContextUse, type AccountUsage, type SessionFailure, type NewSessionModel, type RelaySettings } from '@relay/shared';
+import { type ApprovalDecision, type PrEvent, type PrWatch, type SessionState, type DeliveryMode, type Invocable, type MessageOrigin, type RunnerEvent, type RunState, type SessionSummary, type TranscriptEntry, type UpdateCheck, type ModelChoice, type SessionStatus, type Accomplished, type Screenshot, type ContextUse, type AccountUsage, type SessionFailure, type NewSessionModel, type RelaySettings, type MeetingReminder, type MeetingsState } from '@relay/shared';
+import { MeetingWatcher, type ReadCalendar } from './meetings/meeting-watcher';
 import { ApprovalQueue } from './approvals/approval-queue';
 import { ExecGitInfoProvider, type GitInfoProvider } from './git/git-info';
 import { branchWork, commitsInSpan, type BranchWork } from './git/branch-work';
@@ -61,6 +62,10 @@ const failureKey = (sessionId: string) => `${FAILURE_PREFIX}${sessionId}`;
 /** Meta key for the model Relay asks for when it starts a session; absent means the recommended one. */
 const NEW_SESSION_MODEL_KEY = 'settings.newSessionModel';
 
+/** Meta key for how many minutes before a meeting its "soon" reminder fires. */
+const MEETING_LEAD_KEY = 'meetingLeadMinutes';
+const DEFAULT_MEETING_LEAD_MINUTES = 5;
+
 /** Usage moves slowly enough that a minute-old answer is still true, and each one costs a process. */
 const USAGE_CACHE_MS = 60_000;
 
@@ -105,6 +110,8 @@ export interface RelayEngineOptions {
   updates?: UpdateSource;
   /** Sessions working in any of these directories are neither listed nor sent to; missing ones are fine. */
   hiddenCwds?: string[];
+  /** Reads the user's calendar; without it there is no meeting watcher and the calendar reads as unavailable. */
+  readCalendar?: ReadCalendar;
 }
 
 /** Git operations createSession needs; injectable for tests. */
@@ -148,6 +155,8 @@ export class RelayEngine {
   private externalTimer: NodeJS.Timeout | null = null;
   /** The last usage answer and when it was taken, so polling does not spawn a process each time. */
   private usage: { at: number; value: AccountUsage } | null = null;
+  private meetingWatcher: MeetingWatcher | null = null;
+  private readonly meetingListeners = new Set<(s: MeetingsState) => void>();
 
   private constructor(
     private readonly store: SessionStore,
@@ -209,6 +218,12 @@ export class RelayEngine {
     if (opts.workState) engine.readState = opts.workState;
     if (opts.branchWork) engine.readBranchWork = opts.branchWork;
     engine.watchExternal(opts.externalPollMs ?? 3_000);
+    if (opts.readCalendar) {
+      const watcher = new MeetingWatcher({ read: opts.readCalendar, leadMinutes: () => engine.meetingLeadMinutes(), now: opts.now });
+      watcher.on('state', (s) => engine.publishMeetings(s));
+      watcher.start();
+      engine.meetingWatcher = watcher;
+    }
     return engine;
   }
 
@@ -439,7 +454,42 @@ export class RelayEngine {
       allowAllActions: this.store.getMeta(ALLOW_ALL_KEY) === 'true',
       claudeDefaultModel: claudeDefaultModel(homedir(), (path) => readFileSync(path, 'utf8')),
       claudeSettingsPath: claudeSettingsPath(homedir()),
+      meetingLeadMinutes: this.meetingLeadMinutes(),
     };
+  }
+
+  meetings(): MeetingsState {
+    return this.meetingWatcher?.state() ?? { access: 'unavailable', next: null, leadMinutes: this.meetingLeadMinutes(), error: null };
+  }
+
+  onMeetings(listener: (s: MeetingsState) => void): () => void {
+    this.meetingListeners.add(listener);
+    return () => this.meetingListeners.delete(listener);
+  }
+
+  onReminder(listener: (r: MeetingReminder) => void): () => void {
+    const watcher = this.meetingWatcher;
+    watcher?.on('reminder', listener);
+    return () => watcher?.off('reminder', listener);
+  }
+
+  /** Whole minutes from 1 to 30; anything else throws a RangeError. */
+  setMeetingLeadMinutes(minutes: number): void {
+    if (!Number.isInteger(minutes) || minutes < 1 || minutes > 30) {
+      throw new RangeError(`Meeting lead time must be a whole number of minutes from 1 to 30, not ${minutes}`);
+    }
+    this.store.setMeta(MEETING_LEAD_KEY, String(minutes));
+    if (this.meetingWatcher) this.meetingWatcher.tick();
+    else this.publishMeetings(this.meetings());
+  }
+
+  private meetingLeadMinutes(): number {
+    const stored = Number(this.store.getMeta(MEETING_LEAD_KEY));
+    return Number.isInteger(stored) && stored >= 1 && stored <= 30 ? stored : DEFAULT_MEETING_LEAD_MINUTES;
+  }
+
+  private publishMeetings(state: MeetingsState): void {
+    for (const l of this.meetingListeners) l(state);
   }
 
   /** Null goes back to the recommended option, which is still asked for by name. */
@@ -732,6 +782,7 @@ export class RelayEngine {
     this.closing = true;
     if (this.externalTimer) clearInterval(this.externalTimer);
     this.watcher.stop();
+    this.meetingWatcher?.stop();
     await Promise.all([...this.runners.values()].map((r) => r.close()));
     this.runners.clear();
     await this.index.close();

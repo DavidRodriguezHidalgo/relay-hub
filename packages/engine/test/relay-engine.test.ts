@@ -854,6 +854,49 @@ describe('RelayEngine', () => {
     });
     expect(engine!.settings()).toMatchObject({ allowAllActions: true });
   });
+  it('keeps the meeting lead time between 1 and 30 minutes, across restarts', async () => {
+    const client = new FakeAgentClient();
+    await startWithBasic(client);
+    expect(engine!.settings()).toMatchObject({ meetingLeadMinutes: 5 });
+    expect(() => engine!.setMeetingLeadMinutes(0)).toThrow(RangeError);
+    expect(() => engine!.setMeetingLeadMinutes(31)).toThrow(RangeError);
+    expect(() => engine!.setMeetingLeadMinutes(2.5)).toThrow(RangeError);
+    engine!.setMeetingLeadMinutes(10);
+    expect(engine!.settings()).toMatchObject({ meetingLeadMinutes: 10 });
+    await engine!.close();
+
+    engine = await RelayEngine.start({
+      projectsDir: join(root, 'projects'),
+      dbPath: join(root, 'relay.db'),
+      git: { inspect: async () => ({ branch: 'feat/a', repo: 'r' }) },
+      agent: client,
+      registry: { foreignHolders: async () => [] },
+    });
+    expect(engine!.settings()).toMatchObject({ meetingLeadMinutes: 10 });
+  });
+  it('reports the calendar as unavailable without a reader', async () => {
+    await startWithBasic(new FakeAgentClient());
+    expect(engine!.meetings()).toEqual({ access: 'unavailable', next: null, leadMinutes: 5, error: null });
+  });
+  it('reads the calendar it is given and passes on a lead time change at once', async () => {
+    await startWithBasic(new FakeAgentClient());
+    await engine!.close();
+    engine = await RelayEngine.start({
+      projectsDir: join(root, 'projects'),
+      dbPath: join(root, 'relay.db'),
+      git: { inspect: async () => ({ branch: 'feat/a', repo: 'r' }) },
+      agent: new FakeAgentClient(),
+      registry: { foreignHolders: async () => [] },
+      readCalendar: async () => ({ access: 'granted', events: [] }),
+    });
+    const seen: number[] = [];
+    engine.onMeetings((s) => seen.push(s.leadMinutes));
+    await new Promise((r) => setTimeout(r, 20));
+    expect(engine.meetings()).toMatchObject({ access: 'granted', next: null, error: null });
+    engine.setMeetingLeadMinutes(15);
+    expect(engine.meetings().leadMinutes).toBe(15);
+    expect(seen).toContain(15);
+  });
   it('answers a side question from a fork of the session, leaving the session and its turn alone', async () => {
     const client = new FakeAgentClient();
     await startWithBasic(client);

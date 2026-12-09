@@ -40,6 +40,8 @@ export function registerEngineIpc(engine: RelayEngine): () => void {
     IPC.accomplished,
     IPC.screenshots,
     IPC.contextUse,
+    IPC.meetings,
+    IPC.setMeetingLeadMinutes,
   ];
   const handle = (channel: string, fn: (...args: never[]) => unknown) => {
     ipcMain.handle(channel, (event, ...args) => {
@@ -74,6 +76,8 @@ export function registerEngineIpc(engine: RelayEngine): () => void {
   handle(IPC.accomplished, (sessionId: string) => engine.accomplished(sessionId));
   handle(IPC.screenshots, (sessionId: string) => engine.screenshots(sessionId));
   handle(IPC.contextUse, (sessionId: string) => engine.contextUse(sessionId));
+  handle(IPC.meetings, () => engine.meetings());
+  handle(IPC.setMeetingLeadMinutes, (minutes: number) => engine.setMeetingLeadMinutes(minutes));
   handle(IPC.createSession, (req: { project: string; branch: string; prompt: string; inPlace?: boolean }) =>
     engine.createSession({ ...req, origin: 'user' }),
   );
@@ -84,6 +88,7 @@ export function registerEngineIpc(engine: RelayEngine): () => void {
   const unsubs = [
     engine.onSessionsChanged((sessions) => broadcast(IPC.sessionsChanged, sessions)),
     engine.onEvent((event) => broadcast(IPC.runnerEvent, event)),
+    engine.onMeetings((state) => broadcast(IPC.meetingsChanged, state)),
   ];
 
   return () => {

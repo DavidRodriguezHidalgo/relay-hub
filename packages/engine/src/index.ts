@@ -39,3 +39,5 @@ export type { Project, Worktrees } from './relay-engine';
 export { repoFromPackage } from './updates/update-check';
 export { downloadRelease } from './updates/download';
 export { applyCheckout, inspectCheckout } from './updates/checkout-update';
+export { MeetingWatcher } from './meetings/meeting-watcher';
+export type { MeetingWatcherOptions, ReadCalendar } from './meetings/meeting-watcher';

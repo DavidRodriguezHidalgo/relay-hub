@@ -9,6 +9,7 @@ import type { CheckoutPlan, CheckoutResult, UpdateCheck, UpdateMode } from './up
 import type { TranscriptEntry } from './transcript';
 import type { Screenshot } from './shots';
 import type { ContextUse } from './context';
+import type { MeetingsState } from './meetings';
 
 export const IPC = {
   listSessions: 'relay:listSessions',
@@ -45,6 +46,9 @@ export const IPC = {
   applyCheckout: 'relay:applyCheckout',
   screenshots: 'relay:screenshots',
   contextUse: 'relay:contextUse',
+  meetings: 'relay:meetings',
+  meetingsChanged: 'relay:meetingsChanged',
+  setMeetingLeadMinutes: 'relay:setMeetingLeadMinutes',
 } as const;
 
 /**
@@ -118,6 +122,11 @@ export interface RelayApi {
   contextUse(sessionId: string): Promise<ContextUse | null>;
   /** Images this session produced while working, newest first. */
   screenshots(sessionId: string): Promise<Screenshot[]>;
+  /** The calendar's access, the next meeting, and the reminder lead time. */
+  meetings(): Promise<MeetingsState>;
+  onMeetingsChanged(listener: (state: MeetingsState) => void): () => void;
+  /** Whole minutes from 1 to 30; anything else is refused. */
+  setMeetingLeadMinutes(minutes: number): Promise<void>;
   /** The absolute path of a dropped file, which the renderer cannot read for itself. */
   pathForFile(file: File): string;
 }

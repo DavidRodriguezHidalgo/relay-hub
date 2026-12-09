@@ -58,6 +58,9 @@ describe('App', () => {
       applyCheckout: vi.fn().mockResolvedValue({ pulled: [], installed: false, error: null }),
       screenshots: vi.fn().mockResolvedValue([]),
       contextUse: vi.fn().mockResolvedValue(null),
+      meetings: vi.fn().mockResolvedValue({ access: 'unavailable', next: null, leadMinutes: 5, error: null }),
+      onMeetingsChanged: vi.fn(() => () => undefined),
+      setMeetingLeadMinutes: vi.fn(),
     };
     Object.assign(window, { relay });
   });
@@ -382,6 +385,9 @@ describe('App collisions', () => {
       applyCheckout: vi.fn().mockResolvedValue({ pulled: [], installed: false, error: null }),
       screenshots: vi.fn().mockResolvedValue([]),
       contextUse: vi.fn().mockResolvedValue(null),
+      meetings: vi.fn().mockResolvedValue({ access: 'unavailable', next: null, leadMinutes: 5, error: null }),
+      onMeetingsChanged: vi.fn(() => () => undefined),
+      setMeetingLeadMinutes: vi.fn(),
     };
     Object.assign(window, { relay });
   });
