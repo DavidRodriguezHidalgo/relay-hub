@@ -6,3 +6,4 @@ out
 .DS_Store
 .superpowers
 test-results
+apps/desktop/native/build/

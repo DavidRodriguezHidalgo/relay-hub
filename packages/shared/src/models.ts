@@ -48,6 +48,8 @@ export interface RelaySettings {
    */
   claudeDefaultModel: string | null;
   claudeSettingsPath: string;
+  /** Minutes before a meeting that its "soon" reminder fires, 1–30. */
+  meetingLeadMinutes: number;
 }
 
 const WHY: Record<Exclude<NewSessionModel['source'], 'unknown'>, string> = {

@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
-import { NO_TELEGRAM, type CheckoutPlan, type NewSessionModel } from '@relay/shared';
-import { render, screen, within } from '@testing-library/react';
+import type { CheckoutPlan, MeetingsState, NewSessionModel } from '@relay/shared';
+import { fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { Settings } from './Settings';
 
@@ -32,13 +32,8 @@ const base = {
   checkoutResult: null,
   pulling: false,
   onPull: vi.fn(),
-  telegram: NO_TELEGRAM,
-  telegramBusy: false,
-  telegramError: null,
-  telegramTestSent: false,
-  onTelegramToken: vi.fn(),
-  onTelegramUnpair: vi.fn(),
-  onTelegramTest: vi.fn(),
+  meetings: null as MeetingsState | null,
+  onMeetingLeadMinutes: vi.fn(),
 };
 
 describe('Settings', () => {
@@ -334,5 +329,27 @@ describe('Settings tabs and the usage tab', () => {
     render(<Settings {...base} initialTab="usage" usage={usage} onRefreshUsage={onRefreshUsage} />);
     await userEvent.click(screen.getByRole('button', { name: 'Check now' }));
     expect(onRefreshUsage).toHaveBeenCalled();
+  });
+});
+
+describe('Settings › Reuniones', () => {
+  const meetings = { access: 'granted' as const, next: null, leadMinutes: 5, error: null };
+
+  it('saves a new lead time and shows the calendar permission', () => {
+    const onMeetingLeadMinutes = vi.fn();
+    render(<Settings {...base} meetings={meetings} onMeetingLeadMinutes={onMeetingLeadMinutes} />);
+    const field = screen.getByRole('spinbutton', { name: /Avisar con/ });
+    expect(field).toHaveValue(5);
+    fireEvent.change(field, { target: { value: '10' } });
+    expect(onMeetingLeadMinutes).toHaveBeenCalledWith(10);
+    expect(screen.getByText(/Concedido/)).toBeInTheDocument();
+  });
+
+  it('refuses a lead time outside 1–30 without asking the engine', () => {
+    const onMeetingLeadMinutes = vi.fn();
+    render(<Settings {...base} meetings={meetings} onMeetingLeadMinutes={onMeetingLeadMinutes} />);
+    fireEvent.change(screen.getByRole('spinbutton', { name: /Avisar con/ }), { target: { value: '31' } });
+    expect(onMeetingLeadMinutes).not.toHaveBeenCalled();
+    expect(screen.getByText('Entre 1 y 30 minutos')).toBeInTheDocument();
   });
 });

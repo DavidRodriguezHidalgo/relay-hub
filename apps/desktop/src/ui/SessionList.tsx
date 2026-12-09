@@ -21,7 +21,7 @@ interface Props {
   onNewSession?: () => void;
   /** Shown under the controls, e.g. the new-session form. */
   panel?: ReactNode;
-  /** Shown above everything, e.g. the todo list. */
+  /** Shown above everything. */
   header?: ReactNode;
   /** Stops the turn of a session that is working, straight from its row. */
   onInterrupt?: (id: string) => void;

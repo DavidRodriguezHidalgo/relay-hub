@@ -4,7 +4,7 @@ import type { Root, Text } from 'mdast';
 /** Marks a link the app handles itself. A fragment, because other schemes are stripped as unsafe. */
 export const SESSION_HREF = '#relay-session/';
 
-/** A full session id, or the short form the orchestrator usually writes. */
+/** A full session id, or its short form. */
 const CANDIDATE = /\b[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\b|\b[0-9a-f]{8}\b/g;
 
 /** Session ids by every spelling they are referred to by; an ambiguous short form is left out. */

@@ -1,5 +1,5 @@
 import { contextBridge, ipcRenderer, webUtils } from 'electron';
-import { IPC, type RelayApi, type RunnerEvent, type SessionSummary } from '@relay/shared';
+import { IPC, type MeetingsState, type RelayApi, type RunnerEvent, type SessionSummary } from '@relay/shared';
 
 function subscribe<T>(channel: string, listener: (payload: T) => void): () => void {
   const handler = (_e: unknown, payload: T) => listener(payload);
@@ -16,17 +16,11 @@ const api: RelayApi = {
   decide: (approvalId, decision) => ipcRenderer.invoke(IPC.decide, approvalId, decision),
   runState: () => ipcRenderer.invoke(IPC.runState),
   onRunnerEvent: (listener) => subscribe<RunnerEvent>(IPC.runnerEvent, listener),
-  orchestratorSend: (prompt) => ipcRenderer.invoke(IPC.orchestratorSend, prompt),
-  orchestratorInterrupt: () => ipcRenderer.invoke(IPC.orchestratorInterrupt),
-  orchestratorHistory: () => ipcRenderer.invoke(IPC.orchestratorHistory),
-  bulkConfirm: (runId, sessionIds) => ipcRenderer.invoke(IPC.bulkConfirm, runId, sessionIds),
-  bulkCancel: (runId) => ipcRenderer.invoke(IPC.bulkCancel, runId),
   watchCreate: (sessionId) => ipcRenderer.invoke(IPC.watchCreate, sessionId),
   watchDelete: (watchId) => ipcRenderer.invoke(IPC.watchDelete, watchId),
   listProjects: () => ipcRenderer.invoke(IPC.listProjects),
   createSession: (req) => ipcRenderer.invoke(IPC.createSession, req),
   listCommands: (sessionId) => ipcRenderer.invoke(IPC.listCommands, sessionId),
-  takeOver: (sessionId) => ipcRenderer.invoke(IPC.takeOver, sessionId),
   settings: () => ipcRenderer.invoke(IPC.settings),
   setAllowAllActions: (on) => ipcRenderer.invoke(IPC.setAllowAllActions, on),
   setNewSessionModel: (model) => ipcRenderer.invoke(IPC.setNewSessionModel, model),
@@ -46,20 +40,11 @@ const api: RelayApi = {
   updateMode: () => ipcRenderer.invoke(IPC.updateMode),
   checkoutPlan: () => ipcRenderer.invoke(IPC.checkoutPlan),
   applyCheckout: () => ipcRenderer.invoke(IPC.applyCheckout),
-  listTodos: () => ipcRenderer.invoke(IPC.listTodos),
-  createTodo: (draft) => ipcRenderer.invoke(IPC.createTodo, draft),
-  updateTodo: (id, patch) => ipcRenderer.invoke(IPC.updateTodo, id, patch),
-  deleteTodo: (id) => ipcRenderer.invoke(IPC.deleteTodo, id),
-  moveTodo: (id, direction) => ipcRenderer.invoke(IPC.moveTodo, id, direction),
-  launchTodo: (id) => ipcRenderer.invoke(IPC.launchTodo, id),
   screenshots: (sessionId) => ipcRenderer.invoke(IPC.screenshots, sessionId),
-  attachTodo: (id, sessionId) => ipcRenderer.invoke(IPC.attachTodo, id, sessionId),
-  detachTodo: (id) => ipcRenderer.invoke(IPC.detachTodo, id),
   contextUse: (sessionId) => ipcRenderer.invoke(IPC.contextUse, sessionId),
-  telegramStatus: () => ipcRenderer.invoke(IPC.telegramStatus),
-  setTelegramToken: (token) => ipcRenderer.invoke(IPC.setTelegramToken, token),
-  unpairTelegram: () => ipcRenderer.invoke(IPC.unpairTelegram),
-  telegramTest: () => ipcRenderer.invoke(IPC.telegramTest),
+  meetings: () => ipcRenderer.invoke(IPC.meetings),
+  onMeetingsChanged: (listener) => subscribe<MeetingsState>(IPC.meetingsChanged, listener),
+  setMeetingLeadMinutes: (minutes) => ipcRenderer.invoke(IPC.setMeetingLeadMinutes, minutes),
   // File.path is gone in current Electron; only the preload world can still resolve one
   pathForFile: (file) => webUtils.getPathForFile(file),
 };

@@ -16,9 +16,21 @@ async function launchWithFixtures(names: string[]) {
   });
 }
 
+test('opens on the office floor, and Sesiones shows the fixture sessions', async () => {
+  const app = await launchWithFixtures(['no-prompt.jsonl']);
+  const page = await app.firstWindow();
+
+  await expect(page.getByRole('heading', { name: /Sala de reuniones/ })).toBeVisible();
+  await page.getByRole('button', { name: 'Sesiones' }).click();
+  await page.getByLabel('Show stale').check(); // fixture cwd does not exist here
+  await expect(page.getByText('Untitled session')).toBeVisible();
+  await app.close();
+});
+
 test('lists sessions from a fixtures dir and opens a transcript', async () => {
   const app = await launchWithFixtures(['no-prompt.jsonl']);
   const page = await app.firstWindow();
+  await page.getByRole('button', { name: 'Sesiones' }).click(); // the window opens on the office floor
 
   await page.getByLabel('Show stale').check(); // fixture cwd does not exist here
   await page.getByText('Untitled session').click();
@@ -38,6 +50,7 @@ test('a PR link opens in the system browser, never in an app window', async () =
   });
   expect(opened).toBe(0);
   const page = await app.firstWindow();
+  await page.getByRole('button', { name: 'Sesiones' }).click(); // the window opens on the office floor
 
   await page.getByLabel('Show stale').check();
   await page.getByText('Add tests for the zero-rate case').click();
@@ -54,6 +67,7 @@ test('a PR link opens in the system browser, never in an app window', async () =
 test('renders readably in dark and light', async () => {
   const app = await launchWithFixtures(['basic.jsonl', 'no-prompt.jsonl']);
   const page = await app.firstWindow();
+  await page.getByRole('button', { name: 'Sesiones' }).click(); // the window opens on the office floor
   await page.setViewportSize({ width: 1400, height: 900 });
   await page.getByLabel('Show stale').check();
   await page.getByText('Add tests for the zero-rate case').click();
@@ -70,23 +84,24 @@ test('renders readably in dark and light', async () => {
 test('the window can be dragged by its top strip, and controls still take clicks', async () => {
   const app = await launchWithFixtures(['basic.jsonl']);
   const page = await app.firstWindow();
-  await page.locator('.titlebar').waitFor(); // the strip only exists once the renderer has mounted
+  await page.locator('.floor').waitFor(); // the window opens on the office floor once the renderer has mounted
   const regions = await page.evaluate(() => {
     const at = (sel: string) => {
       const el = document.querySelector(sel);
       return el ? getComputedStyle(el).getPropertyValue('-webkit-app-region') : null;
     };
-    return { strip: at('.titlebar'), button: at('button'), box: at('textarea') };
+    return { strip: at('.titlebar'), stripButton: at('.titlebar__view'), floorButton: at('.floor button') };
   });
   expect(regions.strip).toBe('drag');
-  expect(regions.button).toBe('no-drag');
-  expect(regions.box).toBe('no-drag');
+  expect(regions.stripButton).toBe('no-drag');
+  expect(regions.floorButton).toBe('no-drag');
   await app.close();
 });
 
 test("the search row and its stale toggle sit on one line", async () => {
   const app = await launchWithFixtures(["basic.jsonl"]);
   const page = await app.firstWindow();
+  await page.getByRole('button', { name: 'Sesiones' }).click(); // the window opens on the office floor
   await page.locator(".titlebar").waitFor();
   const middles = await page.evaluate(() => {
     const middle = (sel: string) => {
@@ -96,17 +111,6 @@ test("the search row and its stale toggle sit on one line", async () => {
     return { search: middle('input[type="search"]'), stale: middle('input[type="checkbox"]') };
   });
   expect(Math.abs(middles.search - middles.stale)).toBeLessThan(2);
-  await app.close();
-});
-
-test("the Relay name is the focal point of the chat", async () => {
-  const app = await launchWithFixtures(["basic.jsonl"]);
-  const page = await app.firstWindow();
-  await page.locator(".chat__header strong").waitFor();
-  const size = await page.evaluate(() =>
-    parseFloat(getComputedStyle(document.querySelector(".chat__header strong")!).fontSize),
-  );
-  expect(size).toBeGreaterThanOrEqual(20);
   await app.close();
 });
 

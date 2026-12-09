@@ -16,7 +16,6 @@ async function usageEngine(reply: (() => Promise<unknown>) | undefined) {
   const engine = await RelayEngine.start({
     projectsDir: join(root, 'projects'),
     dbPath: join(root, 'relay.db'),
-    orchestratorDir: join(root, 'orch'),
     agent: client,
     registry: { foreignHolders: async () => [] },
   });

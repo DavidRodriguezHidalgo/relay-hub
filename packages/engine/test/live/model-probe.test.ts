@@ -59,7 +59,6 @@ describe.skipIf(!live)('the model a session Relay creates actually runs on', () 
     const engine = await RelayEngine.start({
       projectsDir: join(homedir(), '.claude', 'projects'),
       dbPath: join(root, 'relay.db'),
-      orchestratorDir: join(root, 'orch'),
       // short enough to watch the runner close, which is what ten quiet minutes does in real use
       idleTimeoutMs: 3_000,
     });

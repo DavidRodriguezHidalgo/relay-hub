@@ -53,6 +53,7 @@ async function expectClearOfTheSendBox(page: Page, header: { y: number; height: 
 test('the session header stays at the top of the panel while the conversation scrolls under it', async () => {
   const app = await launchWithLongTranscript(60);
   const page = await app.firstWindow();
+  await page.getByRole('button', { name: 'Sesiones' }).click(); // the window opens on the office floor
   await page.getByLabel('Show stale').check(); // the fixture's cwd does not exist here
   await page.getByText('Add tests for the zero-rate case').click();
 
@@ -99,6 +100,7 @@ test('the session header stays at the top of the panel while the conversation sc
 test('a session with no pull request simply leaves it out of the header', async () => {
   const app = await launchWithLongTranscript(60, { pr: false });
   const page = await app.firstWindow();
+  await page.getByRole('button', { name: 'Sesiones' }).click(); // the window opens on the office floor
   await page.getByLabel('Show stale').check();
   await page.getByText('Add tests for the zero-rate case').click();
 
@@ -118,6 +120,7 @@ test('a session with no pull request simply leaves it out of the header', async 
 test('the pinned header stays one line on a narrow window, and still clears the send box', async () => {
   const app = await launchWithLongTranscript(60);
   const page = await app.firstWindow();
+  await page.getByRole('button', { name: 'Sesiones' }).click(); // the window opens on the office floor
   await page.setViewportSize({ width: 900, height: 600 });
   await page.getByLabel('Show stale').check();
   await page.getByText('Add tests for the zero-rate case').click();

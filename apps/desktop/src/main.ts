@@ -1,7 +1,9 @@
-import { app, BrowserWindow, dialog, Notification, safeStorage, shell } from 'electron';
+import { app, BrowserWindow, dialog, Notification, shell } from 'electron';
+import type { MeetingsState } from '@relay/shared';
 import { applyCheckout, downloadRelease, inspectCheckout, repoFromPackage } from '@relay/engine';
 import { existsSync, readFileSync } from 'node:fs';
-import { writeFile } from 'node:fs/promises';
+import { readFile, rm, writeFile } from 'node:fs/promises';
+import { randomUUID } from 'node:crypto';
 import { ipcMain } from 'electron';
 import { IPC } from '@relay/shared';
 import { execFile } from 'node:child_process';
@@ -11,12 +13,22 @@ import { join } from 'node:path';
 import { RelayEngine } from '@relay/engine';
 import { registerEngineIpc } from './ipc';
 import { loadWhenServing } from './dev-server-load';
+import { createCalendarReader } from './calendar-reader';
+import { meetingNotification } from './meeting-notification';
+import { createTray } from './tray';
+import { calendarAlert, trayTitle } from './calendar-status';
 import { startCrashReporting, reportingChoice, setReportingChoice } from './telemetry';
-import { TelegramService } from './telegram-service';
 
 // MAIN_WINDOW_VITE_DEV_SERVER_URL and MAIN_WINDOW_VITE_NAME are declared by forge.env.d.ts.
 
 let engine: RelayEngine | null = null;
+// Notifications stay referenced until clicked or closed; Electron drops the handlers of collected ones.
+const liveNotifications = new Set<Notification>();
+
+/** A bundled file: in the app's Resources folder when packaged, under apps/desktop when run from the checkout. */
+function bundledFile(checkoutPath: string, name: string): string {
+  return app.isPackaged ? join(process.resourcesPath, name) : join(__dirname, '..', '..', checkoutPath, name);
+}
 
 /**
  * Crash reporting starts before anything else, because a failure during startup is exactly the
@@ -68,6 +80,14 @@ function showDockIcon(): void {
   if (existsSync(icon)) app.dock.setIcon(icon);
 }
 
+function showWindow(): void {
+  const win = BrowserWindow.getAllWindows()[0];
+  if (!win) return createWindow();
+  if (win.isMinimized()) win.restore();
+  win.show();
+  win.focus();
+}
+
 function createWindow(): void {
   const win = new BrowserWindow({
     width: 1400,
@@ -86,38 +106,71 @@ function createWindow(): void {
   }
 }
 
+/** Shows a notification that runs `onClick` when clicked, kept referenced until clicked or closed. */
+function notify(title: string, body: string, onClick: () => void): void {
+  const notification = new Notification({ title, body });
+  const release = () => liveNotifications.delete(notification);
+  notification.on('click', () => {
+    release();
+    onClick();
+  });
+  notification.on('close', release);
+  liveNotifications.add(notification);
+  notification.show();
+}
+
+/** Meeting reminders, the menu bar line and the lost-calendar warning; called before the first read can answer. */
+function watchMeetings(current: RelayEngine): void {
+  current.onReminder((reminder) => {
+    const { title, body } = meetingNotification(reminder, new Date());
+    const { link } = reminder.meeting;
+    notify(title, body, () => {
+      if (link) void shell.openExternal(link);
+      else showWindow();
+    });
+  });
+  const tray = createTray({ icon: bundledFile('assets', 'trayTemplate.png'), onOpen: showWindow, onQuit: () => app.quit() });
+  let armed = true;
+  const show = (state: MeetingsState) => {
+    tray.setTitle(trayTitle(state));
+    const alert = calendarAlert(armed, state);
+    armed = alert.armed;
+    if (alert.notify) {
+      notify('Relay Hub no puede ver tu calendario', 'Activa RelayCalendar en Ajustes del Sistema → Privacidad y seguridad → Calendarios', showWindow);
+    }
+  };
+  show(current.meetings());
+  current.onMeetings(show);
+}
+
 async function start(): Promise<void> {
+  const runCommand = promisify(execFile);
   engine = await RelayEngine.start({
     projectsDir: process.env.RELAY_PROJECTS_DIR ?? join(homedir(), '.claude', 'projects'),
     dbPath: join(app.getPath('userData'), 'relay.db'),
-    orchestratorDir: join(app.getPath('userData'), 'orchestrator'),
     updates: releasesFor(app),
+    // transcripts of the removed central chat
+    hiddenCwds: [join(app.getPath('userData'), 'orchestrator')],
+    readCalendar: createCalendarReader({
+      helperApp: bundledFile('native/build', 'RelayCalendar.app'),
+      exec: async (cmd, args, timeoutMs) => {
+        await runCommand(cmd, args, { timeout: timeoutMs, killSignal: 'SIGKILL' });
+      },
+      readFile: (path) => readFile(path, 'utf8'),
+      removeFile: (path) => rm(path, { force: true }),
+      tempFile: () => join(app.getPath('temp'), `relay-calendar-${randomUUID()}.json`),
+    }),
   });
+  watchMeetings(engine);
   engine.onError((err) => console.error('[relay] indexing problem:', err.message));
   registerEngineIpc(engine);
   // unsigned builds cannot install over themselves, so this fetches the build and shows it
   // a working copy updates by pulling; a packaged build by being replaced
-  const runCommand = promisify(execFile);
   const checkoutDir = app.getAppPath();
   const run = async (cmd: string, args: string[], cwd: string) => {
     const { stdout } = await runCommand(cmd, args, { cwd, timeout: 300_000, maxBuffer: 16 * 1024 * 1024 });
     return { stdout };
   };
-  // The bridge is the app's, not the engine's: the token lives here, and an app with no token
-  // never starts anything, never polls, and never reports a problem it does not have.
-  // A chat binding itself is the one moment where a mistake matters, so it is said out loud
-  // rather than only sitting in Settings: if that was not you, unpair and revoke the token.
-  const telegram = new TelegramService(engine, app.getPath('userData'), safeStorage, ({ chatId, name }) =>
-    new Notification({
-      title: 'Relay Hub: Telegram paired',
-      body: `${name} (chat ${chatId}) can now drive Relay. If that was not you, unpair in Settings and revoke the bot token.`,
-    }).show(),
-  );
-  await telegram.startIfConfigured();
-  ipcMain.handle(IPC.telegramStatus, () => telegram.status());
-  ipcMain.handle(IPC.setTelegramToken, (_event, token: string | null) => telegram.setToken(token));
-  ipcMain.handle(IPC.unpairTelegram, () => telegram.unpair());
-  ipcMain.handle(IPC.telegramTest, () => telegram.test());
   ipcMain.handle(IPC.crashReports, () => reportingChoice(app.getPath('userData')) === 'yes');
   // only the choice is written: the SDK cannot be started once the app is ready, so it is read
   // at the next launch rather than re-initialised into an error of its own
@@ -154,10 +207,6 @@ async function start(): Promise<void> {
   engine.onEvent((event) => {
     if (event.type === 'approval') {
       new Notification({ title: 'Relay Hub: approval needed', body: event.approval.summary }).show();
-    } else if (event.type === 'bulk' && event.run.status === 'finished') {
-      const done = event.run.rows.filter((r) => r.status === 'done').length;
-      const errors = event.run.rows.filter((r) => r.status === 'error').length;
-      new Notification({ title: 'Relay Hub: bulk run finished', body: `${done} done, ${errors} error${errors === 1 ? '' : 's'}` }).show();
     } else if (event.type === 'pr-event') {
       const title = engine?.listSessions().find((s) => s.id === event.sessionId)?.title ?? event.sessionId;
       new Notification({ title: `Relay Hub: ${event.event.summary}`, body: title }).show();
@@ -165,6 +214,7 @@ async function start(): Promise<void> {
       new Notification({ title: 'Relay Hub: session error', body: event.error ?? 'unknown error' }).show();
     }
   });
+  if (app.isPackaged) app.setLoginItemSettings({ openAtLogin: true });
   showDockIcon();
   createWindow();
   app.on('activate', () => {

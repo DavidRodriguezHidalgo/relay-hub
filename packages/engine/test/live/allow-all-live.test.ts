@@ -30,7 +30,6 @@ describe.skipIf(!sessionId)('allow-all against a real session', () => {
     const engine = await RelayEngine.start({
       projectsDir: join(homedir(), '.claude', 'projects'),
       dbPath: join(root, 'relay.db'),
-      orchestratorDir: join(root, 'orch'),
     });
     const events: RunnerEvent[] = [];
     engine.onEvent((e) => events.push(e));

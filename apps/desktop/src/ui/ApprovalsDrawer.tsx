@@ -8,7 +8,7 @@ interface Props {
   onOpenSession: (id: string) => void;
 }
 
-/** Every pending approval across sessions; lives under the orchestrator column. */
+/** Every pending approval across sessions; lives in the middle column. */
 export function ApprovalsDrawer({ approvals, sessions, onDecide, onOpenSession }: Props) {
   if (approvals.length === 0) return null;
   const title = (id: string) => sessions.find((s) => s.id === id)?.title ?? id;

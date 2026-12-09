@@ -17,7 +17,6 @@ const WORDS = [
 const TIPS = [
   'Press / in the box below to run one of this session’s commands.',
   'Shift+Enter starts a new line; Enter sends.',
-  'Take over stops the Claude that has a session open elsewhere.',
   'Steer reaches a running turn; queue waits for it to finish.',
   'Watch PR wakes this session when its checks fail or someone reviews it.',
 ];

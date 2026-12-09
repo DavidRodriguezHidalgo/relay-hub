@@ -16,7 +16,7 @@ const entry = (uuid: string, text: string): TranscriptEntry => ({
   uuid, role: 'assistant', timestamp: '2026-09-20T00:00:00.000Z', isSidechain: false, isMeta: false,
   blocks: [{ kind: 'text', text }],
 });
-const live = (uuid: string, text: string): LiveEntry => ({ ...entry(uuid, text), origin: 'orchestrator' });
+const live = (uuid: string, text: string): LiveEntry => ({ ...entry(uuid, text), origin: 'watch:ci_failed' });
 const approval: PendingApproval = {
   id: 'ap1', sessionId: 'a', toolName: 'Bash', input: { command: 'git push --force' }, summary: 'git push --force',
   reason: 'destructive-git', cwd: '/repo', createdAt: '2026-09-23T00:00:00.000Z',
@@ -24,7 +24,7 @@ const approval: PendingApproval = {
 
 const base = {
   session, showSidechain: false, onToggleSidechain: vi.fn(), onDecide: vi.fn(), onSend: vi.fn(), onInterrupt: vi.fn(),
-  devTools: true, watch: null, onWatch: vi.fn(), onUnwatch: vi.fn(), notice: null, commands: [] as Invocable[], heldElsewhere: null as 'busy' | 'idle' | null, onTakeOver: vi.fn(), onAside: vi.fn(), models: [] as ModelChoice[], queue: [] as QueuedMessage[], standing: null, accomplished: null, stopping: false, onSetModel: vi.fn(), collision: null as Collision | null, onNewWorktree: vi.fn(), onDismissCollision: vi.fn(),
+  devTools: true, watch: null, onWatch: vi.fn(), onUnwatch: vi.fn(), notice: null, commands: [] as Invocable[], heldElsewhere: null as 'busy' | 'idle' | null, onAside: vi.fn(), models: [] as ModelChoice[], queue: [] as QueuedMessage[], standing: null, accomplished: null, stopping: false, onSetModel: vi.fn(), collision: null as Collision | null, onNewWorktree: vi.fn(), onDismissCollision: vi.fn(),
 };
 
 const commands = [
@@ -184,7 +184,7 @@ describe('SessionPanel', () => {
     expect(screen.getByText('from file')).toBeInTheDocument();
     expect(screen.queryByText('dup')).not.toBeInTheDocument();
     expect(screen.getByText('streamed')).toBeInTheDocument();
-    expect(screen.getByText('orchestrator')).toBeInTheDocument();
+    expect(screen.getByText('watch:ci_failed')).toBeInTheDocument();
   });
 
   it.each([
@@ -311,22 +311,10 @@ describe('SessionPanel', () => {
     expect(onSend).not.toHaveBeenCalled();
     expect(box).toHaveValue('/review ');
   });
-  it('offers to take over a session another Claude has open, and only acts on the second press', async () => {
-    const onTakeOver = vi.fn();
-    renderPanel({ heldElsewhere: 'busy', onTakeOver });
-    await userEvent.click(screen.getByRole('button', { name: 'Take over' }));
-    expect(onTakeOver).not.toHaveBeenCalled();
-    await userEvent.click(screen.getByRole('button', { name: /^Confirm/ }));
-    expect(onTakeOver).toHaveBeenCalledTimes(1);
-  });
-
-  it('says nothing about taking over when nobody else has the session', () => {
-    renderPanel({ heldElsewhere: null });
-    expect(screen.queryByRole('button', { name: 'Take over' })).not.toBeInTheDocument();
-  });
-  it('offers to take over even without the send box, since that is the only way through', () => {
+  it('says another Claude has the session open, without a way to take it over', () => {
     renderPanel({ heldElsewhere: 'idle', devTools: false });
-    expect(screen.getByRole('button', { name: 'Take over' })).toBeInTheDocument();
+    expect(screen.getByText(/Another Claude has this session open/)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Take over' })).not.toBeInTheDocument();
   });
   it('says it is working while the session runs, and stops when it is idle', () => {
     const { rerender } = render(
@@ -493,10 +481,10 @@ describe('SessionPanel instruction queue', () => {
   });
 
   it('shows what is still waiting to be answered, and who sent it', () => {
-    renderPanel({ queue: [msg({ id: 'a' }), msg({ id: 'b', text: 'and this', origin: 'orchestrator' })] });
+    renderPanel({ queue: [msg({ id: 'a' }), msg({ id: 'b', text: 'and this', origin: 'watch:ci_failed' })] });
     expect(screen.getByText(/2 instructions waiting/)).toBeInTheDocument();
     expect(screen.getByText(/do the thing/)).toBeInTheDocument();
-    expect(screen.getByText('orchestrator')).toBeInTheDocument();
+    expect(screen.getByText('watch:ci_failed')).toBeInTheDocument();
   });
 
   it('keeps an instruction that was never answered on screen, marked as lost', () => {

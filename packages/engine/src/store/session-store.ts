@@ -1,5 +1,5 @@
 import { DatabaseSync } from 'node:sqlite';
-import type { BulkRun, PrWatch, SessionSummary, Todo } from '@relay/shared';
+import type { PrWatch, SessionSummary } from '@relay/shared';
 import type { PrSnapshot } from '../pr/snapshot';
 
 export interface CachedSession {
@@ -9,8 +9,6 @@ export interface CachedSession {
 }
 
 type Row = { file_path: string; mtime_ms: number; size: number; summary: string };
-
-const BULK_RUNS_ON_DISK = 50;
 
 /** Persists parsed session summaries keyed by transcript path, with the file signature used to skip re-parsing. */
 export class SessionStore {
@@ -26,10 +24,8 @@ export class SessionStore {
         summary text not null
       );
       create table if not exists meta (key text primary key, value text not null);
-      create table if not exists bulk_runs (id text primary key, created_at text not null, run text not null);
       create table if not exists pr_watches (id text primary key, created_at text not null, watch text not null, snapshot text);
       create table if not exists allowed_patterns (session_id text not null, pattern_key text not null, primary key (session_id, pattern_key));
-      create table if not exists todos (id text primary key, created_at text not null, todo text not null);
     `);
   }
 
@@ -59,24 +55,6 @@ export class SessionStore {
     }
   }
 
-  allTodos(): Todo[] {
-    const rows = this.db.prepare('select todo from todos order by created_at').all() as { todo: string }[];
-    return rows.map((r) => JSON.parse(r.todo) as Todo);
-  }
-
-  putTodo(todo: Todo): void {
-    this.db
-      .prepare(
-        `insert into todos (id, created_at, todo) values (?, ?, ?)
-         on conflict(id) do update set todo = excluded.todo`,
-      )
-      .run(todo.id, todo.createdAt, JSON.stringify(todo));
-  }
-
-  removeTodo(id: string): void {
-    this.db.prepare('delete from todos where id = ?').run(id);
-  }
-
   /** Every meta value whose key starts with `prefix`, keyed by the rest of the key. */
   metaByPrefix(prefix: string): Map<string, string> {
     const rows = this.db.prepare('select key, value from meta where key like ?').all(`${prefix}%`) as {
@@ -100,25 +78,6 @@ export class SessionStore {
         .prepare('insert into meta (key, value) values (?, ?) on conflict(key) do update set value = excluded.value')
         .run(key, value);
     }
-  }
-
-  saveBulkRun(run: BulkRun): void {
-    this.db
-      .prepare(
-        'insert into bulk_runs (id, created_at, run) values (?, ?, ?) on conflict(id) do update set run = excluded.run',
-      )
-      .run(run.id, run.createdAt, JSON.stringify(run));
-    this.db
-      .prepare('delete from bulk_runs where id not in (select id from bulk_runs order by created_at desc limit ?)')
-      .run(BULK_RUNS_ON_DISK);
-  }
-
-  /** Newest first. */
-  loadBulkRuns(limit: number): BulkRun[] {
-    const rows = this.db.prepare('select run from bulk_runs order by created_at desc limit ?').all(limit) as {
-      run: string;
-    }[];
-    return rows.map((r) => JSON.parse(r.run) as BulkRun);
   }
 
   saveWatch(watch: PrWatch, snapshot: PrSnapshot | null): void {

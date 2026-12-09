@@ -1,8 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { act, fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { IPC, NO_TELEGRAM, type RelayApi, type RunnerEvent, type SessionSummary } from '@relay/shared';
+import { IPC, type RelayApi, type RunnerEvent, type SessionSummary } from '@relay/shared';
 import { App } from './App';
+
+/** The window opens on the office floor; the session view is behind the header's toggle. */
+const openSessions = async () => userEvent.click(await screen.findByRole('button', { name: 'Sesiones' }));
 
 const s = (over: Partial<SessionSummary>): SessionSummary => ({
   id: 'x', filePath: '/f', cwd: '/c', cwdExists: true, repo: 'repo', branch: 'main', title: 'T',
@@ -29,19 +32,13 @@ describe('App', () => {
       send: vi.fn().mockResolvedValue('msg-1'),
       interrupt: vi.fn().mockResolvedValue(undefined),
       decide: vi.fn().mockResolvedValue(undefined),
-      runState: vi.fn().mockResolvedValue({ states: {}, approvals: [], bulkRuns: [], watches: [], gh: { state: 'ok' }, external: {}, queue: {} }),
+      runState: vi.fn().mockResolvedValue({ states: {}, approvals: [], watches: [], gh: { state: 'ok' }, external: {}, queue: {} }),
       onRunnerEvent: vi.fn(() => () => undefined),
-      orchestratorSend: vi.fn().mockResolvedValue('o-1'),
-      orchestratorInterrupt: vi.fn().mockResolvedValue(undefined),
-      orchestratorHistory: vi.fn().mockResolvedValue([]),
-      bulkConfirm: vi.fn().mockResolvedValue(undefined),
-      bulkCancel: vi.fn().mockResolvedValue(undefined),
       watchCreate: vi.fn(),
       watchDelete: vi.fn().mockResolvedValue(undefined),
       listProjects: vi.fn().mockResolvedValue([{ name: 'factorial', root: '/code/factorial', sessions: 2 }]),
       createSession: vi.fn().mockResolvedValue({ sessionId: 'n1', cwd: '/code/factorial-worktrees/feat-x' }),
       listCommands: vi.fn().mockResolvedValue([{ name: 'review', description: 'Review the diff', argumentHint: '[pr]' }]),
-      takeOver: vi.fn().mockResolvedValue([4242]),
       pathForFile: vi.fn(() => '/shots/a.png'),
       settings: vi.fn().mockResolvedValue({ allowAllActions: false, newSessionModel: null, claudeDefaultModel: null, claudeSettingsPath: '/home/.claude/settings.json' }),
       setNewSessionModel: vi.fn().mockResolvedValue(undefined),
@@ -62,20 +59,11 @@ describe('App', () => {
       updateMode: vi.fn().mockResolvedValue('packaged'),
       checkoutPlan: vi.fn().mockResolvedValue({ kind: 'up-to-date' as const, reason: null, branch: 'main', upstream: 'origin/main', commits: [], needsInstall: false }),
       applyCheckout: vi.fn().mockResolvedValue({ pulled: [], installed: false, error: null }),
-      listTodos: vi.fn().mockResolvedValue([]),
-      createTodo: vi.fn().mockResolvedValue([]),
-      updateTodo: vi.fn().mockResolvedValue([]),
-      deleteTodo: vi.fn().mockResolvedValue([]),
-      moveTodo: vi.fn().mockResolvedValue([]),
-      launchTodo: vi.fn().mockResolvedValue({ sessionId: 'new', todos: [] }),
       screenshots: vi.fn().mockResolvedValue([]),
-      attachTodo: vi.fn().mockResolvedValue({ mode: 'steer', todos: [] }),
-      detachTodo: vi.fn().mockResolvedValue([]),
       contextUse: vi.fn().mockResolvedValue(null),
-      telegramStatus: vi.fn().mockResolvedValue(NO_TELEGRAM),
-      setTelegramToken: vi.fn().mockResolvedValue(NO_TELEGRAM),
-      unpairTelegram: vi.fn().mockResolvedValue(NO_TELEGRAM),
-      telegramTest: vi.fn().mockResolvedValue(undefined),
+      meetings: vi.fn().mockResolvedValue({ access: 'unavailable', next: null, leadMinutes: 5, error: null }),
+      onMeetingsChanged: vi.fn(() => () => undefined),
+      setMeetingLeadMinutes: vi.fn(),
     };
     Object.assign(window, { relay });
   });
@@ -84,8 +72,21 @@ describe('App', () => {
     Reflect.deleteProperty(window, 'relay');
   });
 
+  it('opens on the office floor and toggles to the sessions and back', async () => {
+    render(<App />);
+    expect(await screen.findByRole('heading', { name: /Sala de reuniones/ })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: /Tu mesa/ })).toBeInTheDocument();
+    expect(screen.getByText('Nada pendiente')).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: /Zona de agentes/ })).toBeInTheDocument();
+    await openSessions();
+    expect(await screen.findByText('Alpha')).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Oficina' }));
+    expect(screen.getByRole('heading', { name: /Sala de reuniones/ })).toBeInTheDocument();
+  });
+
   it("offers the selected session's own commands when the user types a slash", async () => {
     render(<App />);
+    await openSessions();
     await userEvent.click(await screen.findByText('Alpha'));
     expect(relay.listCommands).toHaveBeenCalledWith('a');
     await userEvent.click(screen.getByPlaceholderText('Send to this session'));
@@ -98,56 +99,6 @@ describe('App', () => {
     expect(relay.listCommands).toHaveBeenLastCalledWith('b');
   });
 
-  it('loads the orchestrator history, sends from the chat, and shows orchestrator entries only in the chat', async () => {
-    let emit: ((e: RunnerEvent) => void) | null = null;
-    relay.onRunnerEvent.mockImplementation((l: (e: RunnerEvent) => void) => {
-      emit = l;
-      return () => undefined;
-    });
-    render(<App />);
-    await userEvent.click(await screen.findByText('Alpha'));
-    expect(relay.orchestratorHistory).toHaveBeenCalledTimes(1);
-    await userEvent.type(screen.getByPlaceholderText('Ask Relay…'), 'hello{Enter}');
-    expect(relay.orchestratorSend).toHaveBeenCalledWith('hello');
-    await act(async () => {
-      emit!({
-        type: 'entry',
-        sessionId: 'orchestrator',
-        entry: {
-          uuid: 'o1', role: 'assistant', timestamp: '2026-09-23T00:00:00.000Z', isSidechain: false, isMeta: false,
-          blocks: [{ kind: 'text', text: 'Two sessions are running.' }], origin: 'user',
-        },
-      });
-    });
-    expect(screen.getByLabelText('Orchestrator')).toHaveTextContent('Two sessions are running.');
-    expect(screen.getByLabelText('Session panel')).not.toHaveTextContent('Two sessions are running.');
-  });
-
-  it('shows a proposed bulk run as a plan card and confirms it', async () => {
-    let emit: ((e: RunnerEvent) => void) | null = null;
-    relay.onRunnerEvent.mockImplementation((l: (e: RunnerEvent) => void) => {
-      emit = l;
-      return () => undefined;
-    });
-    render(<App />);
-    await screen.findByText('Alpha');
-    await act(async () => {
-      emit!({
-        type: 'bulk',
-        run: {
-          id: 'r1', createdAt: '2026-09-23T12:00:00.000Z', mode: 'steer', status: 'proposed',
-          rows: [
-            { sessionId: 'a', title: 'Alpha', branch: null, prompt: 'rebase', status: 'proposed', detail: null },
-            { sessionId: 'b', title: 'Beta', branch: null, prompt: 'rebase', status: 'proposed', detail: null },
-          ],
-        },
-      });
-    });
-    expect(screen.getByLabelText('Orchestrator')).toHaveTextContent('Plan: 2 sessions');
-    await userEvent.click(screen.getByRole('button', { name: 'Run on 2 sessions' }));
-    expect(relay.bulkConfirm).toHaveBeenCalledWith('r1', ['a', 'b']);
-  });
-
   it('Watch PR asks the engine, shows a failure, and a gh outage shows a banner', async () => {
     let emit: ((e: RunnerEvent) => void) | null = null;
     relay.onRunnerEvent.mockImplementation((l: (e: RunnerEvent) => void) => {
@@ -156,6 +107,7 @@ describe('App', () => {
     });
     relay.watchCreate.mockRejectedValue(new Error('No pull request found for session "Alpha" (branch main)'));
     render(<App />);
+    await openSessions();
     await userEvent.click(await screen.findByText('Alpha'));
     await userEvent.click(screen.getByRole('button', { name: 'Watch PR' }));
     expect(relay.watchCreate).toHaveBeenCalledWith('a');
@@ -177,6 +129,7 @@ describe('App', () => {
       return () => undefined;
     });
     render(<App />);
+    await openSessions();
     await userEvent.click(await screen.findByText('Alpha'));
     await act(async () => {
       emit!({
@@ -202,12 +155,13 @@ describe('App', () => {
     let resolveSnapshot!: (v: unknown) => void;
     relay.runState.mockReturnValue(new Promise((r) => (resolveSnapshot = r)));
     render(<App />);
+    await openSessions();
     await userEvent.click(await screen.findByText('Alpha'));
     await act(async () => {
       emit!({ type: 'state', sessionId: 'a', state: 'running', error: null });
     });
     await act(async () => {
-      resolveSnapshot({ states: { a: { state: 'idle', error: null } }, approvals: [], bulkRuns: [], watches: [], gh: { state: 'ok' }, external: {}, queue: {} });
+      resolveSnapshot({ states: { a: { state: 'idle', error: null } }, approvals: [], watches: [], gh: { state: 'ok' }, external: {}, queue: {} });
     });
     expect(screen.getByLabelText('Session panel')).toHaveTextContent('running');
   });
@@ -219,6 +173,7 @@ describe('App', () => {
       return () => undefined;
     });
     render(<App />);
+    await openSessions();
     await userEvent.click(await screen.findByText('Alpha'));
     await act(async () => {
       for (let i = 0; i < 520; i += 1) {
@@ -231,6 +186,7 @@ describe('App', () => {
 
   it('New session opens the form and creates through the engine', async () => {
     render(<App />);
+    await openSessions();
     await screen.findByText('Alpha');
     await userEvent.click(screen.getByRole('button', { name: 'New session' }));
     await userEvent.selectOptions(await screen.findByLabelText('Project'), '/code/factorial');
@@ -243,6 +199,7 @@ describe('App', () => {
 
   it('re-fetches the transcript only when the selected session itself changed', async () => {
     render(<App />);
+    await openSessions();
     await userEvent.click(await screen.findByText('Alpha'));
     expect(relay.getTranscript).toHaveBeenCalledTimes(1);
 
@@ -266,6 +223,7 @@ describe('App', () => {
       return () => undefined;
     });
     render(<App />);
+    await openSessions();
     await userEvent.click(await screen.findByText('Alpha'));
     const liveEntry = (uuid: string, text: string) => ({
       uuid, role: 'assistant' as const, timestamp: '2026-09-23T00:00:00.000Z', isSidechain: false, isMeta: false,
@@ -290,6 +248,7 @@ describe('App', () => {
     });
     relay.getTranscript.mockResolvedValue([entry('e1')]);
     render(<App />);
+    await openSessions();
     await userEvent.click(await screen.findByText('Alpha'));
     const panel = screen.getByLabelText('Session panel');
     await screen.findByText('e1');
@@ -317,12 +276,14 @@ describe('App', () => {
   });
   it('gives the window a strip to drag it by', async () => {
     const { container } = render(<App />);
+    await openSessions();
     await screen.findByText('Alpha');
     expect(container.querySelector('.titlebar')).toBeInTheDocument();
   });
 
   it('widens the session list and keeps that width for next time', async () => {
     render(<App />);
+    await openSessions();
     await screen.findByText('Alpha');
     const divider = screen.getByRole('separator', { name: 'Resize list column' });
     divider.focus();
@@ -346,6 +307,7 @@ describe('App', () => {
           }),
     );
     render(<App />);
+    await openSessions();
     await userEvent.click(await screen.findByText('Alpha'));
     expect(await screen.findByText('belongs to Alpha')).toBeInTheDocument();
 
@@ -358,6 +320,7 @@ describe('App', () => {
 
   it('opens settings, switches the theme, and shows when everything is allowed', async () => {
     render(<App />);
+    await openSessions();
     await screen.findByText('Alpha');
     await userEvent.click(screen.getByRole('button', { name: 'Settings' }));
     const dialog = screen.getByRole('dialog', { name: 'Settings' });
@@ -379,17 +342,29 @@ describe('App', () => {
   it('says plainly when the process behind the window is older than the window', async () => {
     relay.channels.mockResolvedValue(Object.values(IPC).filter((c) => c !== IPC.setAllowAllActions));
     render(<App />);
+    await openSessions();
     expect(await screen.findByRole('alert')).toHaveTextContent(/newer than the app process.*Restart/);
+  });
+
+  it('does not count push channels, which main sends and never handles, as missing', async () => {
+    const push: string[] = [IPC.sessionsChanged, IPC.runnerEvent, IPC.meetingsChanged];
+    relay.channels.mockResolvedValue(Object.values(IPC).filter((c) => !push.includes(c)));
+    render(<App />);
+    await openSessions();
+    await waitFor(() => expect(relay.channels).toHaveBeenCalled());
+    expect(screen.queryByText(/newer than the app process/)).not.toBeInTheDocument();
   });
 
   it('treats a process that cannot even list its channels as older too', async () => {
     relay.channels.mockRejectedValue(new Error("No handler registered for 'relay:channels'"));
     render(<App />);
+    await openSessions();
     expect(await screen.findByRole('alert')).toHaveTextContent(/Restart the app/);
   });
   it('points at a newer release as soon as it starts', async () => {
     relay.checkForUpdate.mockResolvedValue({ current: '0.1.0', latest: '0.2.0', newer: true, url: 'https://github.com/o/r/releases/tag/v0.2.0', notes: 'x', publishedAt: null, assetUrl: null, assetName: null, error: null });
     render(<App />);
+    await openSessions();
     expect(await screen.findByText(/Relay Hub 0\.2\.0 is available/)).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Open the release' })).toHaveAttribute('href', 'https://github.com/o/r/releases/tag/v0.2.0');
   });
@@ -401,6 +376,7 @@ describe('App', () => {
       return () => undefined;
     });
     render(<App />);
+    await openSessions();
     await userEvent.click(await screen.findByText('Alpha'));
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
 
@@ -411,53 +387,8 @@ describe('App', () => {
   it('still puts the app process first, since nothing works until it restarts', async () => {
     relay.channels.mockResolvedValue(Object.values(IPC).filter((c) => c !== IPC.sessionStatus));
     render(<App />);
+    await openSessions();
     expect(await screen.findByRole('alert')).toHaveTextContent(/Restart the app/);
-  });
-  const todo = (over: Record<string, unknown> = {}) => ({
-    id: 't1', title: 'Add error monitoring', notes: '', project: null, branch: null,
-    sessionId: null, done: false, createdAt: '2026-09-25T12:54:01.593Z', launchedAt: null, ...over,
-  });
-
-  it('shows what the store already holds when the window opens', async () => {
-    relay.listTodos.mockResolvedValue([todo()]);
-    render(<App />);
-    expect(await screen.findByText('Add error monitoring')).toBeInTheDocument();
-  });
-
-  it('reflects a todo the chat added, without the panel asking again', async () => {
-    let emit: ((e: RunnerEvent) => void) | null = null;
-    relay.onRunnerEvent.mockImplementation((l: (e: RunnerEvent) => void) => { emit = l; return () => undefined; });
-    relay.listTodos.mockResolvedValue([]);
-    render(<App />);
-    await screen.findByText('Alpha');
-    expect(screen.queryByText('Set up CI in github')).not.toBeInTheDocument();
-    await act(async () => { emit!({ type: 'todos', todos: [todo({ id: 't2', title: 'Set up CI in github' })] }); });
-    expect(screen.getByText('Set up CI in github')).toBeInTheDocument();
-  });
-
-  it('reflects a todo the chat completed or removed', async () => {
-    let emit: ((e: RunnerEvent) => void) | null = null;
-    relay.onRunnerEvent.mockImplementation((l: (e: RunnerEvent) => void) => { emit = l; return () => undefined; });
-    relay.listTodos.mockResolvedValue([todo()]);
-    render(<App />);
-    await screen.findByText('Add error monitoring');
-    await act(async () => { emit!({ type: 'todos', todos: [] }); });
-    expect(screen.queryByText('Add error monitoring')).not.toBeInTheDocument();
-  });
-
-  it('does not put the answer on screen itself: the engine event is what updates it', async () => {
-    let emit: ((e: RunnerEvent) => void) | null = null;
-    relay.onRunnerEvent.mockImplementation((l: (e: RunnerEvent) => void) => { emit = l; return () => undefined; });
-    relay.listTodos.mockResolvedValue([]);
-    relay.createTodo.mockResolvedValue([todo({ title: 'typed in the panel' })]);
-    render(<App />);
-    await screen.findByText('Alpha');
-    await userEvent.type(screen.getByLabelText('What needs doing'), 'typed in the panel{Enter}');
-    expect(relay.createTodo).toHaveBeenCalledWith({ title: 'typed in the panel' });
-    // the panel shows it when the engine says so, which is the same moment the chat would learn of it
-    expect(screen.queryByText('typed in the panel')).not.toBeInTheDocument();
-    await act(async () => { emit!({ type: 'todos', todos: [todo({ title: 'typed in the panel' })] }); });
-    expect(screen.getByText('typed in the panel')).toBeInTheDocument();
   });
 });
 
@@ -474,12 +405,11 @@ describe('App collisions', () => {
       getTranscript: vi.fn().mockResolvedValue([]),
       onSessionsChanged: vi.fn(() => () => undefined),
       send: vi.fn(), interrupt: vi.fn(), decide: vi.fn(),
-      runState: vi.fn().mockResolvedValue({ states: {}, approvals: [], bulkRuns: [], watches: [], gh: { state: 'ok' }, external: {}, queue: {} }),
+      runState: vi.fn().mockResolvedValue({ states: {}, approvals: [], watches: [], gh: { state: 'ok' }, external: {}, queue: {} }),
       onRunnerEvent: vi.fn(() => () => undefined),
-      orchestratorSend: vi.fn(), orchestratorInterrupt: vi.fn(), orchestratorHistory: vi.fn().mockResolvedValue([]),
-      bulkConfirm: vi.fn(), bulkCancel: vi.fn(), watchCreate: vi.fn(), watchDelete: vi.fn(),
+      watchCreate: vi.fn(), watchDelete: vi.fn(),
       listProjects: vi.fn().mockResolvedValue([]), createSession: vi.fn(),
-      listCommands: vi.fn().mockResolvedValue([]), takeOver: vi.fn(),
+      listCommands: vi.fn().mockResolvedValue([]),
       settings: vi.fn().mockResolvedValue({ allowAllActions: false, newSessionModel: null, claudeDefaultModel: null, claudeSettingsPath: '/home/.claude/settings.json' }), setAllowAllActions: vi.fn(),
       setNewSessionModel: vi.fn().mockResolvedValue(undefined), accountUsage: vi.fn(async () => ({ available: false, plan: null, windows: [], checkedAt: null })),
       newSessionModel: vi.fn(async () => ({ id: null, resolvedModel: null, source: 'unknown' })),
@@ -495,20 +425,11 @@ describe('App collisions', () => {
       updateMode: vi.fn().mockResolvedValue('packaged'),
       checkoutPlan: vi.fn().mockResolvedValue({ kind: 'up-to-date' as const, reason: null, branch: 'main', upstream: 'origin/main', commits: [], needsInstall: false }),
       applyCheckout: vi.fn().mockResolvedValue({ pulled: [], installed: false, error: null }),
-      listTodos: vi.fn().mockResolvedValue([]),
-      createTodo: vi.fn().mockResolvedValue([]),
-      updateTodo: vi.fn().mockResolvedValue([]),
-      deleteTodo: vi.fn().mockResolvedValue([]),
-      moveTodo: vi.fn().mockResolvedValue([]),
-      launchTodo: vi.fn().mockResolvedValue({ sessionId: 'new', todos: [] }),
       screenshots: vi.fn().mockResolvedValue([]),
-      attachTodo: vi.fn().mockResolvedValue({ mode: 'steer', todos: [] }),
-      detachTodo: vi.fn().mockResolvedValue([]),
       contextUse: vi.fn().mockResolvedValue(null),
-      telegramStatus: vi.fn().mockResolvedValue(NO_TELEGRAM),
-      setTelegramToken: vi.fn().mockResolvedValue(NO_TELEGRAM),
-      unpairTelegram: vi.fn().mockResolvedValue(NO_TELEGRAM),
-      telegramTest: vi.fn().mockResolvedValue(undefined),
+      meetings: vi.fn().mockResolvedValue({ access: 'unavailable', next: null, leadMinutes: 5, error: null }),
+      onMeetingsChanged: vi.fn(() => () => undefined),
+      setMeetingLeadMinutes: vi.fn(),
     };
     Object.assign(window, { relay });
   });
@@ -517,6 +438,7 @@ describe('App collisions', () => {
 
   it('warns as soon as a session sharing its directory is opened', async () => {
     render(<App />);
+    await openSessions();
     await userEvent.click(await screen.findByText('Alpha'));
     const warning = await screen.findByRole('alert');
     expect(warning).toHaveTextContent(/same directory/i);
