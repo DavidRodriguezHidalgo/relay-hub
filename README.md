@@ -22,7 +22,7 @@ minute, so a moved meeting shows up as soon as your Mac has synced it.
 reviews someone asked you for, and the questions and permission requests of your agents. You
 answer a question or a permission right there; a PR opens on GitHub. Two limits: a review asked
 of one of your teams, rather than of you, is not listed; and a red check counts only if the
-repository requires it to merge, or any red check counts when the repository requires none.
+repository requires it to merge, or any red check counts when none of its checks is a required one.
 
 **Zona de agentes** (the agents' area) has a seat per agent, with its Jira issue and what it is
 doing: starting, working, needs you, done, stuck, interrupted or merged. Click a seat to see the

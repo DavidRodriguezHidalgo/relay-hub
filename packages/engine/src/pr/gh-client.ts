@@ -49,7 +49,7 @@ const DESK_QUERY = `query($mine: String!, $review: String!) {
 
 /** The checks on the head commit of PR `i`, each saying whether that PR requires it. */
 const checksOf = (i: number) => `pr${i}: repository(owner: $o${i}, name: $r${i}) { pullRequest(number: $n${i}) {
-    commits(last: 1) { nodes { commit { statusCheckRollup { contexts(first: 100) { nodes {
+    commits(last: 1) { nodes { commit { oid statusCheckRollup { contexts(first: 100) { nodes {
       __typename
       ... on CheckRun { name conclusion isRequired(pullRequestNumber: $n${i}) checkSuite { workflowRun { workflow { name } } } }
       ... on StatusContext { context state isRequired(pullRequestNumber: $n${i}) }
@@ -74,7 +74,7 @@ type GqlContext = {
   state?: string;
   isRequired?: boolean;
 };
-type GqlChecks = { pullRequest: { commits: { nodes: { commit: { statusCheckRollup: { contexts: { nodes: GqlContext[] } } | null } }[] } } | null } | null;
+type GqlChecks = { pullRequest: { commits: { nodes: { commit: { oid: string; statusCheckRollup: { contexts: { nodes: GqlContext[] } } | null } }[] } } | null } | null;
 
 const isFailingContext = (c: GqlContext) =>
   isFailingConclusion((c.__typename === 'StatusContext' ? c.state : c.conclusion) ?? null);
@@ -164,14 +164,15 @@ export class ExecGhClient implements GhClient {
       if (!commit || !state || !isFailingConclusion(state) || pr.mergeStateStatus === 'CLEAN' || pr.mergeStateStatus === 'UNSTABLE') return [];
       return [{ pr, headOid: commit.oid }];
     });
-    const checks = await this.requiredChecks(candidates.map(({ pr }) => pr));
+    const heads = await this.requiredChecks(candidates.map(({ pr }) => pr));
     const failing: DeskPr[] = candidates.flatMap(({ pr, headOid }, i) => {
-      const contexts = checks[i] ?? [];
+      // the follow-up reads the head as it is now, so a push between the two queries keeps the key and the checks on one commit
+      const { oid = headOid, contexts = [] } = heads[i] ?? {};
       const red = contexts.filter(isFailingContext);
       // a repo that requires no check counts every red one
       const counted = contexts.some((c) => c.isRequired) ? red.filter((c) => c.isRequired) : red;
       if (counted.length === 0) return [];
-      return [{ kind: 'ci-failed' as const, ...base(pr), headOid, failingChecks: counted.map(checkName).sort() }];
+      return [{ kind: 'ci-failed' as const, ...base(pr), headOid: oid, failingChecks: counted.map(checkName).sort() }];
     });
     const review: DeskPr[] = data.review.nodes.map((pr) => ({
       kind: 'review-requested' as const, ...base(pr), headOid: '', failingChecks: [],
@@ -179,8 +180,8 @@ export class ExecGhClient implements GhClient {
     return [...failing, ...review];
   }
 
-  /** The checks on each PR's head commit, in the order given, in one query. */
-  private async requiredChecks(prs: GqlPr[]): Promise<GqlContext[][]> {
+  /** Each PR's head commit and its checks, in the order given, in one query. */
+  private async requiredChecks(prs: GqlPr[]): Promise<({ oid: string; contexts: GqlContext[] } | null)[]> {
     if (prs.length === 0) return [];
     const params = prs.map((_, i) => `$o${i}: String!, $r${i}: String!, $n${i}: Int!`).join(', ');
     const query = `query(${params}) {\n  ${prs.map((_, i) => checksOf(i)).join('\n  ')}\n}`;
@@ -191,6 +192,9 @@ export class ExecGhClient implements GhClient {
     const { data } = JSON.parse(await this.run(['api', 'graphql', '-f', `query=${query}`, ...vars])) as {
       data: Record<string, GqlChecks>;
     };
-    return prs.map((_, i) => data[`pr${i}`]?.pullRequest?.commits.nodes[0]?.commit.statusCheckRollup?.contexts.nodes ?? []);
+    return prs.map((_, i) => {
+      const commit = data[`pr${i}`]?.pullRequest?.commits.nodes[0]?.commit;
+      return commit ? { oid: commit.oid, contexts: commit.statusCheckRollup?.contexts.nodes ?? [] } : null;
+    });
   }
 }

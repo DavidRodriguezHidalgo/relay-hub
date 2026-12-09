@@ -60,7 +60,7 @@ describe('ExecGhClient.deskPrs', () => {
     number: 9, url: 'https://github.com/o/r/pull/9', title: 'Theirs', repository: { nameWithOwner: 'o/r' }, author: { login: 'ana' },
   };
   /** Answers the search with `m` and `r`, and the follow-up with the contexts of each PR it asks about, in order. */
-  const gh = (m: unknown[], r: unknown[] = [], checks: unknown[][] = [], followUpFails = false) => {
+  const gh = (m: unknown[], r: unknown[] = [], checks: unknown[][] = [], followUpFails = false, followUpOid?: string) => {
     const calls: string[][] = [];
     const run: RunGh = async (args) => {
       calls.push(args);
@@ -69,7 +69,7 @@ describe('ExecGhClient.deskPrs', () => {
       }
       if (followUpFails) throw new Error('gh api graphql failed: HTTP 502');
       return JSON.stringify({ data: Object.fromEntries(checks.map((nodes, i) => [
-        `pr${i}`, { pullRequest: { commits: { nodes: [{ commit: { statusCheckRollup: { contexts: { nodes } } } }] } } },
+        `pr${i}`, { pullRequest: { commits: { nodes: [{ commit: { ...(followUpOid ? { oid: followUpOid } : {}), statusCheckRollup: { contexts: { nodes } } } }] } } },
       ])) });
     };
     return { run, calls };
@@ -140,6 +140,12 @@ describe('ExecGhClient.deskPrs', () => {
 
   it('rejects with the gh message when gh fails', async () => {
     await expect(new ExecGhClient(fake({}).run).deskPrs('me')).rejects.toThrow(/gh api graphql/);
+  });
+
+  it('keys a red PR to the head commit the follow-up read, so a push between the two queries keeps the key and the checks together', async () => {
+    const { run } = gh([mine()], [], [[test]], false, 'def');
+    const [pr] = await new ExecGhClient(run).deskPrs('me');
+    expect(pr?.headOid).toBe('def');
   });
 
   it('rejects when the follow-up about required checks fails', async () => {
