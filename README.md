@@ -20,7 +20,9 @@ minute, so a moved meeting shows up as soon as your Mac has synced it.
 
 **Tu mesa** (your desk) holds everything waiting on you: pull requests of yours with red CI,
 reviews someone asked you for, and the questions and permission requests of your agents. You
-answer a question or a permission right there; a PR opens on GitHub.
+answer a question or a permission right there; a PR opens on GitHub. Two limits: a review asked
+of one of your teams, rather than of you, is not listed; and a red check counts only if the
+repository requires it to merge, or any red check counts when the repository requires none.
 
 **Zona de agentes** (the agents' area) has a seat per agent, with its Jira issue and what it is
 doing: starting, working, needs you, done, stuck, interrupted or merged. Click a seat to see the
@@ -183,9 +185,11 @@ pnpm --filter @relay/desktop test:e2e     # package the app and drive it with Pl
 The end-to-end tests launch the app with stand-ins for `gh`, `acli` and the calendar helper
 (`apps/desktop/e2e/fixtures/bin`), a temporary data folder and home folder,
 `GIT_ALLOW_PROTOCOL=file` so git cannot fetch, and `RELAY_NO_AGENT_RUNTIME=1`, which stops Relay
-from starting Claude Code. They never reach your GitHub, Jira, Claude account, `~/.claude` or
-calendar. The GIF above is recorded the same way, with demo agents instead of real
-ones; it needs `ffmpeg` and writes `docs/media/office.gif`:
+from starting Claude Code. They never touch your GitHub account, Jira, Claude account,
+`~/.claude` or calendar; the one request that leaves the machine is the update notice asking
+GitHub's public releases API, without signing in, whether a newer version exists. The GIF
+above is recorded the same way, with demo agents instead of real ones; it needs `ffmpeg` and
+writes `docs/media/office.gif`:
 
 ```sh
 RECORD_README_GIF=1 pnpm --filter @relay/desktop test:e2e readme-gif
