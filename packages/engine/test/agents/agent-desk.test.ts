@@ -36,6 +36,13 @@ describe('AgentDesk', () => {
     expect(() => desk.create(issue(), null, 'b')).not.toThrow();
   });
 
+  it('still counts a merged agent as active', () => {
+    const desk = new AgentDesk(new SessionStore(':memory:'), clock());
+    const a = desk.create(issue(), null, 'b');
+    desk.update(a.id, { state: 'merged' });
+    expect(() => desk.create(issue(), null, 'b')).toThrow('FCT-1 ya tiene un agente');
+  });
+
   it('update bumps updatedAt and finds agents by session', () => {
     const desk = new AgentDesk(new SessionStore(':memory:'), clock());
     const a = desk.create(issue(), null, 'b');

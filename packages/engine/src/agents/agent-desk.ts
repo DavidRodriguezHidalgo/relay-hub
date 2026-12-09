@@ -3,7 +3,6 @@ import { randomUUID } from 'node:crypto';
 import type { Agent, AgentState, AgentWait } from '@relay/shared';
 import type { SessionStore } from '../store/session-store';
 
-const INACTIVE: AgentState[] = ['retired', 'merged'];
 const IN_FLIGHT: AgentState[] = ['starting', 'working', 'needs-you'];
 
 const waitId = (w: AgentWait): string => (w.kind === 'question' ? w.question.id : w.approval.id);
@@ -32,9 +31,9 @@ export class AgentDesk extends EventEmitter<{ changed: [Agent[]] }> {
     return this.agents.find((a) => a.sessionId === sessionId) ?? null;
   }
 
-  /** The agent on `issueKey` that has not been retired or merged. */
+  /** The agent on `issueKey` that has not been retired. */
   activeFor(issueKey: string): Agent | null {
-    return this.agents.find((a) => a.issueKey === issueKey && !INACTIVE.includes(a.state)) ?? null;
+    return this.agents.find((a) => a.issueKey === issueKey && a.state !== 'retired') ?? null;
   }
 
   create(issue: { key: string; summary: string }, note: string | null, branch: string): Agent {
