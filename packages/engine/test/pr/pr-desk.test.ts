@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import type { DeskPr } from '@relay/shared';
 import type { GhClient } from '../../src/pr/gh-client';
 import { PrDesk, deskKey } from '../../src/pr/pr-desk';
@@ -111,13 +111,19 @@ describe('PrDesk', () => {
     expect(JSON.parse(store.getMeta('prDesk.seen')!)).toEqual([deskKey(red())]);
   });
 
-  it('a throwing alert listener is not recorded as a gh error', async () => {
+  it('a throwing listener neither fails the poll, nor is recorded as a gh error, nor stops other listeners', async () => {
     const { gh, desk } = setup();
     gh.prs = [];
     await desk.poll();
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {});
     desk.on('alert', () => { throw new Error('listener bug'); });
+    const alerts: unknown[] = [];
+    desk.on('alert', (pr) => alerts.push(pr));
     gh.prs = [red()];
-    await expect(desk.poll()).rejects.toThrow('listener bug');
+    await expect(desk.poll()).resolves.toBeUndefined();
+    expect(alerts).toEqual([red()]);
+    expect(error).toHaveBeenCalled();
+    error.mockRestore();
     expect(desk.state().error).toBeNull();
     expect(desk.state().prs).toEqual([red()]);
   });

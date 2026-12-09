@@ -13,7 +13,9 @@ export interface PrDeskOptions { gh: GhClient; store: SessionStore; intervalMs?:
 export const deskKey = (pr: DeskPr): string => (pr.kind === 'ci-failed' ? `ci:${pr.url}@${pr.headOid}` : `review:${pr.url}`);
 
 /** Polls `gh` for the PRs that need the user, and alerts on each one not already alerted. */
-export class PrDesk extends EventEmitter<{ state: [PrDeskState]; alert: [DeskPr] }> {
+type DeskEvents = { state: [PrDeskState]; alert: [DeskPr] };
+
+export class PrDesk extends EventEmitter<DeskEvents> {
   private readonly gh: GhClient;
   private readonly store: SessionStore;
   private readonly intervalMs: number;
@@ -65,11 +67,22 @@ export class PrDesk extends EventEmitter<{ state: [PrDeskState]; alert: [DeskPr]
       fresh = seen ? prs.filter((pr) => !seen.has(deskKey(pr))) : [];
     } catch (err) {
       this.current = { ...this.current, error: err instanceof Error ? err.message : String(err) };
-      this.emit('state', this.state());
+      this.emitSafely('state', this.state());
       return;
     }
-    this.emit('state', this.state());
-    for (const pr of fresh) this.emit('alert', pr);
+    this.emitSafely('state', this.state());
+    for (const pr of fresh) this.emitSafely('alert', pr);
+  }
+
+  /** Calls every listener even when one throws, so one bad listener cannot stop the others or the poll. */
+  private emitSafely<K extends keyof DeskEvents>(event: K, ...args: DeskEvents[K]): void {
+    for (const listener of this.rawListeners(event) as ((...a: DeskEvents[K]) => void)[]) {
+      try {
+        listener(...args);
+      } catch (err) {
+        console.error(`PR desk ${event} listener failed`, err);
+      }
+    }
   }
 
   /** The alerted keys, or null when none are stored or the stored value is unreadable. */
