@@ -123,7 +123,7 @@ export function App() {
   }, []);
 
   useEffect(() => {
-    const push: string[] = [IPC.sessionsChanged, IPC.runnerEvent, IPC.meetingsChanged];
+    const push: string[] = [IPC.sessionsChanged, IPC.runnerEvent, IPC.meetingsChanged, IPC.agentsChanged, IPC.focusAgent];
     const wanted = Object.values(IPC).filter((c) => !push.includes(c));
     window.relay.channels().then(
       (have) => {

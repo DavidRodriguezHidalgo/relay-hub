@@ -22,13 +22,13 @@ const preload = readFileSync(fileURLToPath(new URL('./preload.ts', import.meta.u
 const invoked = [...preload.matchAll(/ipcRenderer\.invoke\(IPC\.(\w+)/g)].map((m) => IPC[m[1] as keyof typeof IPC]);
 
 /** Broadcast from main to the window; nobody invokes these. */
-const BROADCAST = new Set<string>([IPC.sessionsChanged, IPC.runnerEvent, IPC.meetingsChanged]);
+const BROADCAST = new Set<string>([IPC.sessionsChanged, IPC.runnerEvent, IPC.meetingsChanged, IPC.agentsChanged, IPC.focusAgent]);
 
 /** Handled in main.ts rather than by the engine: it needs the filesystem and Finder. */
 const IN_MAIN = new Set<string>(MAIN_CHANNELS);
 
 describe('engine IPC', () => {
-  const engine = { onSessionsChanged: () => () => undefined, onEvent: () => () => undefined, onMeetings: () => () => undefined } as unknown as RelayEngine;
+  const engine = { onSessionsChanged: () => () => undefined, onEvent: () => () => undefined, onMeetings: () => () => undefined, onAgents: () => () => undefined } as unknown as RelayEngine;
   const dispose = registerEngineIpc(engine);
 
   it('registers a handler for every channel the preload invokes', () => {

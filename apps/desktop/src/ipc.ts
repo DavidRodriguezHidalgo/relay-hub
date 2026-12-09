@@ -42,6 +42,16 @@ export function registerEngineIpc(engine: RelayEngine): () => void {
     IPC.contextUse,
     IPC.meetings,
     IPC.setMeetingLeadMinutes,
+    IPC.issues,
+    IPC.agents,
+    IPC.agentWaits,
+    IPC.launchAgent,
+    IPC.feedback,
+    IPC.resumeAgent,
+    IPC.answerAgentWait,
+    IPC.retireAgent,
+    IPC.deleteAgentWorktree,
+    IPC.setAgentRepo,
   ];
   const handle = (channel: string, fn: (...args: never[]) => unknown) => {
     ipcMain.handle(channel, (event, ...args) => {
@@ -78,6 +88,16 @@ export function registerEngineIpc(engine: RelayEngine): () => void {
   handle(IPC.contextUse, (sessionId: string) => engine.contextUse(sessionId));
   handle(IPC.meetings, () => engine.meetings());
   handle(IPC.setMeetingLeadMinutes, (minutes: number) => engine.setMeetingLeadMinutes(minutes));
+  handle(IPC.issues, () => engine.issues());
+  handle(IPC.agents, () => engine.agents());
+  handle(IPC.agentWaits, () => engine.agentWaits());
+  handle(IPC.launchAgent, (issueKey: string, note: string | null) => engine.launchAgent(issueKey, note));
+  handle(IPC.feedback, (agentId: string, text: string) => engine.feedback(agentId, text));
+  handle(IPC.resumeAgent, (agentId: string) => engine.resumeAgent(agentId));
+  handle(IPC.answerAgentWait, (waitId: string, answer: Parameters<RelayEngine['answerAgentWait']>[1]) => engine.answerAgentWait(waitId, answer));
+  handle(IPC.retireAgent, (agentId: string) => engine.retireAgent(agentId));
+  handle(IPC.deleteAgentWorktree, (agentId: string) => engine.deleteAgentWorktree(agentId));
+  handle(IPC.setAgentRepo, (path: string | null) => engine.setAgentRepo(path));
   handle(IPC.createSession, (req: { project: string; branch: string; prompt: string; inPlace?: boolean }) =>
     engine.createSession({ ...req, origin: 'user' }),
   );
@@ -89,6 +109,7 @@ export function registerEngineIpc(engine: RelayEngine): () => void {
     engine.onSessionsChanged((sessions) => broadcast(IPC.sessionsChanged, sessions)),
     engine.onEvent((event) => broadcast(IPC.runnerEvent, event)),
     engine.onMeetings((state) => broadcast(IPC.meetingsChanged, state)),
+    engine.onAgents((agents) => broadcast(IPC.agentsChanged, { agents, waits: engine.agentWaits() })),
   ];
 
   return () => {

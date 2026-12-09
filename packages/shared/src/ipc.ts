@@ -10,6 +10,8 @@ import type { TranscriptEntry } from './transcript';
 import type { Screenshot } from './shots';
 import type { ContextUse } from './context';
 import type { MeetingsState } from './meetings';
+import type { Agent, AgentWait } from './agents';
+import type { IssuesState } from './jira';
 
 export const IPC = {
   listSessions: 'relay:listSessions',
@@ -49,6 +51,19 @@ export const IPC = {
   meetings: 'relay:meetings',
   meetingsChanged: 'relay:meetingsChanged',
   setMeetingLeadMinutes: 'relay:setMeetingLeadMinutes',
+  issues: 'relay:issues',
+  agents: 'relay:agents',
+  agentWaits: 'relay:agentWaits',
+  agentsChanged: 'relay:agentsChanged',
+  focusAgent: 'relay:focusAgent',
+  launchAgent: 'relay:launchAgent',
+  feedback: 'relay:feedback',
+  resumeAgent: 'relay:resumeAgent',
+  answerAgentWait: 'relay:answerAgentWait',
+  retireAgent: 'relay:retireAgent',
+  deleteAgentWorktree: 'relay:deleteAgentWorktree',
+  setAgentRepo: 'relay:setAgentRepo',
+  pickAgentRepo: 'relay:pickAgentRepo',
 } as const;
 
 /**
@@ -65,6 +80,7 @@ export const MAIN_CHANNELS: readonly string[] = [
   IPC.applyCheckout,
   IPC.crashReports,
   IPC.setCrashReports,
+  IPC.pickAgentRepo,
 ];
 
 export interface SendRequest {
@@ -127,6 +143,28 @@ export interface RelayApi {
   onMeetingsChanged(listener: (state: MeetingsState) => void): () => void;
   /** Whole minutes from 1 to 30; anything else is refused. */
   setMeetingLeadMinutes(minutes: number): Promise<void>;
+  /** The user's open Jira issues; a failure comes back in `error`. */
+  issues(): Promise<IssuesState>;
+  agents(): Promise<Agent[]>;
+  agentWaits(): Promise<AgentWait[]>;
+  /** Fires on any change to the agents or to what they are waiting on. */
+  onAgentsChanged(listener: (state: { agents: Agent[]; waits: AgentWait[] }) => void): () => void;
+  /** A notification was clicked: the window should show this agent. */
+  onFocusAgent(listener: (agentId: string) => void): () => void;
+  /** Resolves with the agent, which may already be `stuck`; rejects without a repo or when the issue has an agent. */
+  launchAgent(issueKey: string, note: string | null): Promise<Agent>;
+  feedback(agentId: string, text: string): Promise<void>;
+  resumeAgent(agentId: string): Promise<void>;
+  answerAgentWait(
+    waitId: string,
+    answer: { kind: 'question'; answers: Record<string, string> } | { kind: 'approval'; decision: ApprovalDecision },
+  ): Promise<void>;
+  retireAgent(agentId: string): Promise<void>;
+  deleteAgentWorktree(agentId: string): Promise<void>;
+  /** Null forgets the repo; anything else must be a git checkout. */
+  setAgentRepo(path: string | null): Promise<void>;
+  /** Opens a folder picker; the path, or null when cancelled. Does not save it. */
+  pickAgentRepo(): Promise<string | null>;
   /** The absolute path of a dropped file, which the renderer cannot read for itself. */
   pathForFile(file: File): string;
 }

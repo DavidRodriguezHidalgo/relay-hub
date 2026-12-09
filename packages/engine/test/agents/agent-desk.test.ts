@@ -107,4 +107,14 @@ describe('AgentDesk', () => {
     desk.update(a.id, { state: 'working' });
     expect(seen.map((l) => l.map((x) => x.state))).toEqual([['starting'], ['working']]);
   });
+
+  it('emits changed when a wait is removed, so a listener sees the waits that are left', () => {
+    const desk = new AgentDesk(new SessionStore(':memory:'), clock());
+    const a = desk.create(issue(), null, 'b');
+    desk.addWait(wait('q1', a.id));
+    let seen = 0;
+    desk.on('changed', () => seen++);
+    desk.removeWait('q1');
+    expect(seen).toBe(1);
+  });
 });

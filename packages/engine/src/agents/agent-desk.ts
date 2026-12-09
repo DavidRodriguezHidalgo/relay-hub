@@ -75,5 +75,6 @@ export class AgentDesk extends EventEmitter<{ changed: [Agent[]] }> {
 
   removeWait(id: string): void {
     this.store.deleteWait(id);
+    this.emit('changed', this.list());
   }
 }

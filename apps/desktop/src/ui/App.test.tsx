@@ -64,6 +64,19 @@ describe('App', () => {
       meetings: vi.fn().mockResolvedValue({ access: 'unavailable', next: null, leadMinutes: 5, error: null }),
       onMeetingsChanged: vi.fn(() => () => undefined),
       setMeetingLeadMinutes: vi.fn(),
+      issues: vi.fn().mockResolvedValue({ issues: [], error: null }),
+      agents: vi.fn().mockResolvedValue([]),
+      agentWaits: vi.fn().mockResolvedValue([]),
+      onAgentsChanged: vi.fn(() => () => undefined),
+      onFocusAgent: vi.fn(() => () => undefined),
+      launchAgent: vi.fn(),
+      feedback: vi.fn(),
+      resumeAgent: vi.fn(),
+      answerAgentWait: vi.fn(),
+      retireAgent: vi.fn(),
+      deleteAgentWorktree: vi.fn(),
+      setAgentRepo: vi.fn(),
+      pickAgentRepo: vi.fn(),
     };
     Object.assign(window, { relay });
   });
@@ -430,6 +443,19 @@ describe('App collisions', () => {
       meetings: vi.fn().mockResolvedValue({ access: 'unavailable', next: null, leadMinutes: 5, error: null }),
       onMeetingsChanged: vi.fn(() => () => undefined),
       setMeetingLeadMinutes: vi.fn(),
+      issues: vi.fn().mockResolvedValue({ issues: [], error: null }),
+      agents: vi.fn().mockResolvedValue([]),
+      agentWaits: vi.fn().mockResolvedValue([]),
+      onAgentsChanged: vi.fn(() => () => undefined),
+      onFocusAgent: vi.fn(() => () => undefined),
+      launchAgent: vi.fn(),
+      feedback: vi.fn(),
+      resumeAgent: vi.fn(),
+      answerAgentWait: vi.fn(),
+      retireAgent: vi.fn(),
+      deleteAgentWorktree: vi.fn(),
+      setAgentRepo: vi.fn(),
+      pickAgentRepo: vi.fn(),
     };
     Object.assign(window, { relay });
   });
