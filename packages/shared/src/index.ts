@@ -7,10 +7,6 @@ export type {
   ApprovalDecision,
   ApprovalReason,
   ExternalSessions,
-  GhStatus,
-  PrEvent,
-  PrEventKind,
-  PrWatch,
   DeliveryMode,
   LiveEntry,
   MessageOrigin,
@@ -20,7 +16,6 @@ export type {
   RunState,
   SessionState,
 } from './runner';
-export type { SendRequest } from './ipc';
 export type { CheckoutPlan, CheckoutResult, UpdateCheck, UpdateMode } from './updates';
 export type { ModelChoice, NewSessionModel, RelaySettings } from './models';
 export { RECOMMENDED_MODEL_ID, newSessionModelSentence, newSessionModelIsTrouble } from './models';
@@ -37,5 +32,7 @@ export type { AccountUsage, UsageWindow, UsageLevel } from './usage';
 export { usageLevel, pressingWindow, usageSentence, resetWording, USAGE_NOTABLE, USAGE_TIGHT, USAGE_CRITICAL } from './usage';
 export type { CalendarEvent, Meeting, CalendarAccess, MeetingsState, MeetingReminder } from './meetings';
 export { clockTime, minutesUntil } from './meetings';
+export type { ConnectionCheck, ConnectionsState } from './connections';
 export type { Agent, AgentState, AgentWait } from './agents';
 export type { IssuesState, JiraIssue, JiraIssueDetail } from './jira';
+export type { DeskPr, PrDeskState } from './prs';

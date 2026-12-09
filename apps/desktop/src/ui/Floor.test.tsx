@@ -29,6 +29,7 @@ function renderFloor(over: Partial<Parameters<typeof Floor>[0]> = {}) {
   return render(
     <Floor
       meetings={null}
+      prs={null}
       approvals={[]}
       sessions={[session]}
       onDecide={vi.fn()}
@@ -55,6 +56,19 @@ describe('Floor', () => {
   it('says nothing is pending when Tu mesa is empty', () => {
     renderFloor();
     expect(screen.getByText('Nada pendiente')).toBeInTheDocument();
+  });
+
+  it('does not say nothing is pending while a PR needs you', () => {
+    const pr = { kind: 'review-requested' as const, repo: 'demo/relay', number: 9, url: 'u', title: 'Add export', author: 'ana', headOid: '', failingChecks: [] };
+    renderFloor({ prs: { prs: [pr], error: null, checkedAt: null } });
+    expect(screen.queryByText('Nada pendiente')).not.toBeInTheDocument();
+    expect(screen.getByRole('region', { name: 'Tu mesa' })).toHaveTextContent('demo/relay#9');
+  });
+
+  it('does not say nothing is pending while GitHub cannot be read', () => {
+    renderFloor({ prs: { prs: [], error: 'gh: not logged in', checkedAt: null } });
+    expect(screen.queryByText('Nada pendiente')).not.toBeInTheDocument();
+    expect(screen.getByRole('region', { name: 'Tu mesa' })).toHaveTextContent('No se pudo leer GitHub');
   });
 
   it('the ＋ seat opens the issue picker', async () => {
@@ -97,6 +111,7 @@ describe('Floor', () => {
     rerender(
       <Floor
         meetings={null}
+        prs={null}
         approvals={[]}
         sessions={[session]}
         onDecide={vi.fn()}

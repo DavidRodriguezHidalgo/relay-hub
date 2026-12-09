@@ -26,12 +26,9 @@ describe('App', () => {
         listeners.push(l);
         return () => undefined;
       }),
-      send: vi.fn().mockResolvedValue('msg-1'),
-      interrupt: vi.fn().mockResolvedValue(undefined),
       decide: vi.fn().mockResolvedValue(undefined),
-      runState: vi.fn().mockResolvedValue({ states: {}, approvals: [], questions: [], watches: [], gh: { state: 'ok' }, external: {}, queue: {} }),
+      runState: vi.fn().mockResolvedValue({ states: {}, approvals: [], questions: [], external: {}, queue: {} }),
       onRunnerEvent: vi.fn(() => () => undefined),
-      createSession: vi.fn().mockResolvedValue({ sessionId: 'n1', cwd: '/code/factorial-worktrees/feat-x' }),
       settings: vi.fn().mockResolvedValue({ allowAllActions: false, newSessionModel: null, claudeDefaultModel: null, claudeSettingsPath: '/home/.claude/settings.json' }),
       setNewSessionModel: vi.fn().mockResolvedValue(undefined),
         accountUsage: vi.fn(async () => ({ available: false, plan: null, windows: [], checkedAt: null })),
@@ -48,6 +45,13 @@ describe('App', () => {
       applyCheckout: vi.fn().mockResolvedValue({ pulled: [], installed: false, error: null }),
       meetings: vi.fn().mockResolvedValue({ access: 'unavailable', next: null, leadMinutes: 5, error: null }),
       onMeetingsChanged: vi.fn(() => () => undefined),
+      prs: vi.fn().mockResolvedValue({ prs: [], error: null, checkedAt: null }),
+      connections: vi.fn().mockResolvedValue({
+        calendar: { ok: true, detail: 'Acceso concedido' },
+        gh: { ok: true, detail: 'Sesión iniciada' },
+        acli: { ok: true, detail: 'Sesión iniciada' },
+      }),
+      onPrsChanged: vi.fn(() => () => undefined),
       setMeetingLeadMinutes: vi.fn(),
       issues: vi.fn().mockResolvedValue({ issues: [], error: null }),
       agents: vi.fn().mockResolvedValue([]),
@@ -84,21 +88,52 @@ describe('App', () => {
     expect(container.querySelector('.titlebar')).toBeInTheDocument();
   });
 
+  it('checks the connections when Settings opens, and again only on request', async () => {
+    render(<App />);
+    expect(relay.connections).not.toHaveBeenCalled();
+    await userEvent.click(screen.getByRole('button', { name: 'Ajustes' }));
+    expect(await screen.findAllByText('Sesión iniciada')).toHaveLength(2);
+    expect(relay.connections).toHaveBeenCalledTimes(1);
+    await userEvent.click(screen.getByRole('button', { name: 'Comprobar de nuevo' }));
+    expect(relay.connections).toHaveBeenCalledTimes(2);
+  });
+
+  it('says so when the connection check fails, and a retry replaces it', async () => {
+    relay.connections.mockRejectedValueOnce(new Error('boom'));
+    render(<App />);
+    await userEvent.click(screen.getByRole('button', { name: 'Ajustes' }));
+    expect(await screen.findByText('No se pudo comprobar las conexiones')).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Comprobar de nuevo' }));
+    expect(await screen.findAllByText('Sesión iniciada')).toHaveLength(2);
+    expect(screen.queryByText('No se pudo comprobar las conexiones')).not.toBeInTheDocument();
+  });
+
+  it('does not start a second check while one is running', async () => {
+    let resolve!: (v: unknown) => void;
+    relay.connections.mockReturnValueOnce(new Promise((r) => (resolve = r)));
+    render(<App />);
+    await userEvent.click(screen.getByRole('button', { name: 'Ajustes' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Cerrar' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Ajustes' }));
+    expect(relay.connections).toHaveBeenCalledTimes(1);
+    resolve({ calendar: { ok: true, detail: 'x' }, gh: { ok: true, detail: 'x' }, acli: { ok: true, detail: 'x' } });
+  });
+
   it('opens settings, switches the theme, and shows when everything is allowed', async () => {
     render(<App />);
-    await userEvent.click(screen.getByRole('button', { name: 'Settings' }));
-    const dialog = screen.getByRole('dialog', { name: 'Settings' });
+    await userEvent.click(screen.getByRole('button', { name: 'Ajustes' }));
+    const dialog = screen.getByRole('dialog', { name: 'Ajustes' });
     expect(dialog).toBeInTheDocument();
 
-    await userEvent.click(screen.getByRole('radio', { name: 'Light' }));
+    await userEvent.click(screen.getByRole('radio', { name: 'Claro' }));
     expect(document.documentElement.dataset.theme).toBe('light');
     expect(localStorage.getItem('relay.theme')).toBe('light');
 
-    await userEvent.click(screen.getByRole('checkbox', { name: /Allow all actions/ }));
+    await userEvent.click(screen.getByRole('checkbox', { name: /Permitir todas las acciones/ }));
     expect(relay.setAllowAllActions).toHaveBeenCalledWith(true);
-    expect(await screen.findByText(/allowing every action/)).toBeInTheDocument();
+    expect(await screen.findByText(/permitiendo todas las acciones/)).toBeInTheDocument();
 
-    await userEvent.click(screen.getByRole('button', { name: 'Turn off' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Desactivar' }));
     expect(relay.setAllowAllActions).toHaveBeenLastCalledWith(false);
     localStorage.clear();
     delete document.documentElement.dataset.theme;
@@ -106,7 +141,7 @@ describe('App', () => {
   it('says plainly when the process behind the window is older than the window', async () => {
     relay.channels.mockResolvedValue(Object.values(IPC).filter((c) => c !== IPC.setAllowAllActions));
     render(<App />);
-    expect(await screen.findByRole('alert')).toHaveTextContent(/newer than the app process.*Restart/);
+    expect(await screen.findByRole('alert')).toHaveTextContent(/más nueva que el proceso de la app.*Reinicia/);
   });
 
   it('does not count push channels, which main sends and never handles, as missing', async () => {
@@ -114,19 +149,19 @@ describe('App', () => {
     relay.channels.mockResolvedValue(Object.values(IPC).filter((c) => !push.includes(c)));
     render(<App />);
     await waitFor(() => expect(relay.channels).toHaveBeenCalled());
-    expect(screen.queryByText(/newer than the app process/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/más nueva que el proceso de la app/)).not.toBeInTheDocument();
   });
 
   it('treats a process that cannot even list its channels as older too', async () => {
     relay.channels.mockRejectedValue(new Error("No handler registered for 'relay:channels'"));
     render(<App />);
-    expect(await screen.findByRole('alert')).toHaveTextContent(/Restart the app/);
+    expect(await screen.findByRole('alert')).toHaveTextContent(/Reinicia la app/);
   });
   it('points at a newer release as soon as it starts', async () => {
     relay.checkForUpdate.mockResolvedValue({ current: '0.1.0', latest: '0.2.0', newer: true, url: 'https://github.com/o/r/releases/tag/v0.2.0', notes: 'x', publishedAt: null, assetUrl: null, assetName: null, error: null });
     render(<App />);
-    expect(await screen.findByText(/Relay Hub 0\.2\.0 is available/)).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: 'Open the release' })).toHaveAttribute('href', 'https://github.com/o/r/releases/tag/v0.2.0');
+    expect(await screen.findByText(/Relay Hub 0\.2\.0 está disponible/)).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Abrir la versión' })).toHaveAttribute('href', 'https://github.com/o/r/releases/tag/v0.2.0');
   });
 
   it('selects the agent a notification click names', async () => {
@@ -154,7 +189,7 @@ describe('App', () => {
     relay.pickAgentRepo.mockResolvedValue('/code/factorial');
     relay.setAgentRepo.mockResolvedValue(undefined);
     render(<App />);
-    await userEvent.click(await screen.findByRole('button', { name: 'Settings' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Ajustes' }));
     await userEvent.click(screen.getByRole('button', { name: 'Elegir carpeta…' }));
     expect(relay.setAgentRepo).toHaveBeenCalledWith('/code/factorial');
     expect(await screen.findByText('/code/factorial')).toBeInTheDocument();

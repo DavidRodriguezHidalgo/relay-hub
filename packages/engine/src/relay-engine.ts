@@ -3,7 +3,7 @@ import { access, realpath, stat } from 'node:fs/promises';
 import { basename, isAbsolute, join, resolve } from 'node:path';
 import { existsSync, readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
-import { type ApprovalDecision, type PrEvent, type PrWatch, type SessionState, type DeliveryMode, type MessageOrigin, type RunnerEvent, type RunState, type SessionSummary, type TranscriptEntry, type UpdateCheck, type ModelChoice, type AccountUsage, type SessionFailure, type NewSessionModel, type RelaySettings, type MeetingReminder, type MeetingsState, type Agent, type AgentWait, type IssuesState } from '@relay/shared';
+import { type ApprovalDecision, type DeskPr, type PrDeskState, type SessionState, type DeliveryMode, type MessageOrigin, type RunnerEvent, type RunState, type SessionSummary, type TranscriptEntry, type UpdateCheck, type ModelChoice, type AccountUsage, type SessionFailure, type NewSessionModel, type RelaySettings, type MeetingReminder, type MeetingsState, type ConnectionsState, type Agent, type AgentWait, type IssuesState } from '@relay/shared';
 import { MeetingWatcher, type ReadCalendar } from './meetings/meeting-watcher';
 import { ApprovalQueue } from './approvals/approval-queue';
 import { QuestionQueue } from './questions/question-queue';
@@ -15,7 +15,8 @@ import { agentBranch, agentPrompt } from './agents/agent-prompt';
 import { turnOutcome } from './agents/turn-outcome';
 import { JiraClient } from './jira/jira-client';
 import { ExecGhClient, type GhClient } from './pr/gh-client';
-import { PrWatcher } from './pr/pr-watcher';
+import { PrDesk } from './pr/pr-desk';
+import { checkConnections, execRunCommand, type RunCommand } from './connections/connections';
 import type { AgentClient } from './runner/agent-client';
 import { SdkAgentClient } from './runner/sdk-agent-client';
 import { SessionBusyError } from './runner/session-busy-error';
@@ -104,7 +105,8 @@ export interface RelayEngineOptions {
   idleTimeoutMs?: number;
   registry?: SessionRegistry;
   gh?: GhClient;
-  prPollIntervalMs?: number;
+  /** How often to look for PRs that need the user. */
+  prDeskPollMs?: number;
   worktrees?: Worktrees;
   /** How often to look for sessions open in other Claude processes. */
   externalPollMs?: number;
@@ -120,6 +122,10 @@ export interface RelayEngineOptions {
   jira?: JiraClient;
   /** How often the PRs of done agents, and of those that need you, are checked for a merge. */
   agentPrPollMs?: number;
+  /** Runs gh and acli for the connection checks; the real one shells out. */
+  runCommand?: RunCommand;
+  /** How long a connection check waits for a fresh calendar read before reporting the access it last read. */
+  calendarCheckWaitMs?: number;
 }
 
 /** Git operations createSession needs; injectable for tests. */
@@ -136,6 +142,7 @@ export interface Project {
 }
 
 const DEFAULT_CREATE_TIMEOUT_MS = 60_000;
+const DEFAULT_CALENDAR_CHECK_WAIT_MS = 3_000;
 /** A new session's title until its transcript is indexed: its first prompt, shortened. */
 const NEW_TITLE_MAX = 80;
 
@@ -152,7 +159,7 @@ export class RelayEngine {
   private readonly creating = new Map<string, Promise<SessionRunner>>();
   private readonly idleTimers = new Map<string, NodeJS.Timeout>();
   private readonly listeners = new Set<(e: RunnerEvent) => void>();
-  private readonly watcher: PrWatcher;
+  private readonly prDesk: PrDesk;
   private closing = false;
   private updates: UpdateSource | null = null;
   private external: Record<string, 'busy' | 'idle'> = {};
@@ -166,6 +173,8 @@ export class RelayEngine {
   private readonly meetingListeners = new Set<(s: MeetingsState) => void>();
   private readonly desk: AgentDesk;
   private jira = new JiraClient();
+  private runCommand: RunCommand = execRunCommand;
+  private calendarCheckWaitMs = DEFAULT_CALENDAR_CHECK_WAIT_MS;
   private readonly agentEventListeners = new Set<(e: AgentEvent) => void>();
   private agentPrTimer: NodeJS.Timeout | null = null;
 
@@ -179,18 +188,13 @@ export class RelayEngine {
     private readonly idleTimeoutMs: number,
     private readonly registry: SessionRegistry,
     private readonly gh: GhClient,
-    prPollIntervalMs: number | undefined,
+    prDeskPollMs: number | undefined,
     private readonly worktrees: Worktrees,
     private readonly createTimeoutMs: number,
   ) {
     this.commands = new CommandCatalog(agent.describe?.bind(agent));
     this.approvals.setAllowAll(store.getMeta(ALLOW_ALL_KEY) === 'true');
-    this.watcher = new PrWatcher({ gh, store, intervalMs: prPollIntervalMs });
-    this.watcher.on('watch', (watch) => this.publish({ type: 'watch', watch, gh: this.watcher.ghStatus }));
-    this.watcher.on('event', (watch, event) => this.onPrEvent(watch, event));
-    this.watcher.on('removed', (watchId) => this.publish({ type: 'watch-removed', watchId, gh: this.watcher.ghStatus }));
-    // a watch whose session is gone (deleted, or its worktree removed) can never wake anything
-    index.on('changed', () => this.pruneWatches());
+    this.prDesk = new PrDesk({ gh, store, intervalMs: prDeskPollMs });
     approvals.setMaxListeners(0); // every runner listens for its own approvals; they unsubscribe on close
     approvals.on('pending', (approval) => this.publish({ type: 'approval', approval }));
     approvals.on('resolved', (approvalId, decision) =>
@@ -225,7 +229,7 @@ export class RelayEngine {
       opts.idleTimeoutMs ?? DEFAULT_IDLE_TIMEOUT_MS,
       opts.registry ?? new ClaudeSessionRegistry(),
       opts.gh ?? new ExecGhClient(),
-      opts.prPollIntervalMs,
+      opts.prDeskPollMs,
       opts.worktrees ?? { repoRoot, createWorktree, removeWorktree },
       opts.createTimeoutMs ?? DEFAULT_CREATE_TIMEOUT_MS,
     );
@@ -236,10 +240,11 @@ export class RelayEngine {
     // nothing runs yet, so whatever was in flight when the app last quit was cut off
     engine.desk.interruptAll();
     if (opts.jira) engine.jira = opts.jira;
+    if (opts.runCommand) engine.runCommand = opts.runCommand;
+    if (opts.calendarCheckWaitMs !== undefined) engine.calendarCheckWaitMs = opts.calendarCheckWaitMs;
     engine.agentPrTimer = setInterval(() => void engine.pollAgentPrs(), opts.agentPrPollMs ?? DEFAULT_AGENT_PR_POLL_MS);
     engine.agentPrTimer.unref?.();
-    engine.pruneWatches();
-    engine.watcher.start();
+    engine.prDesk.start();
     engine.updates = opts.updates ?? null;
     engine.watchExternal(opts.externalPollMs ?? 3_000);
     if (opts.readCalendar) {
@@ -540,9 +545,37 @@ export class RelayEngine {
     return this.meetingWatcher?.state() ?? { access: 'unavailable', next: null, leadMinutes: this.meetingLeadMinutes(), error: null };
   }
 
+  /** Runs gh and acli and reads the calendar access each time it is called; a slow calendar read leaves the access it last read. */
+  connections(): Promise<ConnectionsState> {
+    let timer: NodeJS.Timeout | undefined;
+    const waited = new Promise<void>((done) => {
+      timer = setTimeout(done, this.calendarCheckWaitMs);
+    });
+    const calendar = Promise.race([this.meetingWatcher?.refresh(), waited]).then(() => {
+      clearTimeout(timer);
+      return this.meetings().access;
+    });
+    return checkConnections(this.runCommand, calendar);
+  }
+
   onMeetings(listener: (s: MeetingsState) => void): () => void {
     this.meetingListeners.add(listener);
     return () => this.meetingListeners.delete(listener);
+  }
+
+  prs(): PrDeskState {
+    return this.prDesk.state();
+  }
+
+  onPrs(listener: (s: PrDeskState) => void): () => void {
+    this.prDesk.on('state', listener);
+    return () => this.prDesk.off('state', listener);
+  }
+
+  /** Fires once for each PR that newly needs the user. */
+  onPrAlert(listener: (pr: DeskPr) => void): () => void {
+    this.prDesk.on('alert', listener);
+    return () => this.prDesk.off('alert', listener);
   }
 
   onReminder(listener: (r: MeetingReminder) => void): () => void {
@@ -770,8 +803,6 @@ export class RelayEngine {
       states,
       approvals: this.approvals.pending(),
       questions: this.questions.pending(),
-      watches: this.watcher.list(),
-      gh: this.watcher.ghStatus,
       external: this.external,
       queue: Object.fromEntries([...this.runners].map(([id, r]) => [id, r.queue])),
     };
@@ -784,7 +815,7 @@ export class RelayEngine {
     this.closing = true;
     if (this.externalTimer) clearInterval(this.externalTimer);
     if (this.agentPrTimer) clearInterval(this.agentPrTimer);
-    this.watcher.stop();
+    this.prDesk.stop();
     this.meetingWatcher?.stop();
     await Promise.all([...this.runners.values()].map((r) => r.close()));
     this.runners.clear();
@@ -900,11 +931,6 @@ export class RelayEngine {
     this.publish({ type: 'turn-end', sessionId, origins: end.origins, lastText: end.lastText, error: end.error, aborted: end.aborted });
   }
 
-  /** A PR event is published only; it is not sent into the session. */
-  private onPrEvent(watch: PrWatch, event: PrEvent): void {
-    this.publish({ type: 'pr-event', sessionId: watch.sessionId, watchId: watch.id, event });
-  }
-
   /** Polls Claude Code's process registry so sessions busy in a terminal show as running too. */
   private async refreshExternal(): Promise<void> {
     const read = this.registry.openSessions?.bind(this.registry);
@@ -920,11 +946,6 @@ export class RelayEngine {
     void this.refreshExternal();
     this.externalTimer = setInterval(() => void this.refreshExternal(), intervalMs);
     this.externalTimer.unref?.();
-  }
-
-  private pruneWatches(): void {
-    const live = new Set(this.listSessions().filter((s) => s.cwdExists).map((s) => s.id));
-    for (const w of this.watcher.list()) if (!live.has(w.sessionId)) this.watcher.remove(w.id);
   }
 
   /** The user works live in main clones: a session there would auto-accept edits under their feet. */

@@ -1,0 +1,244 @@
+import { _electron as electron, test, type Page } from '@playwright/test';
+import { IPC, type Agent, type AgentWait, type AccountUsage, type CalendarEvent, type ModelChoice, type NewSessionModel } from '@relay/shared';
+import { execFileSync } from 'node:child_process';
+import { mkdir, rm, writeFile } from 'node:fs/promises';
+import { delimiter, join, resolve } from 'node:path';
+
+// Records docs/media/office.gif: RECORD_README_GIF=1 pnpm --filter @relay/desktop test:e2e readme-gif
+// Everything on screen is demo data: stub gh, acli and calendar, a throwaway HOME, no git fetch
+// (GIT_ALLOW_PROTOCOL), no Claude Code process (RELAY_NO_AGENT_RUNTIME), and agents pushed over IPC
+// rather than run, so nothing reaches a real account and no agent opens a branch or a PR.
+test.skip(!process.env.RECORD_README_GIF, 'records the README GIF only when RECORD_README_GIF is set');
+
+const root = '/tmp/relay-demo';
+const frames = resolve(__dirname, '../test-results/readme-gif');
+const gif = resolve(__dirname, '../../../docs/media/office.gif');
+
+const minutesFromNow = (m: number) => new Date(Date.now() + m * 60_000).toISOString();
+
+function agent(over: Partial<Agent> & Pick<Agent, 'id' | 'issueKey' | 'issueTitle' | 'state'>): Agent {
+  return {
+    note: null,
+    sessionId: `s-${over.id}`,
+    cwd: `${root}/home/code/shop-worktrees/${over.issueKey}`,
+    branch: over.issueKey.toLowerCase(),
+    summary: null,
+    pr: null,
+    failure: null,
+    createdAt: minutesFromNow(-90),
+    updatedAt: minutesFromNow(-5),
+    ...over,
+  };
+}
+
+const agents: Agent[] = [
+  agent({ id: 'a2', issueKey: 'DEMO-2', issueTitle: 'Paginar la lista de pedidos', state: 'needs-you' }),
+  agent({ id: 'a3', issueKey: 'DEMO-3', issueTitle: 'Exportar facturas a CSV', state: 'working' }),
+  agent({
+    id: 'a4',
+    issueKey: 'DEMO-4',
+    issueTitle: 'Validar el email al registrarse',
+    state: 'done',
+    summary: 'El registro rechaza los emails mal formados y lo explica junto al campo. Tests añadidos.',
+    pr: { repo: 'demo/relay', number: 9, url: 'https://github.com/demo/relay/pull/9' },
+  }),
+  // the stub gh reports this PR with red CI
+  agent({
+    id: 'a12',
+    issueKey: 'DEMO-12',
+    issueTitle: 'Fix flaky login',
+    state: 'done',
+    pr: { repo: 'demo/relay', number: 7, url: 'https://github.com/demo/relay/pull/7' },
+  }),
+];
+
+const waits: AgentWait[] = [
+  {
+    kind: 'question',
+    agentId: 'a2',
+    question: {
+      id: 'q-demo',
+      sessionId: 's-a2',
+      createdAt: minutesFromNow(-3),
+      questions: [
+        {
+          question: '¿Cuántos pedidos por página?',
+          header: 'Página',
+          multiSelect: false,
+          options: [
+            { label: '20', description: 'Como el resto de listas' },
+            { label: '50', description: 'Menos clics para quien revisa muchos' },
+          ],
+        },
+      ],
+    },
+  },
+];
+
+// titles the stub acli gives the issues a demo agent can be launched on
+const titles: Record<string, string> = { 'DEMO-5': 'Modo oscuro en el panel de ajustes', 'DEMO-6': 'Traducir los correos de bienvenida' };
+
+// the model list Claude Code would offer; no Claude Code runs here to ask
+const models: ModelChoice[] = [
+  { id: 'default', name: 'Default (recommended)', description: '', resolvedModel: 'claude-opus-5', current: true },
+  { id: 'sonnet', name: 'Sonnet', description: '', resolvedModel: 'claude-sonnet-5', current: false },
+];
+const newSessionModel: NewSessionModel = { id: 'default', resolvedModel: 'claude-opus-5', source: 'recommended' };
+
+const usage: AccountUsage = {
+  available: true,
+  plan: 'max',
+  windows: [
+    { kind: 'five-hour', percent: 34, resetsAt: minutesFromNow(140) },
+    { kind: 'seven-day', percent: 21, resetsAt: minutesFromNow(4 * 24 * 60) },
+  ],
+  checkedAt: new Date().toISOString(),
+};
+
+const calendar: { access: 'granted'; events: CalendarEvent[] } = {
+  access: 'granted',
+  events: [
+    {
+      id: 'demo-meeting',
+      title: 'Daily del equipo',
+      start: minutesFromNow(4),
+      end: minutesFromNow(19),
+      allDay: false,
+      declined: false,
+      url: 'https://meet.google.com/abc-defg-hij',
+      location: null,
+      notes: null,
+    },
+  ],
+};
+
+/** Floor → an agent → its question answered → a new agent on an issue → Ajustes › Conexiones. */
+async function walkThrough(page: Page): Promise<void> {
+  const desk = page.getByRole('region', { name: 'Tu mesa' });
+  const zone = page.getByRole('region', { name: 'Zona de agentes' });
+  await page.waitForTimeout(2500);
+  await zone.getByRole('button', { name: /DEMO-2/ }).click();
+  await page.waitForTimeout(2000);
+  await desk.getByRole('button', { name: '50' }).click();
+  await page.waitForTimeout(2000);
+  await zone.getByRole('button', { name: /Lanzar agente/ }).click();
+  await page.getByText('Modo oscuro en el panel de ajustes').waitFor();
+  await page.waitForTimeout(1500);
+  await page.getByRole('radio', { name: /DEMO-5/ }).check();
+  await page.waitForTimeout(600);
+  await page.getByLabel('Instrucciones (opcional)').pressSequentially('Respeta los colores del tema', { delay: 40 });
+  await page.waitForTimeout(800);
+  await page.getByRole('group', { name: 'Lanzar agente' }).getByRole('button', { name: 'Lanzar agente' }).click();
+  await page.waitForTimeout(2500);
+  await page.getByRole('button', { name: 'Ajustes', exact: true }).click();
+  const connections = page.getByRole('region', { name: 'Conexiones' });
+  await connections.scrollIntoViewIfNeeded();
+  await connections.getByText('Sesión iniciada').first().waitFor({ timeout: 15_000 });
+  await page.waitForTimeout(3000);
+}
+
+test('records the office walkthrough for the README', async () => {
+  test.setTimeout(180_000);
+  await rm(root, { recursive: true, force: true });
+  await rm(frames, { recursive: true, force: true });
+  await mkdir(join(root, 'projects'), { recursive: true });
+  await mkdir(join(root, 'home', 'code', 'shop', '.git'), { recursive: true });
+  await mkdir(frames, { recursive: true });
+  await writeFile(join(root, 'calendar.json'), JSON.stringify(calendar));
+
+  const app = await electron.launch({
+    args: [resolve(__dirname, '../.vite/build/main.js'), `--user-data-dir=${join(root, 'userData')}`],
+    env: {
+      ...process.env,
+      HOME: join(root, 'home'),
+      PATH: `${resolve(__dirname, 'fixtures/bin')}${delimiter}${process.env.PATH ?? ''}`,
+      RELAY_PROJECTS_DIR: join(root, 'projects'),
+      RELAY_DEMO_CALENDAR: join(root, 'calendar.json'),
+      RELAY_NO_AGENT_RUNTIME: '1',
+      GIT_ALLOW_PROTOCOL: 'file',
+    },
+  });
+  const page = await app.firstWindow();
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.emulateMedia({ colorScheme: 'dark' });
+  await page.evaluate((repo) => window.relay.setAgentRepo(repo), join(root, 'home', 'code', 'shop'));
+
+  // The engine keeps its own (empty) agents; the window is answered with the demo ones instead,
+  // and answering or launching only changes that demo state.
+  await app.evaluate(
+    ({ BrowserWindow, ipcMain }, demo) => {
+      let state = { agents: demo.agents, waits: demo.waits };
+      const push = () => BrowserWindow.getAllWindows()[0]?.webContents.send(demo.ipc.agentsChanged, state);
+      const answer = (channel: string, fn: (...args: never[]) => unknown) => {
+        ipcMain.removeHandler(channel);
+        ipcMain.handle(channel, (_event, ...args) => fn(...(args as never[])));
+      };
+      answer(demo.ipc.agents, () => state.agents);
+      answer(demo.ipc.agentWaits, () => state.waits);
+      answer(demo.ipc.accountUsage, () => demo.usage);
+      answer(demo.ipc.availableModels, () => demo.models);
+      answer(demo.ipc.newSessionModel, () => demo.newSessionModel);
+      answer(demo.ipc.answerAgentWait, (id: string) => {
+        const wait = state.waits.find((w) => w.kind === 'question' && w.question.id === id);
+        state = {
+          agents: state.agents.map((a) => (a.id === wait?.agentId ? { ...a, state: 'working' as const } : a)),
+          waits: state.waits.filter((w) => w !== wait),
+        };
+        push();
+      });
+      answer(demo.ipc.launchAgent, (issueKey: string, note: string | null) => {
+        const launched = {
+          ...demo.agents[1]!,
+          id: `a-${issueKey}`,
+          issueKey,
+          issueTitle: demo.titles[issueKey] ?? issueKey,
+          note,
+          state: 'starting' as const,
+          sessionId: null,
+          cwd: null,
+          branch: issueKey.toLowerCase(),
+        };
+        state = { ...state, agents: [...state.agents, launched] };
+        push();
+        return launched;
+      });
+    },
+    { agents, waits, usage, titles, models, newSessionModel, ipc: IPC },
+  );
+  await page.reload();
+  const floor = page.locator('.floor');
+  await floor.waitFor();
+  const desk = page.getByRole('region', { name: 'Tu mesa' });
+  await desk.getByText('CI rojo').waitFor({ timeout: 15_000 });
+  await page.getByText('Daily del equipo').waitFor({ timeout: 15_000 });
+
+  let recording = true;
+  let count = 0;
+  const started = Date.now();
+  const recorder = (async () => {
+    while (recording) {
+      await page.screenshot({ path: join(frames, `${String(count++).padStart(4, '0')}.png`) });
+      await page.waitForTimeout(150);
+    }
+  })();
+
+  try {
+    await walkThrough(page);
+  } finally {
+    recording = false;
+    await recorder;
+  }
+  const elapsed = (Date.now() - started) / 1000;
+  await app.close();
+
+  // frames arrive slower than every 150 ms, since each screenshot takes time; their real rate keeps the GIF at real speed
+  await mkdir(resolve(gif, '..'), { recursive: true });
+  execFileSync('ffmpeg', [
+    '-y',
+    '-loglevel', 'error',
+    '-framerate', (count / elapsed).toFixed(3),
+    '-i', join(frames, '%04d.png'),
+    '-vf', 'fps=10,scale=960:-1:flags=lanczos,split[a][b];[a]palettegen=stats_mode=diff[p];[b][p]paletteuse=dither=bayer:bayer_scale=5:diff_mode=rectangle',
+    gif,
+  ]);
+});

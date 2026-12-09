@@ -55,9 +55,9 @@ export interface RelaySettings {
 }
 
 const WHY: Record<Exclude<NewSessionModel['source'], 'unknown'>, string> = {
-  chosen: 'your choice',
-  recommended: 'the recommended default',
-  'first-listed': 'the first model offered',
+  chosen: 'tu elección',
+  recommended: 'el valor recomendado',
+  'first-listed': 'el primer modelo ofrecido',
 };
 
 /**
@@ -68,14 +68,14 @@ const WHY: Record<Exclude<NewSessionModel['source'], 'unknown'>, string> = {
  * render as nothing at all.
  */
 export function newSessionModelSentence(model: NewSessionModel | null): string {
-  if (!model) return 'Looking up what new sessions will run on…';
+  if (!model) return 'Buscando con qué modelo arrancarán las sesiones nuevas…';
   if (model.source === 'unknown' || !model.id) {
-    return 'The list of models could not be read, so Claude Code will choose and Relay cannot say what that will be.';
+    return 'No se ha podido leer la lista de modelos: Claude Code elegirá y Relay no puede decir cuál será.';
   }
   if (!model.resolvedModel) {
-    return `${modelLabel(model.id)} is no longer in the list of models offered, so starting a session will fail until you pick another.`;
+    return `${modelLabel(model.id)} ya no está en la lista de modelos ofrecidos, así que arrancar una sesión fallará hasta que elijas otro.`;
   }
-  return `New sessions run on ${modelLabel(model.resolvedModel)} — ${WHY[model.source]}.`;
+  return `Las sesiones nuevas usan ${modelLabel(model.resolvedModel)}: ${WHY[model.source]}.`;
 }
 
 /** Whether that sentence reports a problem to act on rather than a plain statement of fact. */

@@ -1,5 +1,5 @@
 import { contextBridge, ipcRenderer } from 'electron';
-import { IPC, type Agent, type AgentWait, type MeetingsState, type RelayApi, type RunnerEvent, type SessionSummary } from '@relay/shared';
+import { IPC, type Agent, type AgentWait, type MeetingsState, type PrDeskState, type RelayApi, type RunnerEvent, type SessionSummary } from '@relay/shared';
 
 function subscribe<T>(channel: string, listener: (payload: T) => void): () => void {
   const handler = (_e: unknown, payload: T) => listener(payload);
@@ -10,12 +10,9 @@ function subscribe<T>(channel: string, listener: (payload: T) => void): () => vo
 const api: RelayApi = {
   listSessions: () => ipcRenderer.invoke(IPC.listSessions),
   onSessionsChanged: (listener) => subscribe<SessionSummary[]>(IPC.sessionsChanged, listener),
-  send: (request) => ipcRenderer.invoke(IPC.send, request),
-  interrupt: (sessionId) => ipcRenderer.invoke(IPC.interrupt, sessionId),
   decide: (approvalId, decision) => ipcRenderer.invoke(IPC.decide, approvalId, decision),
   runState: () => ipcRenderer.invoke(IPC.runState),
   onRunnerEvent: (listener) => subscribe<RunnerEvent>(IPC.runnerEvent, listener),
-  createSession: (req) => ipcRenderer.invoke(IPC.createSession, req),
   settings: () => ipcRenderer.invoke(IPC.settings),
   setAllowAllActions: (on) => ipcRenderer.invoke(IPC.setAllowAllActions, on),
   setNewSessionModel: (model) => ipcRenderer.invoke(IPC.setNewSessionModel, model),
@@ -32,6 +29,9 @@ const api: RelayApi = {
   applyCheckout: () => ipcRenderer.invoke(IPC.applyCheckout),
   meetings: () => ipcRenderer.invoke(IPC.meetings),
   onMeetingsChanged: (listener) => subscribe<MeetingsState>(IPC.meetingsChanged, listener),
+  prs: () => ipcRenderer.invoke(IPC.prs),
+  connections: () => ipcRenderer.invoke(IPC.connections),
+  onPrsChanged: (listener) => subscribe<PrDeskState>(IPC.prsChanged, listener),
   setMeetingLeadMinutes: (minutes) => ipcRenderer.invoke(IPC.setMeetingLeadMinutes, minutes),
   issues: () => ipcRenderer.invoke(IPC.issues),
   agents: () => ipcRenderer.invoke(IPC.agents),

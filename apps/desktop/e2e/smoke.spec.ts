@@ -1,19 +1,27 @@
 import { _electron as electron, expect, test } from '@playwright/test';
+import { execFileSync } from 'node:child_process';
 import { copyFile, mkdir, mkdtemp } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { delimiter, join, resolve } from 'node:path';
 
 const fixtures = resolve(__dirname, '../../../packages/engine/test/fixtures');
-// the app sees a stub `acli` first, so no test reaches the real Jira
+// The app sees stub `acli` and `gh` first, so no test reaches the real Jira or GitHub. A throwaway
+// HOME keeps it out of the real ~/.claude, GIT_ALLOW_PROTOCOL stops its update check fetching from
+// GitHub, and RELAY_NO_AGENT_RUNTIME stops it starting Claude Code, which signs in to the real
+// Claude account.
 const env = (root: string) => ({
   ...process.env,
+  HOME: join(root, 'home'),
   PATH: `${resolve(__dirname, 'fixtures/bin')}${delimiter}${process.env.PATH ?? ''}`,
   RELAY_PROJECTS_DIR: join(root, 'projects'),
+  RELAY_NO_AGENT_RUNTIME: '1',
+  GIT_ALLOW_PROTOCOL: 'file',
 });
 
 async function launchWithFixtures(names: string[]) {
   const root = await mkdtemp(join(tmpdir(), 'relay-e2e-'));
   await mkdir(join(root, 'projects', 'p'), { recursive: true });
+  await mkdir(join(root, 'home'), { recursive: true });
   for (const name of names) await copyFile(join(fixtures, name), join(root, 'projects', 'p', name));
   return electron.launch({
     // its own data directory: a test must not read or write the real app's settings
@@ -31,12 +39,22 @@ test('opens on the office floor, with no way into the old sessions view', async 
   await app.close();
 });
 
+test('Tu mesa shows the PR with red CI', async () => {
+  const app = await launchWithFixtures(['no-prompt.jsonl']);
+  const page = await app.firstWindow();
+  const desk = page.getByRole('region', { name: 'Tu mesa' });
+  await expect(desk.getByText('CI rojo')).toBeVisible({ timeout: 15_000 });
+  await expect(desk.getByRole('link', { name: /demo\/relay#7 DEMO-12 Fix flaky login/ })).toBeVisible();
+  await expect(desk.getByText(/CI \/ test/)).toBeVisible();
+  await app.close();
+});
+
 test('the ＋ seat opens the issue picker', async () => {
   const app = await launchWithFixtures(['no-prompt.jsonl']);
   const page = await app.firstWindow();
   await page.getByRole('region', { name: 'Zona de agentes' }).getByRole('button', { name: /Lanzar agente/ }).click();
   await expect(page.getByLabel('Instrucciones (opcional)')).toBeVisible();
-  await expect(page.getByText('DEMO-1')).toBeVisible();
+  await expect(page.getByRole('group', { name: 'Lanzar agente' }).getByText('DEMO-1', { exact: true })).toBeVisible();
   await app.close();
 });
 
@@ -75,6 +93,7 @@ test('the window can be dragged by its top strip, and controls still take clicks
 test('the allow-all toggle ticks, sticks, and survives a restart', async () => {
   const root = await mkdtemp(join(tmpdir(), 'relay-e2e-'));
   await mkdir(join(root, 'projects', 'p'), { recursive: true });
+  await mkdir(join(root, 'home'), { recursive: true });
   await copyFile(join(fixtures, 'basic.jsonl'), join(root, 'projects', 'p', 'basic.jsonl'));
   const launch = () =>
     electron.launch({
@@ -84,8 +103,8 @@ test('the allow-all toggle ticks, sticks, and survives a restart', async () => {
 
   const app = await launch();
   const page = await app.firstWindow();
-  await page.getByRole('button', { name: 'Settings' }).click();
-  const toggle = page.getByRole('checkbox', { name: /Allow all actions/ });
+  await page.getByRole('button', { name: 'Ajustes', exact: true }).click();
+  const toggle = page.getByRole('checkbox', { name: /Permitir todas las acciones/ });
   await expect(toggle).not.toBeChecked();
   await toggle.click();
   await expect(toggle).toBeChecked();
@@ -94,7 +113,37 @@ test('the allow-all toggle ticks, sticks, and survives a restart', async () => {
   // the choice belongs to the engine, so a new run of the app must still have it on
   const again = await launch();
   const page2 = await again.firstWindow();
-  await page2.getByRole('button', { name: 'Settings' }).click();
-  await expect(page2.getByRole('checkbox', { name: /Allow all actions/ })).toBeChecked();
+  await page2.getByRole('button', { name: 'Ajustes', exact: true }).click();
+  await expect(page2.getByRole('checkbox', { name: /Permitir todas las acciones/ })).toBeChecked();
   await again.close();
+});
+
+test('Ajustes › Conexiones shows gh and acli signed in', async () => {
+  const app = await launchWithFixtures(['no-prompt.jsonl']);
+  const page = await app.firstWindow();
+  await page.getByRole('button', { name: 'Ajustes', exact: true }).click();
+  const connections = page.getByRole('region', { name: 'Conexiones' });
+  await expect(connections.getByRole('listitem').filter({ hasText: 'gh' })).toContainText('Sesión iniciada');
+  await expect(connections.getByRole('listitem').filter({ hasText: 'acli' })).toContainText('Sesión iniciada');
+  await app.close();
+});
+
+test('starts no Claude Code process, so nothing reaches the Claude account', async () => {
+  const app = await launchWithFixtures(['no-prompt.jsonl']);
+  const pid = app.process().pid;
+  const page = await app.firstWindow();
+  const children = new Set<string>();
+  // the window asks for usage and the model list as it mounts, and Ajustes asks again
+  await page.locator('.floor').waitFor();
+  await page.getByRole('button', { name: 'Ajustes', exact: true }).click();
+  const until = Date.now() + 8_000;
+  while (Date.now() < until) {
+    for (const line of execFileSync('ps', ['-A', '-o', 'ppid=,command=']).toString().split('\n')) {
+      const [, ppid, command] = line.trim().match(/^(\d+)\s+(.*)$/) ?? [];
+      if (Number(ppid) === pid && command && /(^|\/)claude$/.test(command.split(' ')[0] ?? '')) children.add(command);
+    }
+    await page.waitForTimeout(50);
+  }
+  await app.close();
+  expect([...children]).toEqual([]);
 });

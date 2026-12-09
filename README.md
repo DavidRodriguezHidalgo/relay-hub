@@ -1,81 +1,61 @@
 # Relay Hub
 
-One window for every Claude Code session on your Mac.
+A small virtual office on your Mac: it makes sure you never miss a meeting, tells you when a pull
+request needs you, and lets you send Claude Code agents to work on your Jira issues — all from one
+window shaped like an office floor.
 
-If you work with Claude Code, your sessions pile up across terminal tabs and windows. One is
-running tests, another is waiting for you to approve something, a third finished twenty minutes
-ago and you never noticed. Relay Hub puts them all in one place, so you can see what is happening
-and get on with the next thing.
+![The office: a meeting about to start, an agent's question answered at your desk, a new agent launched on a Jira issue, and the connections in Ajustes](docs/media/office.gif)
 
-## What you can do with it
+The app's interface is in Spanish; this README uses its labels as they appear on screen.
 
-**See everything at a glance.** The sessions you have touched in the last couple of days, grouped
-by project, with what each is doing right now: working, waiting on you, failed, or open somewhere
-else. Anything still running or waiting stays in the list however old it is. Search by name, show
-the older ones when you want them, and hide the projects you are not thinking about today.
+## The office
 
-**Read any session's history.** Open a session and read the whole conversation — what you asked,
-what it did, what it changed. Leave and come back and you are still where you were reading.
+The window is one floor with three rooms.
 
-**Tell Relay what you want, in one chat.** Instead of finding the right tab, ask: "tell the
-mileage session to add tests for the zero-rate case". Relay finds it, sends it, and reports back
-when that session is done. Ask what is running, and it tells you.
+**Sala de reuniones** (the meeting room) shows your next meeting from the macOS Calendar. It stays
+quiet while there is time, then lights up with a countdown when the meeting is about to start.
+**Entrar** opens the Meet or Zoom link found in the event; an event without a link says so.
+Timed events you have not declined count; all-day events do not. The calendar is read every
+minute, so a moved meeting shows up as soon as your Mac has synced it.
 
-**Change many sessions at once.** "Rebase every open PR branch onto main." Relay shows you a plan
-first — one line per session, with what it will say to each — and nothing happens until you tick
-the ones you want and press go. You get one summary at the end instead of chasing each one.
+**Tu mesa** (your desk) holds everything waiting on you: pull requests of yours with red CI,
+reviews someone asked you for, and the questions and permission requests of your agents. You
+answer a question or a permission right there; a PR opens on GitHub. Two limits: a review asked
+of one of your teams, rather than of you, is not listed; and a red check counts only if the
+repository requires it to merge, or any red check counts when none of its checks is a required one.
 
-**Approve the risky things.** Ordinary edits just happen. Anything destructive, like a force push
-or a reset, or anything reaching outside the session's own folder, stops and waits for you, with a
-notification so you do not have to watch. Say "allow this kind" once and it stops asking for that
-again.
+**Zona de agentes** (the agents' area) has a seat per agent, with its Jira issue and what it is
+doing: starting, working, needs you, done, stuck, interrupted or merged. Click a seat to see the
+agent's summary, its PR and what you can do with it. The **＋** seat lists your open Jira issues
+to launch a new one. See [How agents work](#how-agents-work).
 
-**Take over a session you left in a terminal.** If a session is open somewhere else, Relay will
-not touch it — two things typing into one conversation ends badly. Press **Take over** and, after
-you confirm, it closes the other one and picks the conversation up from where it was.
-
-**Start new work.** Ask Relay to start a session for a new piece of work and it sets up its own
-branch and folder, so it never disturbs what you already have checked out.
-
-**Keep a list of what to do next.** Jot work down in the left panel as it occurs to you, reorder
-it, and hand an item to Claude when you are ready — either as a new session or to one already
-open. The item and the session stay linked, so you can see what came of it.
-
-**Choose what new sessions run on.** Settings holds the model new sessions start on, taken from
-the list Claude Code itself offers. Relay asks for it by name, so a session never quietly inherits
-whatever a `/model` command left behind — and it leaves your own Claude Code settings file alone.
-Each session's own model is shown in its header and can be changed there.
-
-**Ask what is broken.** A session whose last turn failed says so, and says what kind — out of
-usage for now, not logged in, or a crash worth reading. That survives closing the app, so a
-failure from this morning is still there this afternoon. Ask Relay what needs you and it answers
-in one go, failures and waiting approvals together.
-
-**Keep an eye on pull requests.** Point Relay at a session's PR and it watches it for you. When CI
-fails, when someone reviews or comments, or when the branch falls behind, it wakes that session
-with the news. A merged PR stops being watched. Watching costs nothing — no AI usage, just Relay
-checking.
-
-**Message Relay from your phone.** Set up a Telegram bot and you can send instructions, ask what
-is running, and be told when something finishes or needs you — from anywhere. Your Mac polls
-Telegram, so nothing of yours is exposed to the internet and no ports are opened. See
-[Messaging Relay from your phone](#messaging-relay-from-your-phone).
-
-## Demo
-
-
-https://github.com/user-attachments/assets/3553daa8-7bb2-42aa-911a-f1df210b061e
-
-
+Relay also lives in the menu bar, with the time and title of your next meeting beside its icon.
+Closing the window does not quit it, so reminders still arrive.
 
 ## What you need
 
-- A Mac.
-- [Claude Code](https://claude.com/claude-code) installed and signed in. Relay drives your real
-  sessions, so whatever Claude Code can do on this machine, Relay can do through it.
-- [Node.js](https://nodejs.org) 22.13 or newer, and [pnpm](https://pnpm.io).
-- The [GitHub CLI](https://cli.github.com) (`gh`), signed in with `gh auth login`, if you want the
-  pull request watching. Everything else works without it.
+- A Mac. Meetings come from macOS Calendar, so add your work calendar (for example your Google
+  account) there first.
+- [Claude Code](https://claude.com/claude-code) installed and signed in. Agents are Claude Code
+  sessions, so they can do whatever Claude Code can do on this machine.
+- The [GitHub CLI](https://cli.github.com) (`gh`), signed in with `gh auth login`. It finds your
+  PRs and the reviews asked of you, and agents use it to open theirs.
+- The [Atlassian CLI](https://developer.atlassian.com/cloud/acli/) (`acli`), signed in with
+  `acli jira auth login`. It lists the issues assigned to you that are not done.
+- Calendar permission. The first time Relay reads the calendar, macOS asks whether
+  **RelayCalendar** may see it; say yes. If you said no, turn it on in System Settings → Privacy &
+  Security → Calendars. If macOS never asks, reset the decision and open Relay again:
+
+  ```sh
+  tccutil reset Calendar dev.relay-hub.calendar-helper
+  ```
+
+- To build it: [Node.js](https://nodejs.org) 22.13 or newer, [pnpm](https://pnpm.io), and the
+  Xcode Command Line Tools (`xcode-select --install`), which compile the small Swift helper that
+  reads the calendar.
+
+**Ajustes › General › Conexiones** shows whether the calendar, `gh` and `acli` work, and what to
+do about any that does not.
 
 ## Install and run
 
@@ -86,7 +66,7 @@ pnpm install
 pnpm dev
 ```
 
-`pnpm dev` opens the app.
+`pnpm dev` builds the calendar helper and opens the app.
 
 If it stops with "Electron failed to install correctly", the app's runtime was not downloaded
 during install. Run this once from the repository root, then `pnpm dev` again:
@@ -110,114 +90,117 @@ To get a zip you can keep or move elsewhere:
 pnpm --filter @relay/desktop make
 ```
 
-The zip lands in `apps/desktop/out/make/`.
+The zip lands in `apps/desktop/out/make/`. The built app opens by itself when you log in to your
+Mac.
 
-## Worth knowing
+It is not signed, so the first time you open it macOS warns you it is from an unidentified
+developer. Right-click the app and choose Open to get past it.
 
-The built app is not signed, so the first time you open it macOS will warn you it is from an
-unidentified developer. Right-click the app and choose Open to get past it.
+## Settings
 
-Relay checks for a newer release when it starts and offers it in Settings, with the version you
-are on and what is new. **Download the new version** fetches the build to your Downloads folder
-and shows it in Finder; you quit Relay, drag the new app over the old one and open it again. It
-cannot install over itself, because an unsigned app is not allowed to.
+**Ajustes**, top right, has three tabs.
 
-Run from this checkout instead and Settings offers the other path: it lists the commits waiting
-on your branch and **Pull and update this working copy** fast-forwards, reinstalling dependencies
-if they changed. It refuses, with the reason, if anything is uncommitted, the branch tracks
-nothing, the head is detached, or the pull would need a merge — it never stashes, resets or
-discards anything.
+**General:**
 
-One thing is missing from the built app today: the box for typing directly to a single session,
-and its `/` menu of your commands and skills, only appear when you run with `pnpm dev`. In the
-built app you drive sessions through the Relay chat instead. Everything else works in both.
+- **Apariencia** — dark or light; until you choose, Relay follows the system.
+- **Acciones** — **Permitir todas las acciones sin preguntar** lets agents run everything,
+  destructive commands included, without stopping to ask. A banner stays on screen while it is on.
+- **Sesiones nuevas** — the model agents run on, from the list Claude Code offers. Relay asks for
+  it by name and never writes to your own Claude Code settings.
+- **Informes de fallos** — whether crash reports are sent. Off until you turn it on; a run from
+  this checkout never sends them.
+- **Reuniones** — how many minutes before a meeting to remind you, from 1 to 30 (5 by default).
+- **Conexiones** — the state of the calendar permission, `gh` and `acli`, with **Comprobar de
+  nuevo** to check again.
+- **Agentes** — the repository agents work in (**Elegir carpeta…**), and the retired agents
+  whose folders are still on disk, each with **Borrar carpeta…**.
 
-## Messaging Relay from your phone
+**Uso** shows how much of your Claude plan's five-hour and weekly allowance is used, and when
+each resets.
 
-Relay can be driven from Telegram. Your Mac polls Telegram's API every few seconds; Telegram
-never connects to you, so there is nothing to expose and it works from any network. Until you
-set this up, none of it runs: no polling, no errors, nothing in Settings but the steps below.
+**Acerca de** checks for a newer release. An installed app offers to download it to your
+Downloads folder; you quit Relay, drag the new app over the old one and open it again, because
+an unsigned app cannot install over itself. A run from this checkout instead lists the commits
+waiting on your branch and pulls them, reinstalling dependencies if they changed. It refuses,
+with the reason, if anything is uncommitted, the branch tracks nothing, the head is detached, or
+the pull would need a merge; it never stashes, resets or discards anything.
 
-### Setting it up
+## How agents work
 
-1. In Telegram, open a chat with **@BotFather**.
-2. Send `/newbot`. It asks for a display name, then a username ending in `bot`.
-3. BotFather replies with a token like `123456789:AAH…`. That token *is* the bot — treat it as a
-   password.
-4. In Relay, open **Settings → Telegram**, paste the token and press **Save token**. Relay keeps it
-   in its own file in the app's data folder, encrypted with your Mac's keychain — and tells you if
-   your machine could not encrypt it, in which case it is stored as plain text. It is never written
-   to the repository, and the field never shows it back to you.
-5. Open your new bot in Telegram **from the phone you want to use** and send it anything. That
-   chat becomes yours, Relay replies to say so, and there is nothing else to set up.
+**Launching.** Choose the agents' repository in [Settings](#settings) first. Then press **＋**,
+pick an issue and, if you like, add a line of instructions. Relay creates a new branch,
+`agent/<issue>-<id>`, in its own worktree beside the repository (in `<repo>-worktrees/`), so your
+own checkout is never touched. The agent gets the issue's key, title and description, and is asked
+to commit, push its branch and open a draft PR with the issue key at the start of the title. An
+issue can have only one agent on the floor at a time; several agents can share a repository.
 
-Do step 5 straight after step 4. The first chat to message the bot is the one Relay obeys, so the
-sooner you claim it the smaller the window in which anyone else could. Settings and a desktop
-notification both name the chat that got bound, so if it was not you, unpair and revoke the token.
+**Questions and permissions.** When an agent does not know how to go on, it asks; when it wants
+to do something risky — a force push, a hard reset, anything outside its own folder — it asks for
+permission. Both land on **Tu mesa** with a notification, and stay there until you answer, even
+if you dismiss the notification or close the window. A permission can be allowed once, allowed
+for that kind of action from then on, or denied. Ordinary edits and a plain `git push` of its own
+branch do not ask.
 
-From then on: send an instruction the way you would type it into the Relay chat ("tell the mileage
-session to add tests for the zero-rate case"), or `/status` to hear what is running. `/status`,
-`/start` and `/help` are answered by Relay itself and cost nothing. Only text reaches Relay —
-photos, voice notes and files are turned away.
+**Done, and feedback.** When an agent finishes a turn with its PR open, its seat shows a summary
+and the PR. Write in **Feedback** to send it more work: it continues in the same conversation, on
+the same branch, and tells you again when it is done. When its PR merges, the seat says so.
 
-### Who can drive it
+**Stuck.** If a run fails — out of usage, not signed in, a crash — the seat says why, and that
+survives closing the app.
 
-Only the chat that claimed the bot. Every message after that is checked against its chat id — a
-message from anyone else, or from a group your bot was added to, is dropped without a reply, and
-Settings counts how many.
+**Closing the app.** Quitting stops the agents that are working, after asking. The next time
+Relay opens they show as **Interrumpido**, and **Retomar** continues each one in its own
+conversation, branch and folder. A question or permission it was waiting on is still on your
+desk; answering it resumes the agent. Nothing resumes by itself.
 
-If somebody steals the bot token they can read what you send the bot from then on, and send you
-messages that look like Relay. Once a chat is bound they **cannot drive your machine**: authority
-comes from the chat id on incoming messages, which Telegram sets from the real sender. They can
-also stop messages reaching you, which Relay reports rather than hides.
+**Retiring.** **Retirar** takes an agent off the floor. Its branch and folder stay on disk;
+**Borrar carpeta…** in Ajustes › Agentes removes the folder after you confirm, and git refuses if
+it holds uncommitted changes. The branch always stays.
 
-The one window that matters is between saving the token and sending your first message: whoever
-writes first is obeyed. That is the price of having no second setup step — so claim the chat
-immediately, and if the notification names someone else, unpair in Settings and revoke the token.
-Recovery is `/revoke` at BotFather, then pasting the new token in Settings.
+## What it tells you
 
-### What a phone may approve
+Relay sends a macOS notification when:
 
-Approvals arrive on the phone with buttons. **Deny** always works. **Allow once** is offered only
-for a `git rebase`, a `git commit --amend`, or a `git push --force-with-lease` — steps whose damage
-is local and recoverable. Anything that deletes files, force-pushes without a lease, resets hard,
-or reaches outside the session's own folder says which it is and waits until you are at the
-machine — as does anything that is not a shell command, anything too long to read in full on a
-phone, and anything Relay cannot parse well enough to tell you what it does. "Allow this kind" is
-never offered from a phone.
+- a meeting is about to start (the minutes you set) and when it starts; clicking it opens the
+  meeting link;
+- CI fails on one of your open PRs, or someone asks you for a review; clicking it opens the PR.
+  PRs are checked every five minutes;
+- an agent needs you, finishes, or gets stuck; clicking it opens the window on that agent;
+- Relay can no longer read your calendar.
 
-### What it will not do from a phone
-
-Take over a session open in a terminal; confirm a bulk run (the plan card wants your eyes on the
-rows); turn on "allow all actions"; show you files, diffs or transcripts. Those stay at the Mac.
-
-### What it tells you, and what it does not
-
-You hear about: an approval waiting, a session finishing, stopping or failing on work you asked
-for from the phone or through the Relay chat, and a bulk run both when it is proposed and when it
-finishes. You do not hear about: turns you started by typing into a session in the app, PR-watch
-wake-ups, or any of the ordinary state changes the window already shows.
-
-## Stopping a session
-
-While a session is working the panel shows **Stop** beside what it is doing; ⌘. does the same
-from anywhere in the panel. The turn ends, the transcript records that you stopped it, and the
-session is ready for the next instruction at once.
-
-What stopping cannot undo: a tool call already in flight finishes on its own terms. A file the
-agent had begun writing stays as it was written, a shell command already started keeps running
-to its end, and a commit already made stays made. Stopping ends the turn, not the work the turn
-had already set in motion — so check `git status` after stopping something that was editing.
+Jira issues are listed, never notified.
 
 ## Working on Relay
 
-Changes reach `main` through a pull request, never a direct push. Branch for what you are
-doing, keep the change to one coherent thing, and let CI finish before merging — a red run gets
-fixed, not merged and tidied afterwards.
+The repository is a pnpm workspace: `packages/shared` (types both sides use), `packages/engine`
+(agents, calendar, PRs, Jira, storage) and `apps/desktop` (the Electron app).
+
+```sh
+pnpm dev                                  # run the app from this checkout
+pnpm typecheck                            # every package
+pnpm test                                 # every package's unit tests
+pnpm --filter @relay/desktop test:e2e     # package the app and drive it with Playwright
+```
+
+The end-to-end tests launch the app with stand-ins for `gh`, `acli` and the calendar helper
+(`apps/desktop/e2e/fixtures/bin`), a temporary data folder and home folder,
+`GIT_ALLOW_PROTOCOL=file` so git cannot fetch, and `RELAY_NO_AGENT_RUNTIME=1`, which stops Relay
+from starting Claude Code. They never touch your GitHub account, Jira, Claude account,
+`~/.claude` or calendar; the one request that leaves the machine is the update notice asking
+GitHub's public releases API, without signing in, whether a newer version exists. The GIF
+above is recorded the same way, with demo agents instead of real ones; it needs `ffmpeg` and
+writes `docs/media/office.gif`:
+
+```sh
+RECORD_README_GIF=1 pnpm --filter @relay/desktop test:e2e readme-gif
+```
+
+Changes reach `main` through a pull request, never a direct push. Branch for what you are doing,
+keep the change to one coherent thing, and let CI finish before merging — a red run gets fixed,
+not merged and tidied afterwards.
 
 CI runs on every push and pull request: typecheck and the unit tests in one job, the end-to-end
-tests that package the app and drive a real Electron in another. Both must pass before `main`
-will take the change.
+tests in another. Both must pass before `main` will take the change.
 
 ## Licence
 

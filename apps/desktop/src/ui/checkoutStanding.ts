@@ -6,7 +6,7 @@ export interface Standing {
   message: string;
 }
 
-const short = (sha: string | null | undefined) => (sha ? sha.slice(0, 7) : 'an unknown commit');
+const short = (sha: string | null | undefined) => (sha ? sha.slice(0, 7) : 'un commit desconocido');
 
 /**
  * Tells apart the three reasons a change you are looking for is not on screen.
@@ -22,17 +22,17 @@ export function checkoutStanding(plan: CheckoutPlan | null): Standing | null {
     const n = plan.commits.length;
     return {
       kind: 'behind',
-      message: `${n} commit${n === 1 ? '' : 's'} waiting on ${plan.branch ?? 'your branch'}. Pull to get ${n === 1 ? 'it' : 'them'}.`,
+      message: `${n} ${n === 1 ? 'commit esperando' : 'commits esperando'} en ${plan.branch ?? 'tu rama'}. Haz pull para traer${n === 1 ? 'lo' : 'los'}.`,
     };
   }
   if (plan.runningSha && plan.headSha && plan.runningSha !== plan.headSha) {
     return {
       kind: 'restart',
-      message: `You have pulled since this app started. It is still running ${short(plan.runningSha)}; restart it to run ${short(plan.headSha)}.`,
+      message: `Has hecho pull desde que arrancó esta app. Sigue ejecutando ${short(plan.runningSha)}; reiníciala para ejecutar ${short(plan.headSha)}.`,
     };
   }
   return {
     kind: 'current',
-    message: `Up to date: running ${short(plan.headSha ?? plan.runningSha)} on ${plan.branch ?? 'your branch'}. Anything missing has not been merged yet.`,
+    message: `Al día: ejecuta ${short(plan.headSha ?? plan.runningSha)} en ${plan.branch ?? 'tu rama'}. Lo que falte aún no se ha fusionado.`,
   };
 }

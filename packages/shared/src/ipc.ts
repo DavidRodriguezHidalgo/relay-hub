@@ -1,21 +1,20 @@
-import type { ApprovalDecision, DeliveryMode, MessageOrigin, RunState, RunnerEvent } from './runner';
+import type { ApprovalDecision, RunState, RunnerEvent } from './runner';
 import type { SessionSummary } from './session';
 import type { ModelChoice, NewSessionModel, RelaySettings } from './models';
 import type { AccountUsage } from './usage';
 import type { CheckoutPlan, CheckoutResult, UpdateCheck, UpdateMode } from './updates';
 import type { MeetingsState } from './meetings';
+import type { ConnectionsState } from './connections';
+import type { PrDeskState } from './prs';
 import type { Agent, AgentWait } from './agents';
 import type { IssuesState } from './jira';
 
 export const IPC = {
   listSessions: 'relay:listSessions',
   sessionsChanged: 'relay:sessionsChanged',
-  send: 'relay:send',
-  interrupt: 'relay:interrupt',
   decide: 'relay:decide',
   runState: 'relay:runState',
   runnerEvent: 'relay:runnerEvent',
-  createSession: 'relay:createSession',
   settings: 'relay:settings',
   setAllowAllActions: 'relay:setAllowAllActions',
   setNewSessionModel: 'relay:setNewSessionModel',
@@ -32,6 +31,9 @@ export const IPC = {
   applyCheckout: 'relay:applyCheckout',
   meetings: 'relay:meetings',
   meetingsChanged: 'relay:meetingsChanged',
+  prs: 'relay:prs',
+  connections: 'relay:connections',
+  prsChanged: 'relay:prsChanged',
   setMeetingLeadMinutes: 'relay:setMeetingLeadMinutes',
   issues: 'relay:issues',
   agents: 'relay:agents',
@@ -67,24 +69,13 @@ export const MAIN_CHANNELS: readonly string[] = [
   IPC.takeFocusAgent,
 ];
 
-export interface SendRequest {
-  sessionId: string;
-  prompt: string;
-  mode: DeliveryMode;
-  origin: MessageOrigin;
-}
-
 /** What the renderer sees on `window.relay`. */
 export interface RelayApi {
   listSessions(): Promise<SessionSummary[]>;
   onSessionsChanged(listener: (sessions: SessionSummary[]) => void): () => void;
-  send(request: SendRequest): Promise<string>;
-  interrupt(sessionId: string): Promise<void>;
   decide(approvalId: string, decision: ApprovalDecision): Promise<void>;
   runState(): Promise<RunState>;
   onRunnerEvent(listener: (event: RunnerEvent) => void): () => void;
-  /** Without `inPlace`, `branch` names a new worktree; with it, the session works in `project` as it stands. */
-  createSession(req: { project: string; branch: string; prompt: string; inPlace?: boolean }): Promise<{ sessionId: string; cwd: string }>;
   settings(): Promise<RelaySettings>;
   setAllowAllActions(on: boolean): Promise<void>;
   /** What Relay asks for when it starts a session; null goes back to the recommended option. */
@@ -110,6 +101,11 @@ export interface RelayApi {
   /** The calendar's access, the next meeting, and the reminder lead time. */
   meetings(): Promise<MeetingsState>;
   onMeetingsChanged(listener: (state: MeetingsState) => void): () => void;
+  /** The PRs that need you: failing CI on yours, and review requests for you. */
+  prs(): Promise<PrDeskState>;
+  /** Whether the calendar, gh and acli work; runs gh and acli each time it is asked. */
+  connections(): Promise<ConnectionsState>;
+  onPrsChanged(listener: (state: PrDeskState) => void): () => void;
   /** Whole minutes from 1 to 30; anything else is refused. */
   setMeetingLeadMinutes(minutes: number): Promise<void>;
   /** The user's open Jira issues; a failure comes back in `error`. */

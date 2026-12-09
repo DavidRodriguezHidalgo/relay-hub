@@ -11,7 +11,7 @@ describe('AgentZone', () => {
       agentFixture({ id: 'a', issueKey: 'FCT-1', state: 'needs-you' }),
       agentFixture({ id: 'b', issueKey: 'FCT-2', state: 'retired' }),
     ];
-    render(<AgentZone agents={agents} focusedId="a" onLaunch={vi.fn()} onSelect={onSelect} />);
+    render(<AgentZone agents={agents} focusedId="a" prs={[]} onLaunch={vi.fn()} onSelect={onSelect} />);
     const seat = screen.getByRole('button', { name: /FCT-1/ });
     expect(seat).toHaveTextContent('Te necesita');
     expect(seat).toHaveAttribute('aria-pressed', 'true');
@@ -22,8 +22,19 @@ describe('AgentZone', () => {
 
   it('the ＋ seat asks to launch', async () => {
     const onLaunch = vi.fn();
-    render(<AgentZone agents={[]} focusedId={null} onLaunch={onLaunch} onSelect={vi.fn()} />);
+    render(<AgentZone agents={[]} focusedId={null} prs={[]} onLaunch={onLaunch} onSelect={vi.fn()} />);
     await userEvent.click(screen.getByRole('button', { name: /Lanzar agente/ }));
     expect(onLaunch).toHaveBeenCalled();
+  });
+
+  it('marks the seat of an agent whose PR has red CI, and only that one', () => {
+    const red = { kind: 'ci-failed' as const, repo: 'demo/relay', number: 7, url: 'u7', title: 't', author: 'me', headOid: 'x', failingChecks: ['CI / test'] };
+    const agents = [
+      agentFixture({ id: 'a', issueKey: 'FCT-1', pr: { repo: 'demo/relay', number: 7, url: 'u7' } }),
+      agentFixture({ id: 'b', issueKey: 'FCT-2', pr: { repo: 'demo/relay', number: 8, url: 'u8' } }),
+    ];
+    render(<AgentZone agents={agents} focusedId={null} prs={[red]} onLaunch={vi.fn()} onSelect={vi.fn()} />);
+    expect(screen.getByRole('button', { name: /FCT-1/ })).toHaveTextContent('CI rojo');
+    expect(screen.getByRole('button', { name: /FCT-2/ })).not.toHaveTextContent('CI rojo');
   });
 });

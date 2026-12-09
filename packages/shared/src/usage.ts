@@ -57,25 +57,26 @@ export function pressingWindow(usage: AccountUsage | null): UsageWindow | null {
 }
 
 const WINDOW_NAME: Record<UsageWindow['kind'], string> = {
-  'five-hour': 'Current session',
-  'seven-day': 'This week',
+  'five-hour': 'Sesión actual',
+  'seven-day': 'Esta semana',
 };
 
 /** When a window rolls over, said the way a person would: a time today, a weekday beyond that. */
 export function resetWording(resetsAt: string, now: Date): string {
   const at = new Date(resetsAt);
-  if (Number.isNaN(at.getTime())) return 'at an unknown time';
-  const time = at.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+  if (Number.isNaN(at.getTime())) return 'a una hora desconocida';
+  const time = at.toLocaleTimeString('es-ES', { hour: 'numeric', minute: '2-digit' });
   const sameDay = at.toDateString() === now.toDateString();
-  return sameDay ? `at ${time}` : `${at.toLocaleDateString([], { weekday: 'short' })} ${time}`;
+  const when = `a ${at.getHours() === 1 ? 'la' : 'las'} ${time}`;
+  return sameDay ? when : `el ${at.toLocaleDateString('es-ES', { weekday: 'short' })} ${when}`;
 }
 
 /** Every window spelled out, for the tooltip; the strip itself only has room for the worst. */
 export function usageSentence(usage: AccountUsage | null, now: Date): string {
-  if (!usage) return 'Checking how much of your usage limit is left…';
+  if (!usage) return 'Comprobando cuánto te queda de tu límite de uso…';
   if (!usage.available) {
-    return 'Relay cannot read your usage limits from Claude Code, so it is not showing a number it cannot stand behind.';
+    return 'Relay no puede leer tus límites de uso desde Claude Code, así que no muestra una cifra de la que no pueda responder.';
   }
-  const lines = usage.windows.map((w) => `${WINDOW_NAME[w.kind]}: ${w.percent}% used, resets ${resetWording(w.resetsAt, now)}.`);
+  const lines = usage.windows.map((w) => `${WINDOW_NAME[w.kind]}: ${w.percent}% usado, se renueva ${resetWording(w.resetsAt, now)}.`);
   return lines.join(' ');
 }
