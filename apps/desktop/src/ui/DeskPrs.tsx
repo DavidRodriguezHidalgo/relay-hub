@@ -13,9 +13,10 @@ export function DeskPrs({ state }: { state: PrDeskState | null }) {
           <a href={p.url} target="_blank" rel="noreferrer">
             {p.repo}#{p.number} {p.title}
           </a>
-          <span className="meeting-room__note">
-            {p.kind === 'ci-failed' ? `Falla: ${p.failingChecks.join(', ')}` : `de ${p.author}`}
-          </span>
+          {p.kind === 'review-requested' && <span className="meeting-room__note">de {p.author}</span>}
+          {p.kind === 'ci-failed' && p.failingChecks.length > 0 && (
+            <span className="meeting-room__note">Falla: {p.failingChecks.join(', ')}</span>
+          )}
         </div>
       ))}
       {state.error && <p className="meeting-room__error">No se pudo leer GitHub: {state.error}</p>}

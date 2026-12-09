@@ -23,6 +23,13 @@ describe('DeskPrs', () => {
     expect(screen.getByText(/CI \/ test, CI \/ lint/)).toBeInTheDocument();
   });
 
+  it('leaves out the failing-checks line when a red PR names none', () => {
+    const { container } = render(<DeskPrs state={state({ prs: [{ ...red, failingChecks: [] }] })} />);
+    expect(screen.getByText('CI rojo')).toBeInTheDocument();
+    expect(container.querySelector('.meeting-room__note')).toBeNull();
+    expect(screen.queryByText(/Falla/)).toBeNull();
+  });
+
   it('shows a review request with its author', () => {
     render(<DeskPrs state={state({ prs: [review] })} />);
     expect(screen.getByText('Review')).toBeInTheDocument();
