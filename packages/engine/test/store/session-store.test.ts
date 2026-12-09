@@ -102,7 +102,9 @@ describe('SessionStore agents', () => {
 
   it('round-trips and deletes waits', () => {
     const store = new SessionStore(':memory:');
-    const w = { kind: 'question', agentId: 'a1', question: { id: 'q', sessionId: 's', questions: [], createdAt: 'x' } } as const;
+    const w: import('@relay/shared').AgentWait = {
+      kind: 'question', agentId: 'a1', question: { id: 'q', sessionId: 's', questions: [], createdAt: 'x' },
+    };
     store.saveWait('q', w);
     expect(store.loadWaits()).toEqual([w]);
     store.deleteWait('q');
