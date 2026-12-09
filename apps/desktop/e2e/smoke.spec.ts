@@ -94,8 +94,8 @@ test('the allow-all toggle ticks, sticks, and survives a restart', async () => {
 
   const app = await launch();
   const page = await app.firstWindow();
-  await page.getByRole('button', { name: 'Settings' }).click();
-  const toggle = page.getByRole('checkbox', { name: /Allow all actions/ });
+  await page.getByRole('button', { name: 'Ajustes' }).click();
+  const toggle = page.getByRole('checkbox', { name: /Permitir todas las acciones/ });
   await expect(toggle).not.toBeChecked();
   await toggle.click();
   await expect(toggle).toBeChecked();
@@ -104,15 +104,15 @@ test('the allow-all toggle ticks, sticks, and survives a restart', async () => {
   // the choice belongs to the engine, so a new run of the app must still have it on
   const again = await launch();
   const page2 = await again.firstWindow();
-  await page2.getByRole('button', { name: 'Settings' }).click();
-  await expect(page2.getByRole('checkbox', { name: /Allow all actions/ })).toBeChecked();
+  await page2.getByRole('button', { name: 'Ajustes' }).click();
+  await expect(page2.getByRole('checkbox', { name: /Permitir todas las acciones/ })).toBeChecked();
   await again.close();
 });
 
 test('Ajustes › Conexiones shows gh and acli signed in', async () => {
   const app = await launchWithFixtures(['no-prompt.jsonl']);
   const page = await app.firstWindow();
-  await page.getByRole('button', { name: 'Settings' }).click();
+  await page.getByRole('button', { name: 'Ajustes' }).click();
   const connections = page.getByRole('region', { name: 'Conexiones' });
   await expect(connections.getByRole('listitem').filter({ hasText: 'gh' })).toContainText('Sesión iniciada');
   await expect(connections.getByRole('listitem').filter({ hasText: 'acli' })).toContainText('Sesión iniciada');

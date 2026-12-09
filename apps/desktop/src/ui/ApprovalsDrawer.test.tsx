@@ -24,7 +24,7 @@ describe('ApprovalsDrawer', () => {
         onDecide={onDecide}
       />,
     );
-    expect(screen.getByText('2 approvals pending')).toBeInTheDocument();
+    expect(screen.getByText('2 aprobaciones pendientes')).toBeInTheDocument();
     expect(screen.getByText('Beta')).toBeInTheDocument();
     await userEvent.click(screen.getAllByRole('button', { name: 'Denegar' })[0]!);
     expect(onDecide).toHaveBeenCalledWith('1', { kind: 'deny' });

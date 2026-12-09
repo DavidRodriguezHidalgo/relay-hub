@@ -36,7 +36,7 @@ describe('UsageMeter', () => {
 
   it('says when the allowance comes back, which is the thing you act on', () => {
     render(<UsageMeter usage={usage(95)} now={now} onOpen={vi.fn()} />);
-    expect(screen.getByRole('button', { name: /Tue/ })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /mar/ })).toBeInTheDocument();
   });
 
   it('leads to the detail rather than trying to explain itself in the strip', async () => {

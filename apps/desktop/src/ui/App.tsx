@@ -255,29 +255,29 @@ export function App() {
             setSettingsOpen(true);
           }}
         >
-          Settings
+          Ajustes
         </button>
       </div>
       {update?.newer && (
         <div role="status" className="update-banner">
-          Relay Hub {update.latest} is available.
+          Relay Hub {update.latest} está disponible.
           {update.url && (
             <a href={update.url} target="_blank" rel="noreferrer">
-              Open the release
+              Abrir la versión
             </a>
           )}
         </div>
       )}
       {missingChannels > 0 && (
         <div role="alert" className="stale-banner">
-          This window is newer than the app process behind it. Restart the app.
+          Esta ventana es más nueva que el proceso de la app que hay detrás. Reinicia la app.
         </div>
       )}
       {allowAllActions && (
         <div role="status" className="allow-all-banner">
-          Relay is allowing every action without asking.
+          Relay está permitiendo todas las acciones sin preguntar.
           <button type="button" onClick={() => void changeAllowAll(false)}>
-            Turn off
+            Desactivar
           </button>
         </div>
       )}

@@ -257,7 +257,7 @@ async function start(): Promise<void> {
 
 void app.whenReady().then(() =>
   start().catch((err: unknown) => {
-    dialog.showErrorBox('Relay Hub could not start', err instanceof Error ? err.message : String(err));
+    dialog.showErrorBox('Relay Hub no ha podido arrancar', err instanceof Error ? err.message : String(err));
     app.quit();
   }),
 );
@@ -276,11 +276,11 @@ async function confirmQuit(active: { title: string; state: string }[]): Promise<
   if (active.length === 0) return true;
   const { response } = await dialog.showMessageBox({
     type: 'warning',
-    buttons: ['Quit', 'Cancel'],
+    buttons: ['Salir', 'Cancelar'],
     defaultId: 1,
     cancelId: 1,
-    message: 'Sessions are still running',
-    detail: `${active.map((s) => `• ${s.title} (${s.state})`).join('\n')}\n\nQuitting interrupts them.`,
+    message: 'Hay agentes trabajando',
+    detail: `${active.map((s) => `• ${s.title} (${s.state})`).join('\n')}\n\nSalir los interrumpe.`,
   });
   return response === 0;
 }

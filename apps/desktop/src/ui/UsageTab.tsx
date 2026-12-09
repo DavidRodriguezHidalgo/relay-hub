@@ -8,13 +8,13 @@ interface Props {
 }
 
 const WINDOW_NAME: Record<UsageWindow['kind'], string> = {
-  'five-hour': 'Current session',
-  'seven-day': 'This week',
+  'five-hour': 'Sesión actual',
+  'seven-day': 'Esta semana',
 };
 
 const WINDOW_NOTE: Record<UsageWindow['kind'], string> = {
-  'five-hour': 'A rolling window. This is the one that ends a session mid-task.',
-  'seven-day': 'Resets weekly, across every session on this account.',
+  'five-hour': 'Ventana deslizante. Es la que corta una sesión a mitad de tarea.',
+  'seven-day': 'Se renueva cada semana, para todas las sesiones de esta cuenta.',
 };
 
 /**
@@ -26,15 +26,15 @@ const WINDOW_NOTE: Record<UsageWindow['kind'], string> = {
  */
 export function UsageTab({ usage, now, onRefresh, refreshing }: Props) {
   return (
-    <section className="settings__section" aria-label="Usage limits">
-      <h3>Usage limits{usage?.plan ? <span className="usage__plan"> {usage.plan}</span> : null}</h3>
+    <section className="settings__section" aria-label="Límites de uso">
+      <h3>Límites de uso{usage?.plan ? <span className="usage__plan"> {usage.plan}</span> : null}</h3>
 
-      {!usage && <p className="settings__note">Checking how much of your usage limit is left…</p>}
+      {!usage && <p className="settings__note">Comprobando cuánto te queda de tu límite de uso…</p>}
 
       {usage && !usage.available && (
         <p className="settings__note">
-          Relay cannot read your usage limits from Claude Code on this machine, so it is not showing
-          a number. It will try again; nothing here is inferred or remembered from an earlier reading.
+          Relay no puede leer tus límites de uso desde Claude Code en este equipo, así que no muestra
+          ninguna cifra. Lo volverá a intentar; nada de aquí se deduce ni se recuerda de una lectura anterior.
         </p>
       )}
 
@@ -43,12 +43,12 @@ export function UsageTab({ usage, now, onRefresh, refreshing }: Props) {
           <div key={w.kind} className="usage-row">
             <div className="usage-row__head">
               <span className="usage-row__name">{WINDOW_NAME[w.kind]}</span>
-              <span className="usage-row__percent">{w.percent}% used</span>
+              <span className="usage-row__percent">{w.percent}% usado</span>
             </div>
             <div
               className="usage-bar"
               role="meter"
-              aria-label={`${WINDOW_NAME[w.kind]} usage`}
+              aria-label={`Uso de ${WINDOW_NAME[w.kind]}`}
               aria-valuenow={w.percent}
               aria-valuemin={0}
               aria-valuemax={100}
@@ -56,26 +56,26 @@ export function UsageTab({ usage, now, onRefresh, refreshing }: Props) {
               <div className={`usage-bar__fill usage-bar__fill--${usageLevel(w.percent)}`} style={{ width: `${w.percent}%` }} />
             </div>
             <p className="settings__note">
-              Resets {resetWording(w.resetsAt, now)}. {WINDOW_NOTE[w.kind]}
+              Se renueva {resetWording(w.resetsAt, now)}. {WINDOW_NOTE[w.kind]}
             </p>
           </div>
         ))}
 
       <p className="settings__note">
-        These come straight from Claude Code — nothing here is estimated or inferred from what your
-        sessions have done. It reports two windows and Relay shows both; it also carries per-model
-        weekly buckets, which were empty on this account, so Relay does not show them rather than
-        guess which model each belongs to. The call behind this is one Claude Code marks as
-        experimental, so an update to it can leave Relay unable to read these — it will say so here
-        rather than keep showing the last number.
+        Estas cifras vienen directamente de Claude Code: nada de aquí se estima ni se deduce de lo que
+        han hecho tus sesiones. Informa de dos ventanas y Relay muestra ambas; también incluye
+        límites semanales por modelo, que estaban vacíos en esta cuenta, así que Relay no los muestra
+        en vez de adivinar a qué modelo corresponde cada uno. La llamada que hay detrás es una que
+        Claude Code marca como experimental, así que una actualización puede dejar a Relay sin poder
+        leerlas; en ese caso lo dirá aquí en lugar de seguir mostrando el último número.
       </p>
 
       <p className="settings__row">
         <button type="button" onClick={onRefresh} disabled={refreshing}>
-          {refreshing ? 'Checking…' : 'Check now'}
+          {refreshing ? 'Comprobando…' : 'Comprobar ahora'}
         </button>
         {usage?.checkedAt && (
-          <span className="settings__note"> Last read {resetWording(usage.checkedAt, now)}.</span>
+          <span className="settings__note"> Última lectura {resetWording(usage.checkedAt, now)}.</span>
         )}
       </p>
     </section>

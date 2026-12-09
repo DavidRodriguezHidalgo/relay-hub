@@ -83,17 +83,17 @@ function ConnectionRow({ label, check }: { label: string; check: ConnectionCheck
 
 /** One line saying where the app stands against its releases. */
 function updateLine(u: UpdateCheck): string {
-  if (u.error) return `Couldn’t check: ${u.error}`;
-  if (u.latest === null) return 'No release has been published yet.';
-  if (u.newer) return `Version ${u.latest} is available.`;
-  return `You’re up to date (${u.latest} is the newest release).`;
+  if (u.error) return `No se ha podido comprobar: ${u.error}`;
+  if (u.latest === null) return 'Todavía no se ha publicado ninguna versión.';
+  if (u.newer) return `La versión ${u.latest} está disponible.`;
+  return `Estás al día (${u.latest} es la versión más reciente).`;
 }
 
 /** Three, so Settings has structure without becoming somewhere you have to navigate. */
 const TABS = [
   { id: 'general', label: 'General' },
-  { id: 'usage', label: 'Usage' },
-  { id: 'about', label: 'About' },
+  { id: 'usage', label: 'Uso' },
+  { id: 'about', label: 'Acerca de' },
 ] as const;
 
 export type SettingsTab = (typeof TABS)[number]['id'];
@@ -111,11 +111,11 @@ export function Settings(p: Props) {
   const leadValid = (v: string) => /^\d+$/.test(v) && Number(v) >= 1 && Number(v) <= 30;
   return (
     <div className="settings-backdrop" onClick={p.onClose}>
-      <div className="settings" role="dialog" aria-label="Settings" onClick={(e) => e.stopPropagation()}>
+      <div className="settings" role="dialog" aria-label="Ajustes" onClick={(e) => e.stopPropagation()}>
         <header className="settings__header">
-          <h2>Settings</h2>
+          <h2>Ajustes</h2>
           <button type="button" onClick={p.onClose}>
-            Close
+            Cerrar
           </button>
         </header>
 
@@ -125,7 +125,7 @@ export function Settings(p: Props) {
           </p>
         )}
 
-        <nav className="settings__tabs" role="tablist" aria-label="Settings sections">
+        <nav className="settings__tabs" role="tablist" aria-label="Secciones de Ajustes">
           {TABS.map((t) => (
             <button
               key={t.id}
@@ -144,37 +144,37 @@ export function Settings(p: Props) {
 
         <div role="tabpanel" id="settings-panel-general" aria-labelledby="settings-tab-general" hidden={tab !== 'general'}>
         <section className="settings__section">
-          <h3>Appearance</h3>
+          <h3>Apariencia</h3>
           {(['dark', 'light'] as const).map((t) => (
             <label key={t} className="settings__row">
               <input type="radio" name="theme" checked={p.theme === t} onChange={() => p.onTheme(t)} />
-              {t === 'dark' ? 'Dark' : 'Light'}
+              {t === 'dark' ? 'Oscuro' : 'Claro'}
             </label>
           ))}
         </section>
 
         <section className="settings__section">
-          <h3>Actions</h3>
+          <h3>Acciones</h3>
           <label className="settings__row">
             <input
               type="checkbox"
               checked={p.allowAllActions}
               onChange={(e) => p.onAllowAllActions(e.target.checked)}
             />
-            Allow all actions without asking
+            Permitir todas las acciones sin preguntar
           </label>
           <p className="settings__note">
-            Sessions Relay drives will run everything, including destructive commands and work outside their own
-            folder, without stopping for you. It does not change a session you run yourself in a terminal, and does not
-            override a session’s own settings. It applies to every session Relay drives.
+            Las sesiones que maneja Relay ejecutarán todo, incluidos los comandos destructivos y el trabajo fuera de
+            su propia carpeta, sin detenerse a preguntarte. No cambia una sesión que ejecutes tú en una terminal ni
+            anula los ajustes propios de una sesión. Se aplica a todas las sesiones que maneja Relay.
           </p>
         </section>
         <section className="settings__section">
-          <h3>New sessions</h3>
+          <h3>Sesiones nuevas</h3>
           <label className="settings__row">
-            Model
+            Modelo
             <select
-              aria-label="Model for new sessions"
+              aria-label="Modelo para sesiones nuevas"
               value={p.newSessionModel?.id ?? ''}
               onChange={(e) => p.onNewSessionModel(e.target.value)}
             >
@@ -191,22 +191,22 @@ export function Settings(p: Props) {
           <p className="settings__note">{newSessionModelSentence(p.newSessionModel)}</p>
           <p className="settings__note">
             {p.claudeDefaultModel
-              ? `Relay asks for this model by name every time it starts a session. Your own saved default (${modelLabel(
+              ? `Relay pide este modelo por su nombre cada vez que arranca una sesión. Tu valor guardado (${modelLabel(
                   p.claudeDefaultModel,
-                )}, in ${p.claudeSettingsPath}) is left to the sessions you start yourself — Relay does not use it and never writes to that file.`
-              : `Relay asks for this model by name every time it starts a session, so nothing it starts depends on the saved default in ${p.claudeSettingsPath}. Relay never writes to that file.`}
+                )}, en ${p.claudeSettingsPath}) queda para las sesiones que arrancas tú: Relay no lo usa y nunca escribe en ese archivo.`
+              : `Relay pide este modelo por su nombre cada vez que arranca una sesión, así que nada de lo que arranca depende del valor guardado en ${p.claudeSettingsPath}. Relay nunca escribe en ese archivo.`}
           </p>
         </section>
         <section className="settings__section">
-          <h3>Crash reports</h3>
+          <h3>Informes de fallos</h3>
           <label className="settings__row">
             <input type="checkbox" checked={p.crashReports} onChange={(e) => p.onCrashReports(e.target.checked)} />
-            Send crash reports
+            Enviar informes de fallos
           </label>
           <p className="settings__note">
-            A report says what failed and where in Relay it happened. File paths, branch names and session titles are
-            removed first, and nothing from your conversations is included. This takes effect the next time Relay
-            starts, and a copy run from a checkout never reports at all.
+            Un informe dice qué ha fallado y en qué parte de Relay. Antes se eliminan las rutas de archivos, los
+            nombres de rama y los títulos de sesión, y no se incluye nada de tus conversaciones. Surte efecto la
+            próxima vez que arranque Relay, y una copia ejecutada desde un checkout nunca envía informes.
           </p>
         </section>
         <section className="settings__section">
@@ -285,20 +285,20 @@ export function Settings(p: Props) {
 
         <div role="tabpanel" id="settings-panel-about" aria-labelledby="settings-tab-about" hidden={tab !== 'about'}>
         <section className="settings__section">
-          <h3>About</h3>
+          <h3>Acerca de</h3>
           <p className="settings__row">
             Relay Hub {p.update ? p.update.current : ''}
             <span className="settings__build">
-              {p.updateMode === 'checkout' ? 'running from a checkout' : 'installed build'}
+              {p.updateMode === 'checkout' ? 'ejecutando desde un checkout' : 'versión instalada'}
             </span>
             <button type="button" disabled={p.checkingUpdate} onClick={p.onCheckForUpdate}>
-              {p.checkingUpdate ? 'Checking…' : 'Check for updates'}
+              {p.checkingUpdate ? 'Comprobando…' : 'Buscar actualizaciones'}
             </button>
           </p>
           {p.updateMode === 'checkout' && (
             <p className="settings__note">
-              A checkout also gives each session its own message box and its “/” menu. An installed build
-              does not: sessions are driven from the Relay chat there.
+              Un checkout también da a cada sesión su propia caja de mensajes y su menú «/». Una versión
+              instalada no: allí las sesiones se manejan desde el chat de Relay.
             </p>
           )}
           {p.update && (
@@ -308,7 +308,7 @@ export function Settings(p: Props) {
                 <>
                   {' '}
                   <a href={p.update.url} target="_blank" rel="noreferrer">
-                    Open the release
+                    Abrir la versión
                   </a>
                 </>
               )}
@@ -323,7 +323,7 @@ export function Settings(p: Props) {
           {p.updateMode === 'checkout' && p.checkoutPlan && (
             <div className="settings__update">
               {p.checkoutPlan.kind === 'up-to-date' && (
-                <span className="settings__note">This working copy is level with {p.checkoutPlan.upstream}.</span>
+                <span className="settings__note">Esta copia de trabajo está al día con {p.checkoutPlan.upstream}.</span>
               )}
               {p.checkoutPlan.kind === 'refused' && (
                 <p role="alert" className="error">
@@ -333,9 +333,9 @@ export function Settings(p: Props) {
               {p.checkoutPlan.kind === 'ready' && (
                 <>
                   <p className="settings__note">
-                    {p.checkoutPlan.commits.length} commit{p.checkoutPlan.commits.length === 1 ? '' : 's'} to pull from{' '}
-                    {p.checkoutPlan.upstream} into {p.checkoutPlan.branch}
-                    {p.checkoutPlan.needsInstall ? ', and the dependencies will be installed again' : ''}.
+                    {p.checkoutPlan.commits.length} {p.checkoutPlan.commits.length === 1 ? 'commit' : 'commits'} para traer de{' '}
+                    {p.checkoutPlan.upstream} a {p.checkoutPlan.branch}
+                    {p.checkoutPlan.needsInstall ? ', y se volverán a instalar las dependencias' : ''}.
                   </p>
                   <ul className="settings__commits">
                     {p.checkoutPlan.commits.map((c) => (
@@ -345,15 +345,15 @@ export function Settings(p: Props) {
                     ))}
                   </ul>
                   <button type="button" disabled={p.pulling} onClick={p.onPull}>
-                    {p.pulling ? 'Pulling…' : 'Pull and update this working copy'}
+                    {p.pulling ? 'Haciendo pull…' : 'Hacer pull y actualizar esta copia de trabajo'}
                   </button>
                 </>
               )}
               {p.checkoutResult && (
                 <p role="status" className="settings__note">
-                  Pulled {p.checkoutResult.pulled.length} commit
-                  {p.checkoutResult.pulled.length === 1 ? '' : 's'}
-                  {p.checkoutResult.installed ? ' and installed the dependencies' : ''}. Restart Relay to run it.
+                  Se {p.checkoutResult.pulled.length === 1 ? 'ha traído' : 'han traído'} {p.checkoutResult.pulled.length}{' '}
+                  {p.checkoutResult.pulled.length === 1 ? 'commit' : 'commits'}
+                  {p.checkoutResult.installed ? ' y se han instalado las dependencias' : ''}. Reinicia Relay para ejecutarlo.
                 </p>
               )}
               {p.checkoutResult?.error && (
@@ -367,15 +367,15 @@ export function Settings(p: Props) {
             <div className="settings__update">
               {p.update.assetUrl ? (
                 <button type="button" disabled={p.downloading} onClick={p.onDownloadUpdate}>
-                  {p.downloading ? 'Downloading\u2026' : 'Download the new version'}
+                  {p.downloading ? 'Descargando…' : 'Descargar la nueva versión'}
                 </button>
               ) : (
-                <span className="settings__note">That release has no build attached to download.</span>
+                <span className="settings__note">Esa versión no tiene ninguna build adjunta para descargar.</span>
               )}
               {p.downloadedTo && (
                 <p role="status" className="settings__note">
-                  Downloaded to {p.downloadedTo} and shown in Finder. Quit Relay, drag the new app over the old
-                  one, and open it again — an unsigned app cannot replace itself while running.
+                  Descargada en {p.downloadedTo} y mostrada en el Finder. Cierra Relay, arrastra la app nueva sobre
+                  la antigua y ábrela de nuevo: una app sin firmar no puede reemplazarse a sí misma mientras se ejecuta.
                 </p>
               )}
               {p.downloadError && (

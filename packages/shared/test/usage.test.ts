@@ -52,13 +52,13 @@ describe('resetWording', () => {
   const now = new Date('2026-10-02T08:30:00.000Z');
 
   it('gives a time for today and a weekday beyond it', () => {
-    expect(resetWording('2026-10-02T12:29:59.000Z', now)).toMatch(/^at /);
+    expect(resetWording('2026-10-02T12:29:59.000Z', now)).toMatch(/^a las /);
     // 03:59 UTC is the Tuesday morning the usage screen calls 'Tue 6:00 AM' in this timezone
-    expect(resetWording('2026-10-06T03:59:59.000Z', now)).toMatch(/^Tue /);
+    expect(resetWording('2026-10-06T03:59:59.000Z', now)).toMatch(/^mar /);
   });
 
   it('says it does not know rather than printing Invalid Date', () => {
-    expect(resetWording('not a date', now)).toBe('at an unknown time');
+    expect(resetWording('not a date', now)).toBe('a una hora desconocida');
   });
 });
 
@@ -67,15 +67,15 @@ describe('usageSentence', () => {
 
   it('spells out every window, since the strip only has room for the worst', () => {
     const said = usageSentence(usage(), now);
-    expect(said).toContain('Current session: 26% used');
-    expect(said).toContain('This week: 53% used');
+    expect(said).toContain('Sesión actual: 26% usado');
+    expect(said).toContain('Esta semana: 53% usado');
   });
 
   it('says plainly that it cannot read them rather than implying nothing is used', () => {
-    expect(usageSentence(usage({ available: false, windows: [] }), now)).toMatch(/cannot read/);
+    expect(usageSentence(usage({ available: false, windows: [] }), now)).toMatch(/no puede leer/);
   });
 
   it('says it is still looking before the first answer arrives', () => {
-    expect(usageSentence(null, now)).toMatch(/Checking/);
+    expect(usageSentence(null, now)).toMatch(/Comprobando/);
   });
 });

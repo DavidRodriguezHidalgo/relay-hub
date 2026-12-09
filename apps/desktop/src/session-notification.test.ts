@@ -11,8 +11,8 @@ const agents = [{ sessionId: 's-agent' }];
 
 describe('sessionNotification', () => {
   it('tells approvals and errors of a session that is not an agent', () => {
-    expect(sessionNotification(approval('s1'), agents)).toEqual({ title: 'Relay Hub: approval needed', body: 'git push' });
-    expect(sessionNotification(error('s1'), agents)).toEqual({ title: 'Relay Hub: session error', body: 'boom' });
+    expect(sessionNotification(approval('s1'), agents)).toEqual({ title: 'Relay Hub: hace falta tu permiso', body: 'git push' });
+    expect(sessionNotification(error('s1'), agents)).toEqual({ title: 'Relay Hub: error en una sesión', body: 'boom' });
   });
 
   it('leaves approvals and errors of an agent to the agent notification', () => {
