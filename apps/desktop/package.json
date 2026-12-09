@@ -7,8 +7,11 @@
   "main": ".vite/build/main.js",
   "private": true,
   "scripts": {
+    "prestart": "sh scripts/build-calendar-helper.sh",
     "start": "electron-forge start",
+    "prepackage": "sh scripts/build-calendar-helper.sh",
     "package": "electron-forge package",
+    "premake": "sh scripts/build-calendar-helper.sh",
     "make": "electron-forge make",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
