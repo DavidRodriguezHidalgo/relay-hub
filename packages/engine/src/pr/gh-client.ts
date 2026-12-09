@@ -39,17 +39,22 @@ const DESK_QUERY = `query($mine: String!, $review: String!) {
   mine: search(query: $mine, type: ISSUE, first: 50) {
     nodes { ... on PullRequest {
       ${PR_FIELDS} mergeStateStatus
-      commits(last: 1) { nodes { commit { oid statusCheckRollup { state contexts(first: 100) { nodes {
-        __typename
-        ... on CheckRun { name conclusion checkSuite { workflowRun { workflow { name } } } }
-        ... on StatusContext { context state }
-      } } } } } }
+      commits(last: 1) { nodes { commit { oid statusCheckRollup { state } } } }
     } }
   }
   review: search(query: $review, type: ISSUE, first: 50) {
     nodes { ... on PullRequest { ${PR_FIELDS} } }
   }
 }`;
+
+/** The checks on the head commit of PR `i`, each saying whether that PR requires it. */
+const checksOf = (i: number) => `pr${i}: repository(owner: $o${i}, name: $r${i}) { pullRequest(number: $n${i}) {
+    commits(last: 1) { nodes { commit { statusCheckRollup { contexts(first: 100) { nodes {
+      __typename
+      ... on CheckRun { name conclusion isRequired(pullRequestNumber: $n${i}) checkSuite { workflowRun { workflow { name } } } }
+      ... on StatusContext { context state isRequired(pullRequestNumber: $n${i}) }
+    } } } } } }
+  } }`;
 
 type GqlPr = {
   number: number;
@@ -58,7 +63,7 @@ type GqlPr = {
   repository: { nameWithOwner: string };
   author: { login: string } | null;
   mergeStateStatus?: string;
-  commits?: { nodes: { commit: { oid: string; statusCheckRollup: { state: string; contexts: { nodes: GqlContext[] } } | null } }[] };
+  commits?: { nodes: { commit: { oid: string; statusCheckRollup: { state: string } | null } }[] };
 };
 type GqlContext = {
   __typename: string;
@@ -67,6 +72,16 @@ type GqlContext = {
   checkSuite?: { workflowRun?: { workflow?: { name?: string } } | null };
   context?: string;
   state?: string;
+  isRequired?: boolean;
+};
+type GqlChecks = { pullRequest: { commits: { nodes: { commit: { statusCheckRollup: { contexts: { nodes: GqlContext[] } } | null } }[] } } | null } | null;
+
+const isFailingContext = (c: GqlContext) =>
+  isFailingConclusion((c.__typename === 'StatusContext' ? c.state : c.conclusion) ?? null);
+const checkName = (c: GqlContext) => {
+  if (c.__typename === 'StatusContext') return c.context ?? '';
+  const workflow = c.checkSuite?.workflowRun?.workflow?.name;
+  return workflow ? `${workflow} / ${c.name ?? ''}` : (c.name ?? '');
 };
 
 /** Runs `gh` with the given arguments and returns its stdout. */
@@ -142,24 +157,40 @@ export class ExecGhClient implements GhClient {
       title: pr.title,
       author: pr.author?.login ?? '',
     });
-    const failing: DeskPr[] = data.mine.nodes.flatMap((pr) => {
+    // CLEAN and UNSTABLE mean no required check failed, so only the rest need asking about
+    const candidates = data.mine.nodes.flatMap((pr) => {
       const commit = pr.commits?.nodes[0]?.commit;
-      const rollup = commit?.statusCheckRollup;
-      // CLEAN and UNSTABLE mean no required check failed: whatever is red is optional
-      if (!commit || !rollup || !isFailingConclusion(rollup.state) || pr.mergeStateStatus === 'CLEAN' || pr.mergeStateStatus === 'UNSTABLE') return [];
-      const failingChecks = rollup.contexts.nodes
-        .flatMap((c) => {
-          if (c.__typename === 'StatusContext') return isFailingConclusion(c.state ?? null) ? [c.context ?? ''] : [];
-          if (!isFailingConclusion(c.conclusion ?? null)) return [];
-          const workflow = c.checkSuite?.workflowRun?.workflow?.name;
-          return [workflow ? `${workflow} / ${c.name ?? ''}` : (c.name ?? '')];
-        })
-        .sort();
-      return [{ kind: 'ci-failed' as const, ...base(pr), headOid: commit.oid, failingChecks }];
+      const state = commit?.statusCheckRollup?.state;
+      if (!commit || !state || !isFailingConclusion(state) || pr.mergeStateStatus === 'CLEAN' || pr.mergeStateStatus === 'UNSTABLE') return [];
+      return [{ pr, headOid: commit.oid }];
+    });
+    const checks = await this.requiredChecks(candidates.map(({ pr }) => pr));
+    const failing: DeskPr[] = candidates.flatMap(({ pr, headOid }, i) => {
+      const contexts = checks[i] ?? [];
+      const red = contexts.filter(isFailingContext);
+      // a repo that requires no check counts every red one
+      const counted = contexts.some((c) => c.isRequired) ? red.filter((c) => c.isRequired) : red;
+      if (counted.length === 0) return [];
+      return [{ kind: 'ci-failed' as const, ...base(pr), headOid, failingChecks: counted.map(checkName).sort() }];
     });
     const review: DeskPr[] = data.review.nodes.map((pr) => ({
       kind: 'review-requested' as const, ...base(pr), headOid: '', failingChecks: [],
     }));
     return [...failing, ...review];
+  }
+
+  /** The checks on each PR's head commit, in the order given, in one query. */
+  private async requiredChecks(prs: GqlPr[]): Promise<GqlContext[][]> {
+    if (prs.length === 0) return [];
+    const params = prs.map((_, i) => `$o${i}: String!, $r${i}: String!, $n${i}: Int!`).join(', ');
+    const query = `query(${params}) {\n  ${prs.map((_, i) => checksOf(i)).join('\n  ')}\n}`;
+    const vars = prs.flatMap((pr, i) => {
+      const [owner = '', name = ''] = pr.repository.nameWithOwner.split('/');
+      return ['-f', `o${i}=${owner}`, '-f', `r${i}=${name}`, '-F', `n${i}=${pr.number}`];
+    });
+    const { data } = JSON.parse(await this.run(['api', 'graphql', '-f', `query=${query}`, ...vars])) as {
+      data: Record<string, GqlChecks>;
+    };
+    return prs.map((_, i) => data[`pr${i}`]?.pullRequest?.commits.nodes[0]?.commit.statusCheckRollup?.contexts.nodes ?? []);
   }
 }
