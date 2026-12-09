@@ -33,6 +33,7 @@ const api: RelayApi = {
   meetings: () => ipcRenderer.invoke(IPC.meetings),
   onMeetingsChanged: (listener) => subscribe<MeetingsState>(IPC.meetingsChanged, listener),
   prs: () => ipcRenderer.invoke(IPC.prs),
+  connections: () => ipcRenderer.invoke(IPC.connections),
   onPrsChanged: (listener) => subscribe<PrDeskState>(IPC.prsChanged, listener),
   setMeetingLeadMinutes: (minutes) => ipcRenderer.invoke(IPC.setMeetingLeadMinutes, minutes),
   issues: () => ipcRenderer.invoke(IPC.issues),

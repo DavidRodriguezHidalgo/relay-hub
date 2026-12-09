@@ -1,4 +1,4 @@
-import type { Agent, CalendarAccess, CheckoutPlan, CheckoutResult, MeetingsState, UpdateCheck, UpdateMode } from '@relay/shared';
+import type { Agent, CheckoutPlan, CheckoutResult, ConnectionCheck, ConnectionsState, MeetingsState, UpdateCheck, UpdateMode } from '@relay/shared';
 import { modelLabel, newSessionModelSentence, type ModelChoice, type NewSessionModel } from '@relay/shared';
 import { useState } from 'react';
 import type { AccountUsage } from '@relay/shared';
@@ -49,6 +49,10 @@ interface Props {
   /** The calendar's state, or null before it has been read. */
   meetings: MeetingsState | null;
   onMeetingLeadMinutes: (minutes: number) => void;
+  /** Whether the calendar, gh and acli work, or null before the first check has answered. */
+  connections: ConnectionsState | null;
+  checkingConnections: boolean;
+  onCheckConnections: () => void;
   /** Where agents make their worktrees; null until one is chosen. */
   agentRepo: string | null;
   onPickAgentRepo: () => void;
@@ -58,12 +62,22 @@ interface Props {
   onDeleteAgentWorktree: (agentId: string) => Promise<void>;
 }
 
-const ACCESS_TEXT: Record<CalendarAccess, string> = {
-  granted: 'Concedido',
-  denied: 'Denegado',
-  'not-determined': 'Sin decidir',
-  unavailable: 'No disponible',
-};
+/** The order the connections are listed in, with the name each answers to. */
+const CONNECTION_ROWS = [
+  { id: 'calendar', label: 'Calendario' },
+  { id: 'gh', label: 'gh' },
+  { id: 'acli', label: 'acli' },
+] as const;
+
+function ConnectionRow({ label, check }: { label: string; check: ConnectionCheck }) {
+  return (
+    <li className="settings__row">
+      <strong>{label}</strong>
+      <span>{check.detail}</span>
+      {!check.ok && <span className="settings__note">{check.fix}</span>}
+    </li>
+  );
+}
 
 /** One line saying where the app stands against its releases. */
 function updateLine(u: UpdateCheck): string {
@@ -216,9 +230,21 @@ export function Settings(p: Props) {
               Entre 1 y 30 minutos
             </p>
           )}
-          <p className="settings__note">
-            Permiso de calendario: {p.meetings ? ACCESS_TEXT[p.meetings.access] : '—'}
-          </p>
+        </section>
+        <section className="settings__section" aria-labelledby="settings-connections">
+          <h3 id="settings-connections">Conexiones</h3>
+          {p.connections ? (
+            <ul className="settings__list">
+              {CONNECTION_ROWS.map((r) => (
+                <ConnectionRow key={r.id} label={r.label} check={p.connections![r.id]} />
+              ))}
+            </ul>
+          ) : (
+            <p className="settings__note">Comprobando…</p>
+          )}
+          <button type="button" disabled={p.checkingConnections} onClick={p.onCheckConnections}>
+            Comprobar de nuevo
+          </button>
         </section>
         <section className="settings__section">
           <h3>Agentes</h3>

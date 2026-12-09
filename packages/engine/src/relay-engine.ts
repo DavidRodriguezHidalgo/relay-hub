@@ -3,7 +3,7 @@ import { access, realpath, stat } from 'node:fs/promises';
 import { basename, isAbsolute, join, resolve } from 'node:path';
 import { existsSync, readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
-import { type ApprovalDecision, type DeskPr, type PrDeskState, type SessionState, type DeliveryMode, type MessageOrigin, type RunnerEvent, type RunState, type SessionSummary, type TranscriptEntry, type UpdateCheck, type ModelChoice, type AccountUsage, type SessionFailure, type NewSessionModel, type RelaySettings, type MeetingReminder, type MeetingsState, type Agent, type AgentWait, type IssuesState } from '@relay/shared';
+import { type ApprovalDecision, type DeskPr, type PrDeskState, type SessionState, type DeliveryMode, type MessageOrigin, type RunnerEvent, type RunState, type SessionSummary, type TranscriptEntry, type UpdateCheck, type ModelChoice, type AccountUsage, type SessionFailure, type NewSessionModel, type RelaySettings, type MeetingReminder, type MeetingsState, type ConnectionsState, type Agent, type AgentWait, type IssuesState } from '@relay/shared';
 import { MeetingWatcher, type ReadCalendar } from './meetings/meeting-watcher';
 import { ApprovalQueue } from './approvals/approval-queue';
 import { QuestionQueue } from './questions/question-queue';
@@ -16,6 +16,7 @@ import { turnOutcome } from './agents/turn-outcome';
 import { JiraClient } from './jira/jira-client';
 import { ExecGhClient, type GhClient } from './pr/gh-client';
 import { PrDesk } from './pr/pr-desk';
+import { checkConnections, execRunCommand, type RunCommand } from './connections/connections';
 import type { AgentClient } from './runner/agent-client';
 import { SdkAgentClient } from './runner/sdk-agent-client';
 import { SessionBusyError } from './runner/session-busy-error';
@@ -120,6 +121,8 @@ export interface RelayEngineOptions {
   /** Reads Jira; the real one shells out to acli. */
   jira?: JiraClient;
   /** How often the PRs of done agents, and of those that need you, are checked for a merge. */
+  /** Runs gh and acli for the connection checks; the real one shells out. */
+  runCommand?: RunCommand;
   agentPrPollMs?: number;
 }
 
@@ -167,6 +170,7 @@ export class RelayEngine {
   private readonly meetingListeners = new Set<(s: MeetingsState) => void>();
   private readonly desk: AgentDesk;
   private jira = new JiraClient();
+  private runCommand: RunCommand = execRunCommand;
   private readonly agentEventListeners = new Set<(e: AgentEvent) => void>();
   private agentPrTimer: NodeJS.Timeout | null = null;
 
@@ -232,6 +236,7 @@ export class RelayEngine {
     // nothing runs yet, so whatever was in flight when the app last quit was cut off
     engine.desk.interruptAll();
     if (opts.jira) engine.jira = opts.jira;
+    if (opts.runCommand) engine.runCommand = opts.runCommand;
     engine.agentPrTimer = setInterval(() => void engine.pollAgentPrs(), opts.agentPrPollMs ?? DEFAULT_AGENT_PR_POLL_MS);
     engine.agentPrTimer.unref?.();
     engine.prDesk.start();
@@ -533,6 +538,11 @@ export class RelayEngine {
 
   meetings(): MeetingsState {
     return this.meetingWatcher?.state() ?? { access: 'unavailable', next: null, leadMinutes: this.meetingLeadMinutes(), error: null };
+  }
+
+  /** Runs gh and acli each time it is called. */
+  connections(): Promise<ConnectionsState> {
+    return checkConnections(this.runCommand, this.meetings().access);
   }
 
   onMeetings(listener: (s: MeetingsState) => void): () => void {

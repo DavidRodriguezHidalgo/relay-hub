@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import type { Agent, CheckoutPlan, MeetingsState, NewSessionModel } from '@relay/shared';
+import type { Agent, CheckoutPlan, ConnectionsState, MeetingsState, NewSessionModel } from '@relay/shared';
 import { agentFixture } from './agentFixtures';
 import { fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
@@ -34,6 +34,9 @@ const base = {
   pulling: false,
   onPull: vi.fn(),
   meetings: null as MeetingsState | null,
+  connections: null as ConnectionsState | null,
+  checkingConnections: false,
+  onCheckConnections: vi.fn(),
   onMeetingLeadMinutes: vi.fn(),
   agentRepo: null as string | null,
   onPickAgentRepo: vi.fn(),
@@ -340,14 +343,13 @@ describe('Settings tabs and the usage tab', () => {
 describe('Settings › Reuniones', () => {
   const meetings = { access: 'granted' as const, next: null, leadMinutes: 5, error: null };
 
-  it('saves a new lead time and shows the calendar permission', () => {
+  it('saves a new lead time', () => {
     const onMeetingLeadMinutes = vi.fn();
     render(<Settings {...base} meetings={meetings} onMeetingLeadMinutes={onMeetingLeadMinutes} />);
     const field = screen.getByRole('spinbutton', { name: /Avisar con/ });
     expect(field).toHaveValue(5);
     fireEvent.change(field, { target: { value: '10' } });
     expect(onMeetingLeadMinutes).toHaveBeenCalledWith(10);
-    expect(screen.getByText(/Concedido/)).toBeInTheDocument();
   });
 
   it('refuses a lead time outside 1–30 without asking the engine', () => {
@@ -356,6 +358,42 @@ describe('Settings › Reuniones', () => {
     fireEvent.change(screen.getByRole('spinbutton', { name: /Avisar con/ }), { target: { value: '31' } });
     expect(onMeetingLeadMinutes).not.toHaveBeenCalled();
     expect(screen.getByText('Entre 1 y 30 minutos')).toBeInTheDocument();
+  });
+});
+
+describe('Settings › Conexiones', () => {
+  const connections: ConnectionsState = {
+    calendar: { ok: true, detail: 'Acceso concedido' },
+    gh: { ok: false, detail: 'Sin sesión', fix: 'Ejecuta gh auth login' },
+    acli: { ok: true, detail: 'Sesión iniciada' },
+  };
+
+  it('shows each connection with its detail, and what to do only for those that fail', () => {
+    render(<Settings {...base} connections={connections} />);
+    const section = screen.getByRole('region', { name: 'Conexiones' });
+    expect(within(section).getByText('Calendario')).toBeInTheDocument();
+    expect(within(section).getByText('Acceso concedido')).toBeInTheDocument();
+    expect(within(section).getByText('Sin sesión')).toBeInTheDocument();
+    expect(within(section).getByText('Ejecuta gh auth login')).toBeInTheDocument();
+    expect(within(section).getByText('Sesión iniciada')).toBeInTheDocument();
+    expect(within(section).getAllByText(/Ejecuta/)).toHaveLength(1);
+  });
+
+  it('says it is checking before the first answer', () => {
+    render(<Settings {...base} connections={null} checkingConnections />);
+    expect(within(screen.getByRole('region', { name: 'Conexiones' })).getByText('Comprobando…')).toBeInTheDocument();
+  });
+
+  it('checks again on request', async () => {
+    const onCheckConnections = vi.fn();
+    render(<Settings {...base} connections={connections} onCheckConnections={onCheckConnections} />);
+    await userEvent.click(screen.getByRole('button', { name: 'Comprobar de nuevo' }));
+    expect(onCheckConnections).toHaveBeenCalledOnce();
+  });
+
+  it('no longer shows the calendar permission under Reuniones', () => {
+    render(<Settings {...base} meetings={{ access: 'granted', next: null, leadMinutes: 5, error: null }} connections={connections} />);
+    expect(screen.queryByText(/Permiso de calendario/)).not.toBeInTheDocument();
   });
 });
 

@@ -108,3 +108,13 @@ test('the allow-all toggle ticks, sticks, and survives a restart', async () => {
   await expect(page2.getByRole('checkbox', { name: /Allow all actions/ })).toBeChecked();
   await again.close();
 });
+
+test('Ajustes › Conexiones shows gh and acli signed in', async () => {
+  const app = await launchWithFixtures(['no-prompt.jsonl']);
+  const page = await app.firstWindow();
+  await page.getByRole('button', { name: 'Settings' }).click();
+  const connections = page.getByRole('region', { name: 'Conexiones' });
+  await expect(connections.getByRole('listitem').filter({ hasText: 'gh' })).toContainText('Sesión iniciada');
+  await expect(connections.getByRole('listitem').filter({ hasText: 'acli' })).toContainText('Sesión iniciada');
+  await app.close();
+});

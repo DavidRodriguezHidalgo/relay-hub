@@ -754,6 +754,29 @@ describe('RelayEngine', () => {
     await startWithBasic(new FakeAgentClient());
     expect(engine!.meetings()).toEqual({ access: 'unavailable', next: null, leadMinutes: 5, error: null });
   });
+  it('checks the connections with the runner it is given and the calendar access it has', async () => {
+    await startWithBasic(new FakeAgentClient());
+    await engine!.close();
+    const calls: string[] = [];
+    engine = await RelayEngine.start({
+      gh: fakeGh,
+      projectsDir: join(root, 'projects'),
+      dbPath: join(root, 'relay.db'),
+      git: { inspect: async () => ({ branch: 'feat/a', repo: 'r' }) },
+      agent: new FakeAgentClient(),
+      registry: { foreignHolders: async () => [] },
+      runCommand: async (cmd) => {
+        calls.push(cmd);
+        return { code: cmd === 'gh' ? 0 : 1, stdout: '', stderr: '' };
+      },
+    });
+    expect(await engine.connections()).toEqual({
+      calendar: expect.objectContaining({ ok: false, detail: 'No disponible' }),
+      gh: { ok: true, detail: 'Sesión iniciada' },
+      acli: expect.objectContaining({ ok: false, detail: 'Sin sesión' }),
+    });
+    expect(calls.sort()).toEqual(['acli', 'gh']);
+  });
   it('reads the calendar it is given and passes on a lead time change at once', async () => {
     await startWithBasic(new FakeAgentClient());
     await engine!.close();

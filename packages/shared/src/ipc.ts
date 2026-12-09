@@ -4,6 +4,7 @@ import type { ModelChoice, NewSessionModel, RelaySettings } from './models';
 import type { AccountUsage } from './usage';
 import type { CheckoutPlan, CheckoutResult, UpdateCheck, UpdateMode } from './updates';
 import type { MeetingsState } from './meetings';
+import type { ConnectionsState } from './connections';
 import type { PrDeskState } from './prs';
 import type { Agent, AgentWait } from './agents';
 import type { IssuesState } from './jira';
@@ -34,6 +35,7 @@ export const IPC = {
   meetings: 'relay:meetings',
   meetingsChanged: 'relay:meetingsChanged',
   prs: 'relay:prs',
+  connections: 'relay:connections',
   prsChanged: 'relay:prsChanged',
   setMeetingLeadMinutes: 'relay:setMeetingLeadMinutes',
   issues: 'relay:issues',
@@ -115,6 +117,8 @@ export interface RelayApi {
   onMeetingsChanged(listener: (state: MeetingsState) => void): () => void;
   /** The PRs that need you: failing CI on yours, and review requests for you. */
   prs(): Promise<PrDeskState>;
+  /** Whether the calendar, gh and acli work; runs gh and acli each time it is asked. */
+  connections(): Promise<ConnectionsState>;
   onPrsChanged(listener: (state: PrDeskState) => void): () => void;
   /** Whole minutes from 1 to 30; anything else is refused. */
   setMeetingLeadMinutes(minutes: number): Promise<void>;

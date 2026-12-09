@@ -30,6 +30,7 @@ export function registerEngineIpc(engine: RelayEngine): () => void {
     IPC.checkForUpdate,
     IPC.meetings,
     IPC.prs,
+    IPC.connections,
     IPC.setMeetingLeadMinutes,
     IPC.issues,
     IPC.agents,
@@ -65,6 +66,7 @@ export function registerEngineIpc(engine: RelayEngine): () => void {
   handle(IPC.checkForUpdate, () => engine.checkForUpdate());
   handle(IPC.meetings, () => engine.meetings());
   handle(IPC.prs, () => engine.prs());
+  handle(IPC.connections, () => engine.connections());
   handle(IPC.setMeetingLeadMinutes, (minutes: number) => engine.setMeetingLeadMinutes(minutes));
   handle(IPC.issues, () => engine.issues());
   handle(IPC.agents, () => engine.agents());

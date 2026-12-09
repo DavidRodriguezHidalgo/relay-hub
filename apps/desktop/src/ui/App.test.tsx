@@ -49,6 +49,11 @@ describe('App', () => {
       meetings: vi.fn().mockResolvedValue({ access: 'unavailable', next: null, leadMinutes: 5, error: null }),
       onMeetingsChanged: vi.fn(() => () => undefined),
       prs: vi.fn().mockResolvedValue({ prs: [], error: null, checkedAt: null }),
+      connections: vi.fn().mockResolvedValue({
+        calendar: { ok: true, detail: 'Acceso concedido' },
+        gh: { ok: true, detail: 'Sesión iniciada' },
+        acli: { ok: true, detail: 'Sesión iniciada' },
+      }),
       onPrsChanged: vi.fn(() => () => undefined),
       setMeetingLeadMinutes: vi.fn(),
       issues: vi.fn().mockResolvedValue({ issues: [], error: null }),
@@ -84,6 +89,16 @@ describe('App', () => {
   it('gives the window a strip to drag it by', async () => {
     const { container } = render(<App />);
     expect(container.querySelector('.titlebar')).toBeInTheDocument();
+  });
+
+  it('checks the connections when Settings opens, and again only on request', async () => {
+    render(<App />);
+    expect(relay.connections).not.toHaveBeenCalled();
+    await userEvent.click(screen.getByRole('button', { name: 'Settings' }));
+    expect(await screen.findAllByText('Sesión iniciada')).toHaveLength(2);
+    expect(relay.connections).toHaveBeenCalledTimes(1);
+    await userEvent.click(screen.getByRole('button', { name: 'Comprobar de nuevo' }));
+    expect(relay.connections).toHaveBeenCalledTimes(2);
   });
 
   it('opens settings, switches the theme, and shows when everything is allowed', async () => {

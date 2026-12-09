@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import {
   IPC,
   type SessionSummary,
@@ -9,6 +9,7 @@ import {
   type CheckoutPlan,
   type CheckoutResult,
   type UpdateMode,
+  type ConnectionsState,
 } from '@relay/shared';
 import { Settings, type SettingsTab } from './Settings';
 import { UsageMeter } from './UsageMeter';
@@ -44,6 +45,22 @@ export function App() {
   const [checkoutPlan, setCheckoutPlan] = useState<CheckoutPlan | null>(null);
   const [checkoutResult, setCheckoutResult] = useState<CheckoutResult | null>(null);
   const [pulling, setPulling] = useState(false);
+  const [connections, setConnections] = useState<ConnectionsState | null>(null);
+  const [checkingConnections, setCheckingConnections] = useState(false);
+  /** Runs gh and acli, so it is asked for when Settings opens and when the user asks, never on a timer. */
+  const checkConnections = useCallback(async () => {
+    setCheckingConnections(true);
+    try {
+      setConnections(await window.relay.connections());
+    } catch {
+      // a failed check leaves the last answer on screen
+    } finally {
+      setCheckingConnections(false);
+    }
+  }, []);
+  useEffect(() => {
+    if (settingsOpen) void checkConnections();
+  }, [settingsOpen, checkConnections]);
   const pull = async () => {
     setPulling(true);
     try {
@@ -291,6 +308,9 @@ export function App() {
           onPull={() => void pull()}
           meetings={meetings}
           onMeetingLeadMinutes={(minutes) => void changeMeetingLead(minutes)}
+          connections={connections}
+          checkingConnections={checkingConnections}
+          onCheckConnections={() => void checkConnections()}
           agentRepo={agentRepo}
           onPickAgentRepo={() => void pickAgentRepo()}
           retiredAgents={agents.filter((a) => a.state === 'retired' && a.cwd)}
