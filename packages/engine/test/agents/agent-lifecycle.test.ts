@@ -24,14 +24,11 @@ class FakeGh implements GhClient {
   async viewPr(_repo: string, number: number): Promise<PrData> {
     return {
       number, url: PR.url, title: 'T', state: this.state, headRefName: 'b', headRefOid: 'h', baseRefName: 'main',
-      mergeable: 'MERGEABLE', mergeStateStatus: 'CLEAN', checks: [], feedback: [],
+      mergeable: 'MERGEABLE', mergeStateStatus: 'CLEAN',
     };
   }
   async findPrForBranch() {
     return this.found;
-  }
-  async listMyPrs() {
-    return [];
   }
   async deskPrs() {
     return [];

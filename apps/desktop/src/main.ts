@@ -15,6 +15,7 @@ import { registerEngineIpc } from './ipc';
 import { loadWhenServing } from './dev-server-load';
 import { createCalendarReader } from './calendar-reader';
 import { meetingNotification } from './meeting-notification';
+import { prNotification } from './pr-notification';
 import { agentNotification } from './agent-notification';
 import { sessionNotification } from './session-notification';
 import { createTray } from './tray';
@@ -136,6 +137,14 @@ function watchAgents(current: RelayEngine): void {
   });
 }
 
+/** Notifies for each PR that newly needs the user; a click opens it on GitHub. */
+function watchPrs(current: RelayEngine): void {
+  current.onPrAlert((pr) => {
+    const { title, body } = prNotification(pr);
+    notify(title, body, () => void shell.openExternal(pr.url));
+  });
+}
+
 /** Meeting reminders, the menu bar line and the lost-calendar warning; called before the first read can answer. */
 function watchMeetings(current: RelayEngine): void {
   current.onReminder((reminder) => {
@@ -181,6 +190,7 @@ async function start(): Promise<void> {
   });
   watchMeetings(engine);
   watchAgents(engine);
+  watchPrs(engine);
   engine.onError((err) => console.error('[relay] indexing problem:', err.message));
   registerEngineIpc(engine);
   // unsigned builds cannot install over themselves, so this fetches the build and shows it
@@ -234,7 +244,7 @@ async function start(): Promise<void> {
   });
   engine.onEvent((event) => {
     if (!engine) return;
-    const note = sessionNotification(event, engine.agents(), engine.listSessions());
+    const note = sessionNotification(event, engine.agents());
     if (note) new Notification(note).show();
   });
   if (app.isPackaged) app.setLoginItemSettings({ openAtLogin: true });

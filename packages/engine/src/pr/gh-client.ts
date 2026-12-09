@@ -5,24 +5,9 @@ import { isFailingConclusion } from './snapshot';
 
 const exec = promisify(execFile);
 const VIEW_FIELDS =
-  'number,url,title,state,headRefName,headRefOid,baseRefName,mergeable,mergeStateStatus,statusCheckRollup';
+  'number,url,title,state,headRefName,headRefOid,baseRefName,mergeable,mergeStateStatus';
 
-export interface PrCheck {
-  name: string;
-  conclusion: string | null;
-  status: string | null;
-}
-
-export interface PrFeedback {
-  id: string;
-  author: string;
-  body: string;
-  at: string;
-  /** GitHub marks the author as a bot (REST `user.type`). */
-  bot: boolean;
-}
-
-/** What Relay needs to know about one PR, with CheckRuns/StatusContexts and reviews/comments unified. */
+/** What Relay needs to know about one PR. */
 export interface PrData {
   number: number;
   url: string;
@@ -33,8 +18,6 @@ export interface PrData {
   baseRefName: string;
   mergeable: 'MERGEABLE' | 'CONFLICTING' | 'UNKNOWN';
   mergeStateStatus: string;
-  checks: PrCheck[];
-  feedback: PrFeedback[];
 }
 
 export interface PrRef {
@@ -43,13 +26,10 @@ export interface PrRef {
   url: string;
 }
 
-export type MyPr = PrRef & { title: string; headRefName: string; state: string };
-
 export interface GhClient {
   viewer(): Promise<string>;
   viewPr(repo: string, number: number): Promise<PrData>;
   findPrForBranch(cwd: string, branch: string): Promise<PrRef | null>;
-  listMyPrs(): Promise<MyPr[]>;
   /** The viewer's open PRs with failing CI, and the open PRs whose review the viewer was asked for. */
   deskPrs(viewer: string): Promise<DeskPr[]>;
 }
@@ -112,23 +92,6 @@ export function repoFromPrUrl(url: string): string | null {
   }
 }
 
-type RawCheck = {
-  __typename?: string;
-  name?: string;
-  workflowName?: string;
-  context?: string;
-  conclusion?: string | null;
-  status?: string | null;
-  state?: string;
-};
-
-/** REST shapes: reviews, inline review comments and PR (issue) comments. */
-type RestUser = { login?: string; type?: string };
-type RestReview = { id: number; user?: RestUser; body?: string | null; state?: string; submitted_at?: string | null };
-type RestComment = { id: number; user?: RestUser; body?: string; created_at?: string; path?: string; line?: number | null };
-
-const isBotUser = (u?: RestUser) => u?.type === 'Bot';
-
 /** Talks to GitHub through the `gh` CLI, so it acts with the user's own login. */
 export class ExecGhClient implements GhClient {
   constructor(private readonly run: RunGh = defaultRun) {}
@@ -141,17 +104,6 @@ export class ExecGhClient implements GhClient {
     const raw = JSON.parse(
       await this.run(['pr', 'view', String(number), '--repo', repo, '--json', VIEW_FIELDS]),
     ) as Record<string, unknown>;
-    const checks = ((raw.statusCheckRollup as RawCheck[] | null) ?? []).map((c) =>
-      c.__typename === 'StatusContext'
-        ? { name: c.context ?? '', conclusion: c.state ?? null, status: 'COMPLETED' }
-        : {
-            // names repeat across workflows; the workflow tells them apart
-            name: c.workflowName ? `${c.workflowName} / ${c.name ?? ''}` : (c.name ?? ''),
-            conclusion: c.conclusion ?? null,
-            status: c.status ?? null,
-          },
-    );
-    const feedback = await this.feedback(repo, number);
     return {
       number: raw.number as number,
       url: raw.url as string,
@@ -162,49 +114,7 @@ export class ExecGhClient implements GhClient {
       baseRefName: raw.baseRefName as string,
       mergeable: raw.mergeable as PrData['mergeable'],
       mergeStateStatus: raw.mergeStateStatus as string,
-      checks,
-      feedback,
     };
-  }
-
-  /**
-   * Reviews, inline review comments and PR comments, from REST: `gh pr view` has no inline comments
-   * and no bot flag on authors.
-   */
-  private async feedback(repo: string, number: number): Promise<PrFeedback[]> {
-    const pages = async <T>(path: string): Promise<T[]> =>
-      (JSON.parse(await this.run(['api', path, '--paginate', '--slurp'])) as T[][]).flat();
-    const [reviews, inline, comments] = await Promise.all([
-      pages<RestReview>(`repos/${repo}/pulls/${number}/reviews`),
-      pages<RestComment>(`repos/${repo}/pulls/${number}/comments`),
-      pages<RestComment>(`repos/${repo}/issues/${number}/comments`),
-    ]);
-    return [
-      // an empty COMMENTED review is only the envelope of its inline comments, which come below
-      ...reviews
-        .filter((r) => (r.body ?? '').trim() !== '' || (r.state !== 'COMMENTED' && r.state !== 'PENDING'))
-        .map((r) => ({
-          id: `review-${r.id}`,
-          author: r.user?.login ?? '',
-          body: (r.body ?? '').trim() || (r.state ?? ''),
-          at: r.submitted_at ?? '',
-          bot: isBotUser(r.user),
-        })),
-      ...inline.map((c) => ({
-        id: `inline-${c.id}`,
-        author: c.user?.login ?? '',
-        body: c.path ? `${c.path}${c.line ? `:${c.line}` : ''}: ${c.body ?? ''}` : (c.body ?? ''),
-        at: c.created_at ?? '',
-        bot: isBotUser(c.user),
-      })),
-      ...comments.map((c) => ({
-        id: `comment-${c.id}`,
-        author: c.user?.login ?? '',
-        body: c.body ?? '',
-        at: c.created_at ?? '',
-        bot: isBotUser(c.user),
-      })),
-    ].sort((x, y) => x.at.localeCompare(y.at));
   }
 
   async findPrForBranch(cwd: string, branch: string): Promise<PrRef | null> {
@@ -251,24 +161,5 @@ export class ExecGhClient implements GhClient {
       kind: 'review-requested' as const, ...base(pr), headOid: '', failingChecks: [],
     }));
     return [...failing, ...review];
-  }
-
-  /** `gh search prs` finds the repos but has no branch field; `gh pr list` per repo supplies it. */
-  async listMyPrs(): Promise<MyPr[]> {
-    const found = JSON.parse(
-      await this.run(['search', 'prs', '--author', '@me', '--state', 'open', '--json', 'repository', '--limit', '100']),
-    ) as { repository?: { nameWithOwner?: string } }[];
-    const repos = [...new Set(found.flatMap((r) => (r.repository?.nameWithOwner ? [r.repository.nameWithOwner] : [])))];
-    const prs: MyPr[] = [];
-    for (const repo of repos) {
-      const rows = JSON.parse(
-        await this.run([
-          'pr', 'list', '--repo', repo, '--author', '@me', '--state', 'open',
-          '--json', 'number,url,title,headRefName,state', '--limit', '50',
-        ]),
-      ) as { number: number; url: string; title: string; headRefName: string; state: string }[];
-      prs.push(...rows.map((r) => ({ repo, ...r })));
-    }
-    return prs;
   }
 }

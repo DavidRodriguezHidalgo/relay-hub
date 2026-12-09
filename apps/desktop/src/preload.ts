@@ -1,5 +1,5 @@
 import { contextBridge, ipcRenderer } from 'electron';
-import { IPC, type Agent, type AgentWait, type MeetingsState, type RelayApi, type RunnerEvent, type SessionSummary } from '@relay/shared';
+import { IPC, type Agent, type AgentWait, type MeetingsState, type PrDeskState, type RelayApi, type RunnerEvent, type SessionSummary } from '@relay/shared';
 
 function subscribe<T>(channel: string, listener: (payload: T) => void): () => void {
   const handler = (_e: unknown, payload: T) => listener(payload);
@@ -32,6 +32,8 @@ const api: RelayApi = {
   applyCheckout: () => ipcRenderer.invoke(IPC.applyCheckout),
   meetings: () => ipcRenderer.invoke(IPC.meetings),
   onMeetingsChanged: (listener) => subscribe<MeetingsState>(IPC.meetingsChanged, listener),
+  prs: () => ipcRenderer.invoke(IPC.prs),
+  onPrsChanged: (listener) => subscribe<PrDeskState>(IPC.prsChanged, listener),
   setMeetingLeadMinutes: (minutes) => ipcRenderer.invoke(IPC.setMeetingLeadMinutes, minutes),
   issues: () => ipcRenderer.invoke(IPC.issues),
   agents: () => ipcRenderer.invoke(IPC.agents),

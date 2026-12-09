@@ -1,12 +1,11 @@
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { copyFile, mkdir, mkdtemp, readFile, realpath, rm, symlink, utimes, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import type { RunnerEvent } from '@relay/shared';
+import type { DeskPr, PrDeskState, RunnerEvent } from '@relay/shared';
 import { RelayEngine } from '../src/relay-engine';
-import type { GhClient, PrData } from '../src/pr/gh-client';
-import type { PrWatcher } from '../src/pr/pr-watcher';
+import type { GhClient } from '../src/pr/gh-client';
 import type { AgentClient } from '../src/runner/agent-client';
 
 import { SessionBusyError } from '../src/runner/session-busy-error';
@@ -41,6 +40,7 @@ describe('RelayEngine', () => {
       worktrees?: { repoRoot(cwd: string): Promise<string | null>; createWorktree(root: string, branch: string): Promise<string>; removeWorktree(path: string): Promise<void> };
       createTimeoutMs?: number;
       gh?: GhClient;
+      prDeskPollMs?: number;
       hiddenCwds?: string[];
       updates?: { repo: string; currentVersion: string; fetch?: (url: string) => Promise<{ ok: boolean; status: number; json(): Promise<unknown> }> };
     } = {},
@@ -119,29 +119,28 @@ describe('RelayEngine', () => {
     ]);
   });
 
-  it('publishes an event of a PR watched from before, without sending it into the session', async () => {
+  it('lists the desk PRs after start and alerts on a red PR that appears in a later poll', async () => {
     const client = new FakeAgentClient();
-    let data: PrData = {
-      number: 42, url: 'https://github.com/org/repo/pull/42', title: 'M', state: 'OPEN', headRefName: 'feat/a',
-      headRefOid: 'h1', baseRefName: 'main', mergeable: 'MERGEABLE', mergeStateStatus: 'BLOCKED', checks: [], feedback: [],
-    };
+    const red = (n: number): DeskPr => ({
+      kind: 'ci-failed', repo: 'org/repo', number: n, url: `https://github.com/org/repo/pull/${n}`, title: `PR ${n}`,
+      author: 'me', headOid: `h${n}`, failingChecks: ['CI / test'],
+    });
+    let prs: DeskPr[] = [red(1)];
     const gh: GhClient = {
       viewer: async () => 'me',
-      viewPr: async () => data,
+      viewPr: async () => { throw new Error('unused'); },
       findPrForBranch: async () => null,
-      listMyPrs: async () => [],
-      deskPrs: async () => [],
+      deskPrs: async () => prs,
     };
-    await startWithBasic(client, undefined, { gh });
-    const watcher = (engine as unknown as { watcher: PrWatcher }).watcher;
-    await watcher.add({ sessionId: 's-basic', repo: 'org/repo', prNumber: 42, prUrl: data.url });
-    const events: RunnerEvent[] = [];
-    engine!.onEvent((e) => events.push(e));
-    data = { ...data, checks: [{ name: 'test', conclusion: 'FAILURE', status: 'COMPLETED' }] };
-    await watcher.pollAll();
-    await tick();
-    expect(events.find((e) => e.type === 'pr-event')).toMatchObject({ sessionId: 's-basic', event: { kind: 'ci_failed' } });
-    expect(client.starts).toEqual([]);
+    await startWithBasic(client, undefined, { gh, prDeskPollMs: 20 });
+    await vi.waitFor(() => expect(engine!.prs().prs).toEqual([red(1)]));
+    const alerts: DeskPr[] = [];
+    const states: PrDeskState[] = [];
+    engine!.onPrAlert((p) => alerts.push(p));
+    engine!.onPrs((s) => states.push(s));
+    prs = [red(1), red(2)];
+    await vi.waitFor(() => expect(alerts).toEqual([red(2)]));
+    expect(states.at(-1)!.prs).toEqual([red(1), red(2)]);
   });
 
   it('send refuses a session whose transcript someone else wrote in the last 15 s', async () => {

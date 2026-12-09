@@ -1,0 +1,12 @@
+#!/bin/sh
+# Stands in for the GitHub CLI in e2e runs: the viewer is `demo`, who has one red PR; nothing else exists.
+case "$1 $2" in
+  "api user") echo 'demo' ;; # Relay asks for `--jq .login`, so the login is the whole answer
+  "api graphql")
+    cat <<'JSON'
+{"data":{"mine":{"nodes":[{"number":7,"url":"https://github.com/demo/relay/pull/7","title":"DEMO-12 Fix flaky login","repository":{"nameWithOwner":"demo/relay"},"author":{"login":"demo"},"mergeStateStatus":"BLOCKED","commits":{"nodes":[{"commit":{"oid":"demo0001","statusCheckRollup":{"state":"FAILURE","contexts":{"nodes":[{"__typename":"CheckRun","name":"test","conclusion":"FAILURE","checkSuite":{"workflowRun":{"workflow":{"name":"CI"}}}}]}}}}]}}]},"review":{"nodes":[]}}}
+JSON
+    ;;
+  "auth status") ;;
+  *) echo "gh stub: unsupported: $*" >&2; exit 1 ;;
+esac

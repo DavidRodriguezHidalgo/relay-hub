@@ -28,7 +28,6 @@ class FakeGh implements GhClient {
   }
   async viewPr(): Promise<never> { throw new Error('unused'); }
   async findPrForBranch() { return null; }
-  async listMyPrs() { return []; }
 }
 
 const setup = () => {

@@ -1,19 +1,17 @@
 import { useEffect, useState } from 'react';
-import type { ExternalSessions, GhStatus, LiveEntry, PendingApproval, PrWatch, QueuedMessage, RunState, RunnerEvent } from '@relay/shared';
+import type { ExternalSessions, LiveEntry, PendingApproval, QueuedMessage, RunState, RunnerEvent } from '@relay/shared';
 
 export interface RunView {
   states: RunState['states'];
   approvals: PendingApproval[];
   liveEntries: Record<string, LiveEntry[]>;
-  watches: PrWatch[];
-  gh: GhStatus;
   external: ExternalSessions;
   queue: Record<string, QueuedMessage[]>;
 }
 
 /** Mirrors the engine's run state in the renderer: initial snapshot, then events. */
 export function useRunState(): RunView {
-  const [view, setView] = useState<RunView>({ states: {}, approvals: [], liveEntries: {}, watches: [], gh: { state: 'ok' }, external: {}, queue: {} });
+  const [view, setView] = useState<RunView>({ states: {}, approvals: [], liveEntries: {}, external: {}, queue: {} });
   useEffect(() => {
     // events that arrive before the snapshot are replayed on top of it, so the snapshot never undoes them
     let early: RunnerEvent[] | null = [];
@@ -21,7 +19,7 @@ export function useRunState(): RunView {
       const replay = early ?? [];
       early = null;
       setView((v) =>
-        replay.reduce(apply, { ...v, states: s.states, approvals: s.approvals, watches: s.watches, gh: s.gh, external: s.external ?? {}, queue: s.queue ?? {} }),
+        replay.reduce(apply, { ...v, states: s.states, approvals: s.approvals, external: s.external ?? {}, queue: s.queue ?? {} }),
       );
     });
     return window.relay.onRunnerEvent((event: RunnerEvent) => {
@@ -55,17 +53,10 @@ function apply(v: RunView, event: RunnerEvent): RunView {
             return v;
           case 'approval-resolved':
             return { ...v, approvals: v.approvals.filter((a) => a.id !== event.approvalId) };
-          case 'watch': {
-            const others = v.watches.filter((w) => w.id !== event.watch.id);
-            return { ...v, watches: [...others, event.watch], gh: event.gh };
-          }
-          case 'watch-removed':
-            return { ...v, watches: v.watches.filter((w) => w.id !== event.watchId), gh: event.gh };
           case 'external':
             return { ...v, external: event.external };
           case 'queue':
             return { ...v, queue: { ...v.queue, [event.sessionId]: event.queue } };
-          case 'pr-event':
           case 'turn-end':
             return v;
         }

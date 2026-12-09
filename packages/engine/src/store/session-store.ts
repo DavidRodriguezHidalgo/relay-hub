@@ -1,6 +1,5 @@
 import { DatabaseSync } from 'node:sqlite';
-import type { Agent, AgentWait, PrWatch, SessionSummary } from '@relay/shared';
-import type { PrSnapshot } from '../pr/snapshot';
+import type { Agent, AgentWait, SessionSummary } from '@relay/shared';
 
 export interface CachedSession {
   summary: SessionSummary;
@@ -80,31 +79,6 @@ export class SessionStore {
         .prepare('insert into meta (key, value) values (?, ?) on conflict(key) do update set value = excluded.value')
         .run(key, value);
     }
-  }
-
-  saveWatch(watch: PrWatch, snapshot: PrSnapshot | null): void {
-    this.db
-      .prepare(
-        'insert into pr_watches (id, created_at, watch, snapshot) values (?, ?, ?, ?) ' +
-          'on conflict(id) do update set watch = excluded.watch, snapshot = excluded.snapshot',
-      )
-      .run(watch.id, watch.createdAt, JSON.stringify(watch), snapshot ? JSON.stringify(snapshot) : null);
-  }
-
-  /** Oldest first. */
-  loadWatches(): { watch: PrWatch; snapshot: PrSnapshot | null }[] {
-    const rows = this.db.prepare('select watch, snapshot from pr_watches order by created_at').all() as {
-      watch: string;
-      snapshot: string | null;
-    }[];
-    return rows.map((r) => ({
-      watch: JSON.parse(r.watch) as PrWatch,
-      snapshot: r.snapshot ? (JSON.parse(r.snapshot) as PrSnapshot) : null,
-    }));
-  }
-
-  deleteWatch(id: string): void {
-    this.db.prepare('delete from pr_watches where id = ?').run(id);
   }
 
   /** Oldest first. */

@@ -4,6 +4,7 @@ import type { ModelChoice, NewSessionModel, RelaySettings } from './models';
 import type { AccountUsage } from './usage';
 import type { CheckoutPlan, CheckoutResult, UpdateCheck, UpdateMode } from './updates';
 import type { MeetingsState } from './meetings';
+import type { PrDeskState } from './prs';
 import type { Agent, AgentWait } from './agents';
 import type { IssuesState } from './jira';
 
@@ -32,6 +33,8 @@ export const IPC = {
   applyCheckout: 'relay:applyCheckout',
   meetings: 'relay:meetings',
   meetingsChanged: 'relay:meetingsChanged',
+  prs: 'relay:prs',
+  prsChanged: 'relay:prsChanged',
   setMeetingLeadMinutes: 'relay:setMeetingLeadMinutes',
   issues: 'relay:issues',
   agents: 'relay:agents',
@@ -110,6 +113,9 @@ export interface RelayApi {
   /** The calendar's access, the next meeting, and the reminder lead time. */
   meetings(): Promise<MeetingsState>;
   onMeetingsChanged(listener: (state: MeetingsState) => void): () => void;
+  /** The PRs that need you: failing CI on yours, and review requests for you. */
+  prs(): Promise<PrDeskState>;
+  onPrsChanged(listener: (state: PrDeskState) => void): () => void;
   /** Whole minutes from 1 to 30; anything else is refused. */
   setMeetingLeadMinutes(minutes: number): Promise<void>;
   /** The user's open Jira issues; a failure comes back in `error`. */
