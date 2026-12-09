@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import type { Agent, RelayApi } from '@relay/shared';
-import { AGENT_STATE, FEEDBACK_STATES, RESUME_STATES, RETIRE_STATES } from './agentStates';
+import { AGENT_STATE, FEEDBACK_STATES, RESUME_STATES, RETIRE_STATES, deleteFolderQuestion } from './agentStates';
 
 interface Props {
   agent: Agent;
@@ -23,7 +23,7 @@ export function AgentSeat({ agent, api }: Props) {
       setBusy(false);
     }
   };
-  const { state } = agent;
+  const { state, cwd } = agent;
   return (
     <div className={`agent-seat floor__seat--${state}`} role="group" aria-label={`Agente ${agent.issueKey}`}>
       <p className="meeting-room__title">
@@ -73,12 +73,12 @@ export function AgentSeat({ agent, api }: Props) {
             Retirar
           </button>
         )}
-        {state === 'retired' && agent.cwd && (
+        {state === 'retired' && cwd && (
           <button
             type="button"
             disabled={busy}
             onClick={() => {
-              if (window.confirm(`¿Borrar la carpeta ${agent.cwd}? Su rama se queda en git.`)) void act(() => api.deleteAgentWorktree(agent.id));
+              if (window.confirm(deleteFolderQuestion(cwd))) void act(() => api.deleteAgentWorktree(agent.id));
             }}
           >
             Borrar carpeta…

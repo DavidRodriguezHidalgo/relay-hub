@@ -49,7 +49,7 @@ describe('Floor', () => {
     renderFloor({ approvals: [approval], onDecide });
     const desk = screen.getByRole('region', { name: 'Tu mesa' });
     expect(desk).toHaveTextContent('git push -f');
-    await userEvent.click(screen.getByRole('button', { name: 'Allow once' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Permitir una vez' }));
     expect(onDecide).toHaveBeenCalledWith('1', { kind: 'allow-once' });
   });
 
@@ -75,6 +75,33 @@ describe('Floor', () => {
 
   it('shows the selected agent’s detail', () => {
     renderFloor({ agents: [agentFixture({ state: 'interrupted' })], focusedId: 'ag1' });
+    expect(screen.getByRole('button', { name: 'Retomar' })).toBeInTheDocument();
+  });
+
+  it('still shows the approval of a retired agent, which has no wait on the desk', () => {
+    renderFloor({ agents: [agentFixture({ state: 'retired' })], approvals: [approvalFixture] });
+    expect(screen.getByRole('region', { name: 'Tu mesa' })).toHaveTextContent('git push -f');
+  });
+
+  it('closes the issue picker when another agent is focused', async () => {
+    const props = { agents: [agentFixture({ state: 'interrupted' })], agentApi: agentApi() };
+    const { rerender } = renderFloor(props);
+    await userEvent.click(screen.getByRole('button', { name: /Lanzar agente/ }));
+    expect(screen.getByLabelText('Instrucciones (opcional)')).toBeInTheDocument();
+    rerender(
+      <Floor
+        meetings={null}
+        approvals={[]}
+        sessions={[session]}
+        onDecide={vi.fn()}
+        onOpenSession={vi.fn()}
+        waits={[]}
+        focusedId="ag1"
+        onSelectAgent={vi.fn()}
+        {...props}
+      />,
+    );
+    expect(screen.queryByLabelText('Instrucciones (opcional)')).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Retomar' })).toBeInTheDocument();
   });
 });

@@ -29,7 +29,7 @@ describe('ApprovalsDrawer', () => {
     expect(screen.getByText('2 approvals pending')).toBeInTheDocument();
     await userEvent.click(screen.getByRole('button', { name: 'Beta' }));
     expect(onOpen).toHaveBeenCalledWith('b');
-    await userEvent.click(screen.getAllByRole('button', { name: 'Deny' })[0]!);
+    await userEvent.click(screen.getAllByRole('button', { name: 'Denegar' })[0]!);
     expect(onDecide).toHaveBeenCalledWith('1', { kind: 'deny' });
   });
 

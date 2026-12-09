@@ -1,10 +1,11 @@
-import type { CalendarAccess, CheckoutPlan, CheckoutResult, MeetingsState, UpdateCheck, UpdateMode } from '@relay/shared';
+import type { Agent, CalendarAccess, CheckoutPlan, CheckoutResult, MeetingsState, UpdateCheck, UpdateMode } from '@relay/shared';
 import { modelLabel, newSessionModelSentence, type ModelChoice, type NewSessionModel } from '@relay/shared';
 import { useState } from 'react';
 import type { AccountUsage } from '@relay/shared';
 import { UsageTab } from './UsageTab';
 import type { Theme } from './theme';
 import { checkoutStanding } from './checkoutStanding';
+import { deleteFolderQuestion } from './agentStates';
 
 interface Props {
   theme: Theme;
@@ -51,6 +52,10 @@ interface Props {
   /** Where agents make their worktrees; null until one is chosen. */
   agentRepo: string | null;
   onPickAgentRepo: () => void;
+  /** Retired agents whose folder is still on disk. */
+  retiredAgents: Agent[];
+  /** Rejects with the reason git refused. */
+  onDeleteAgentWorktree: (agentId: string) => Promise<void>;
 }
 
 const ACCESS_TEXT: Record<CalendarAccess, string> = {
@@ -81,6 +86,12 @@ export function Settings(p: Props) {
   const [tab, setTab] = useState<SettingsTab>(p.initialTab ?? 'general');
   /** What was last typed in the lead-time field; null until it is edited, so the saved value shows. */
   const [leadDraft, setLeadDraft] = useState<string | null>(null);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
+  const deleteFolder = (a: Agent) => {
+    if (!a.cwd || !window.confirm(deleteFolderQuestion(a.cwd))) return;
+    setDeleteError(null);
+    p.onDeleteAgentWorktree(a.id).catch((e: unknown) => setDeleteError(e instanceof Error ? e.message : String(e)));
+  };
   const leadValid = (v: string) => /^\d+$/.test(v) && Number(v) >= 1 && Number(v) <= 30;
   return (
     <div className="settings-backdrop" onClick={p.onClose}>
@@ -218,6 +229,23 @@ export function Settings(p: Props) {
               Elegir carpeta…
             </button>
           </p>
+          {p.retiredAgents.length > 0 && <p className="settings__note">Agentes retirados con carpeta</p>}
+          {p.retiredAgents.map((a) => (
+            <p key={a.id} className="settings__row">
+              <span>
+                {a.issueKey} · {a.issueTitle}
+              </span>
+              <code>{a.cwd}</code>
+              <button type="button" onClick={() => deleteFolder(a)}>
+                Borrar carpeta…
+              </button>
+            </p>
+          ))}
+          {deleteError && (
+            <p role="alert" className="error">
+              {deleteError}
+            </p>
+          )}
         </section>
         </div>
 

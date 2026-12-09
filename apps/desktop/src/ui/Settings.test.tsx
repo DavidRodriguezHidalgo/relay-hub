@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
-import type { CheckoutPlan, MeetingsState, NewSessionModel } from '@relay/shared';
+import type { Agent, CheckoutPlan, MeetingsState, NewSessionModel } from '@relay/shared';
+import { agentFixture } from './agentFixtures';
 import { fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { Settings } from './Settings';
@@ -36,6 +37,8 @@ const base = {
   onMeetingLeadMinutes: vi.fn(),
   agentRepo: null as string | null,
   onPickAgentRepo: vi.fn(),
+  retiredAgents: [] as Agent[],
+  onDeleteAgentWorktree: vi.fn(),
 };
 
 describe('Settings', () => {
@@ -363,5 +366,31 @@ describe('Settings › Agentes', () => {
     expect(screen.getByText('/code/factorial')).toBeInTheDocument();
     await userEvent.click(screen.getByRole('button', { name: 'Elegir carpeta…' }));
     expect(onPickAgentRepo).toHaveBeenCalled();
+  });
+});
+
+describe('Settings › Agentes › retired folders', () => {
+  const retired = agentFixture({ id: 'r1', issueKey: 'FCT-7', issueTitle: 'Export CSV', state: 'retired', cwd: '/code/wt/fct-7' });
+
+  it('lists a retired agent with its folder and deletes nothing when the confirm is cancelled', async () => {
+    const onDeleteAgentWorktree = vi.fn().mockResolvedValue(undefined);
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);
+    render(<Settings {...base} retiredAgents={[retired]} onDeleteAgentWorktree={onDeleteAgentWorktree} />);
+    expect(screen.getByText(/FCT-7 · Export CSV/)).toBeInTheDocument();
+    expect(screen.getByText('/code/wt/fct-7')).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Borrar carpeta…' }));
+    expect(confirm).toHaveBeenCalledWith(expect.stringContaining('/code/wt/fct-7'));
+    expect(onDeleteAgentWorktree).not.toHaveBeenCalled();
+    confirm.mockRestore();
+  });
+
+  it('deletes the folder once confirmed, and shows why git refused', async () => {
+    const onDeleteAgentWorktree = vi.fn().mockRejectedValue(new Error('contains modified or untracked files'));
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(true);
+    render(<Settings {...base} retiredAgents={[retired]} onDeleteAgentWorktree={onDeleteAgentWorktree} />);
+    await userEvent.click(screen.getByRole('button', { name: 'Borrar carpeta…' }));
+    expect(onDeleteAgentWorktree).toHaveBeenCalledWith('r1');
+    expect(await screen.findByRole('alert')).toHaveTextContent('contains modified or untracked files');
+    confirm.mockRestore();
   });
 });

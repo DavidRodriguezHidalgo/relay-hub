@@ -13,9 +13,13 @@ interface Props {
 /** Every question and permission an agent waits on, under the key of its issue. */
 export function DeskWaits({ waits, agents, answer, onSelect }: Props) {
   const [error, setError] = useState<string | null>(null);
+  /** Rejects again after showing why, so the card unlocks for another try. */
   const settle = (id: string, a: Parameters<RelayApi['answerAgentWait']>[1]) => {
     setError(null);
-    answer(id, a).catch((e: unknown) => setError(e instanceof Error ? e.message : String(e)));
+    return answer(id, a).catch((e: unknown) => {
+      setError(e instanceof Error ? e.message : String(e));
+      throw e;
+    });
   };
   return (
     <div className="desk-waits">

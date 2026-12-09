@@ -3,8 +3,8 @@ import type { PendingQuestion } from '@relay/shared';
 
 interface Props {
   question: PendingQuestion;
-  /** Keyed by each question's text, as the engine expects. */
-  onAnswer: (answers: Record<string, string>) => void;
+  /** Keyed by each question's text, as the engine expects. A returned promise that rejects unlocks the card. */
+  onAnswer: (answers: Record<string, string>) => void | Promise<unknown>;
 }
 
 /** What an agent asked: options as buttons, checkboxes when several may be chosen, or a written answer. */
@@ -19,7 +19,7 @@ export function QuestionCard({ question, onAnswer }: Props) {
     const answers = answersFrom(p);
     if (sent || Object.values(answers).some((a) => !a)) return;
     setSent(true);
-    onAnswer(answers);
+    Promise.resolve(onAnswer(answers)).catch(() => setSent(false));
   };
 
   return (

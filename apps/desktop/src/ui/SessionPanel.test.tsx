@@ -188,9 +188,9 @@ describe('SessionPanel', () => {
   });
 
   it.each([
-    ['Allow once', { kind: 'allow-once' }],
-    ['Deny', { kind: 'deny' }],
-    ['Always allow this kind', { kind: 'allow-pattern' }],
+    ['Permitir una vez', { kind: 'allow-once' }],
+    ['Denegar', { kind: 'deny' }],
+    ['Permitir siempre este tipo', { kind: 'allow-pattern' }],
   ])('a pending approval offers "%s"', async (label, decision) => {
     const onDecide = vi.fn();
     render(
@@ -277,9 +277,9 @@ describe('SessionPanel', () => {
   it("an approval card decides once, even when double-clicked", async () => {
     const onDecide = vi.fn();
     render(<SessionPanel {...base} onDecide={onDecide} entries={[]} liveEntries={[]} state={{ state: "waiting-approval", error: null }} approvals={[approval]} />);
-    await userEvent.dblClick(screen.getByRole("button", { name: "Allow once" }));
+    await userEvent.dblClick(screen.getByRole("button", { name: "Permitir una vez" }));
     expect(onDecide).toHaveBeenCalledTimes(1);
-    expect(screen.getByRole("button", { name: "Deny" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Denegar" })).toBeDisabled();
   });
   it('sends on Enter and starts a new line on Shift+Enter', async () => {
     const onSend = vi.fn();

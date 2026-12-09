@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import type { Agent, AgentWait, ApprovalDecision, MeetingsState, PendingApproval, RelayApi, SessionSummary } from '@relay/shared';
 import { AgentSeat } from './AgentSeat';
 import { AgentZone } from './AgentZone';
@@ -26,9 +26,10 @@ interface Props {
 /** The office floor: the meeting room and your desk side by side, the agents' area below. */
 export function Floor({ meetings, approvals, sessions, onDecide, onOpenSession, agents, waits, focusedId, onSelectAgent, agentApi }: Props) {
   const [picking, setPicking] = useState(false);
-  // an agent's approvals are on the desk as its waits
-  const agentSessions = new Set(agents.map((a) => a.sessionId));
-  const sessionApprovals = approvals.filter((a) => !agentSessions.has(a.sessionId));
+  // an approval an agent waits on is on the desk as that wait
+  const sessionApprovals = approvals.filter((a) => !waits.some((w) => w.kind === 'approval' && w.approval.id === a.id));
+  // a notification click must show its agent even while the picker is open
+  useEffect(() => setPicking(false), [focusedId]);
   const select = (id: string) => {
     setPicking(false);
     onSelectAgent(id);

@@ -429,6 +429,8 @@ export function App() {
           onMeetingLeadMinutes={(minutes) => void changeMeetingLead(minutes)}
           agentRepo={agentRepo}
           onPickAgentRepo={() => void pickAgentRepo()}
+          retiredAgents={agents.filter((a) => a.state === 'retired' && a.cwd)}
+          onDeleteAgentWorktree={(id) => window.relay.deleteAgentWorktree(id)}
           onClose={() => setSettingsOpen(false)}
         />
       )}
