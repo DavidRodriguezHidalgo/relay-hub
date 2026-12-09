@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { act, fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { IPC, type RelayApi, type RunnerEvent, type SessionSummary } from '@relay/shared';
 import { App } from './App';
@@ -344,6 +344,15 @@ describe('App', () => {
     render(<App />);
     await openSessions();
     expect(await screen.findByRole('alert')).toHaveTextContent(/newer than the app process.*Restart/);
+  });
+
+  it('does not count push channels, which main sends and never handles, as missing', async () => {
+    const push: string[] = [IPC.sessionsChanged, IPC.runnerEvent, IPC.meetingsChanged];
+    relay.channels.mockResolvedValue(Object.values(IPC).filter((c) => !push.includes(c)));
+    render(<App />);
+    await openSessions();
+    await waitFor(() => expect(relay.channels).toHaveBeenCalled());
+    expect(screen.queryByText(/newer than the app process/)).not.toBeInTheDocument();
   });
 
   it('treats a process that cannot even list its channels as older too', async () => {

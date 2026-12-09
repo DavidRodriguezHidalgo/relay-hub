@@ -123,7 +123,8 @@ export function App() {
   }, []);
 
   useEffect(() => {
-    const wanted = Object.values(IPC).filter((c) => c !== IPC.sessionsChanged && c !== IPC.runnerEvent);
+    const push: string[] = [IPC.sessionsChanged, IPC.runnerEvent, IPC.meetingsChanged];
+    const wanted = Object.values(IPC).filter((c) => !push.includes(c));
     window.relay.channels().then(
       (have) => {
         setMissingChannels(wanted.filter((c) => !have.includes(c)).length);
