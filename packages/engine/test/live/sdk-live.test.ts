@@ -1,4 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { fakeGh } from '../fake-gh';
 import { copyFile, mkdir, mkdtemp, readdir, rm, utimes } from 'node:fs/promises';
 import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -48,6 +49,7 @@ describe.skipIf(!LIVE)('SdkAgentClient against a real session', () => {
     const old = new Date(Date.now() - 60_000);
     await utimes(copy, old, old);
     engine = await RelayEngine.start({
+      gh: fakeGh,
       projectsDir: join(root, 'projects'),
       dbPath: join(root, 'relay.db'),
     });

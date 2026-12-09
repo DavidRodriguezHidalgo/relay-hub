@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { delimiter, join, resolve } from 'node:path';
 
 const fixtures = resolve(__dirname, '../../../packages/engine/test/fixtures');
-// the app sees a stub `acli` first, so no test reaches the real Jira
+// the app sees stub `acli` and `gh` first, so no test reaches the real Jira or GitHub
 const env = (root: string) => ({
   ...process.env,
   PATH: `${resolve(__dirname, 'fixtures/bin')}${delimiter}${process.env.PATH ?? ''}`,

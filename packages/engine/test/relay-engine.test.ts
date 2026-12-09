@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { fakeGh } from './fake-gh';
 import { copyFile, mkdir, mkdtemp, readFile, realpath, rm, symlink, utimes, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -63,6 +64,7 @@ describe('RelayEngine', () => {
       await utimes(two, old, old);
     }
     engine = await RelayEngine.start({
+      gh: fakeGh,
       projectsDir: join(root, 'projects'),
       dbPath: join(root, 'relay.db'),
       git: { inspect: async () => ({ branch: 'feat/a', repo: 'r' }) },
@@ -80,6 +82,7 @@ describe('RelayEngine', () => {
     await mkdir(join(root, 'projects', 'p'), { recursive: true });
     await copyFile(fixture('no-prompt.jsonl'), join(root, 'projects', 'p', 's-noprompt.jsonl'));
     engine = await RelayEngine.start({
+      gh: fakeGh,
       projectsDir: join(root, 'projects'),
       dbPath: join(root, 'relay.db'),
       git: { inspect: async () => ({ branch: null, repo: null }) },
@@ -306,6 +309,7 @@ describe('RelayEngine', () => {
       dbPath: join(root, 'relay.db'),
       git: { inspect: async () => ({ branch: 'feat/a', repo: 'r' }) },
       registry: { foreignHolders: async () => [] },
+      gh: fakeGh,
     };
     await engine!.send({ sessionId: 's-basic', prompt: 'a', mode: 'steer', origin: 'user' });
     await tick();
@@ -716,6 +720,7 @@ describe('RelayEngine', () => {
 
     // a later run of the app, reading the same stored state
     engine = await RelayEngine.start({
+      gh: fakeGh,
       projectsDir: join(root, 'projects'),
       dbPath: join(root, 'relay.db'),
       git: { inspect: async () => ({ branch: 'feat/a', repo: 'r' }) },
@@ -736,6 +741,7 @@ describe('RelayEngine', () => {
     await engine!.close();
 
     engine = await RelayEngine.start({
+      gh: fakeGh,
       projectsDir: join(root, 'projects'),
       dbPath: join(root, 'relay.db'),
       git: { inspect: async () => ({ branch: 'feat/a', repo: 'r' }) },
@@ -752,6 +758,7 @@ describe('RelayEngine', () => {
     await startWithBasic(new FakeAgentClient());
     await engine!.close();
     engine = await RelayEngine.start({
+      gh: fakeGh,
       projectsDir: join(root, 'projects'),
       dbPath: join(root, 'relay.db'),
       git: { inspect: async () => ({ branch: 'feat/a', repo: 'r' }) },

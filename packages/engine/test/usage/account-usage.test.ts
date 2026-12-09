@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { fakeGh } from '../fake-gh';
 import { mkdtemp, mkdir, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -14,6 +15,7 @@ async function usageEngine(reply: (() => Promise<unknown>) | undefined) {
   const client = new FakeAgentClient() as FakeAgentClient & { accountUsage?: () => Promise<unknown> };
   if (reply) client.accountUsage = async () => { calls += 1; return reply(); };
   const engine = await RelayEngine.start({
+    gh: fakeGh,
     projectsDir: join(root, 'projects'),
     dbPath: join(root, 'relay.db'),
     agent: client,
