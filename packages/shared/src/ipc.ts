@@ -1,4 +1,4 @@
-import type { ApprovalDecision, DeliveryMode, MessageOrigin, RunState, RunnerEvent } from './runner';
+import type { ApprovalDecision, RunState, RunnerEvent } from './runner';
 import type { SessionSummary } from './session';
 import type { ModelChoice, NewSessionModel, RelaySettings } from './models';
 import type { AccountUsage } from './usage';
@@ -12,12 +12,9 @@ import type { IssuesState } from './jira';
 export const IPC = {
   listSessions: 'relay:listSessions',
   sessionsChanged: 'relay:sessionsChanged',
-  send: 'relay:send',
-  interrupt: 'relay:interrupt',
   decide: 'relay:decide',
   runState: 'relay:runState',
   runnerEvent: 'relay:runnerEvent',
-  createSession: 'relay:createSession',
   settings: 'relay:settings',
   setAllowAllActions: 'relay:setAllowAllActions',
   setNewSessionModel: 'relay:setNewSessionModel',
@@ -72,24 +69,13 @@ export const MAIN_CHANNELS: readonly string[] = [
   IPC.takeFocusAgent,
 ];
 
-export interface SendRequest {
-  sessionId: string;
-  prompt: string;
-  mode: DeliveryMode;
-  origin: MessageOrigin;
-}
-
 /** What the renderer sees on `window.relay`. */
 export interface RelayApi {
   listSessions(): Promise<SessionSummary[]>;
   onSessionsChanged(listener: (sessions: SessionSummary[]) => void): () => void;
-  send(request: SendRequest): Promise<string>;
-  interrupt(sessionId: string): Promise<void>;
   decide(approvalId: string, decision: ApprovalDecision): Promise<void>;
   runState(): Promise<RunState>;
   onRunnerEvent(listener: (event: RunnerEvent) => void): () => void;
-  /** Without `inPlace`, `branch` names a new worktree; with it, the session works in `project` as it stands. */
-  createSession(req: { project: string; branch: string; prompt: string; inPlace?: boolean }): Promise<{ sessionId: string; cwd: string }>;
   settings(): Promise<RelaySettings>;
   setAllowAllActions(on: boolean): Promise<void>;
   /** What Relay asks for when it starts a session; null goes back to the recommended option. */
