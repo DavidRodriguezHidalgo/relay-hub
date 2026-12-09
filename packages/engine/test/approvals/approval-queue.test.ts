@@ -170,3 +170,13 @@ describe('ApprovalQueue when the user has allowed everything', () => {
     expect(q.pending()).toHaveLength(1);
   });
 });
+
+describe('ApprovalQueue.needsApproval for AskUserQuestion', () => {
+  it('always forces the call to canUseTool, even with allow-all on', () => {
+    const q = new ApprovalQueue();
+    const req = { sessionId: 's1', toolName: 'AskUserQuestion', input: {}, cwd: '/work' };
+    expect(q.needsApproval(req)).toBe(true);
+    q.setAllowAll(true);
+    expect(q.needsApproval(req)).toBe(true);
+  });
+});

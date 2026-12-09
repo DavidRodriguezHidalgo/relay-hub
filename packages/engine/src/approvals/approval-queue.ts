@@ -61,6 +61,8 @@ export class ApprovalQueue extends EventEmitter<QueueEvents> {
 
   /** True when the call must wait for the user, whatever the session's own settings allow. */
   needsApproval(req: Omit<ApprovalRequest, 'signal'>): boolean {
+    // the question has to reach canUseTool to be answered, whatever settings or allow-all say
+    if (req.toolName === 'AskUserQuestion') return true;
     if (this.allowAll) return false;
     const verdict = classifyToolUse(req.toolName, req.input, req.cwd, req.blockedPath);
     return verdict.outcome === 'ask' && !this.allowed.get(req.sessionId)?.has(verdict.patternKey);

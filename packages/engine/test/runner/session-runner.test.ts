@@ -1,3 +1,4 @@
+import type { PendingQuestion } from '@relay/shared';
 import { QuestionQueue } from '../../src/questions/question-queue';
 import { describe, expect, it } from 'vitest';
 import type { LiveEntry, SessionState } from '@relay/shared';
@@ -460,5 +461,22 @@ describe('SessionRunner when the request itself fails', () => {
     client.apiError('e2', 'overloaded', 'API is overloaded');
     await tick();
     expect(runner.error).toBe('API is overloaded');
+  });
+});
+
+describe('SessionRunner AskUserQuestion', () => {
+  it('holds the question in the question queue, not the approvals, and allows it with the answers', async () => {
+    const client = new FakeAgentClient();
+    const approvals = new ApprovalQueue();
+    const questions = new QuestionQueue();
+    const runner = new SessionRunner({ sessionId: 's1', cwd: '/repo', client, approvals, questions });
+    await runner.send('hi', { mode: 'steer', origin: 'user' });
+    await tick();
+    const input = { questions: [{ question: 'Q?', header: 'H', options: [{ label: 'A', description: '' }], multiSelect: false }] };
+    const outcome = client.askTool('AskUserQuestion', input);
+    expect(questions.pending()).toHaveLength(1);
+    expect(approvals.pending()).toEqual([]);
+    questions.answer((questions.pending()[0] as PendingQuestion).id, { 'Q?': 'A' });
+    await expect(outcome).resolves.toEqual({ behavior: 'allow', updatedInput: { ...input, answers: { 'Q?': 'A' } } });
   });
 });

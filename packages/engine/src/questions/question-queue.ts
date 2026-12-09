@@ -7,6 +7,8 @@ type Waiting = {
   question: PendingQuestion;
   input: Record<string, unknown>;
   resolve: (o: PermissionOutcome) => void;
+  signal: AbortSignal;
+  onAbort: () => void;
 };
 
 type QueueEvents = { pending: [PendingQuestion]; resolved: [string] };
@@ -27,8 +29,9 @@ export class QuestionQueue extends EventEmitter<QueueEvents> {
       createdAt: new Date().toISOString(),
     };
     return new Promise((resolve) => {
-      this.waiting.set(question.id, { question, input, resolve });
-      signal.addEventListener('abort', () => this.settle(question.id, { behavior: 'deny', message: 'aborted' }), { once: true });
+      const onAbort = () => this.settle(question.id, { behavior: 'deny', message: 'aborted' });
+      signal.addEventListener('abort', onAbort, { once: true });
+      this.waiting.set(question.id, { question, input, resolve, signal, onAbort });
       this.emit('pending', question);
     });
   }
@@ -54,6 +57,7 @@ export class QuestionQueue extends EventEmitter<QueueEvents> {
     const w = this.waiting.get(id);
     if (!w) return;
     this.waiting.delete(id);
+    w.signal.removeEventListener('abort', w.onAbort);
     w.resolve(outcome);
     this.emit('resolved', id);
   }
