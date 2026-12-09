@@ -1,22 +1,18 @@
 import { randomUUID } from 'node:crypto';
-import { access, mkdir, readFile, realpath, stat } from 'node:fs/promises';
+import { access, readFile, realpath, stat } from 'node:fs/promises';
 import { basename, isAbsolute, resolve } from 'node:path';
 import { readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
-import { ORCHESTRATOR_KEY, type ApprovalDecision, type BulkRowStatus, type PrEvent, type PrWatch, type SessionState, type BulkRun, type DeliveryMode, type Invocable, type MessageOrigin, type RunnerEvent, type RunState, type SessionSummary, type TranscriptEntry, type UpdateCheck, type ModelChoice, type SessionStatus, type Accomplished, type Todo, type TodoDraft, type TodoPatch, type Screenshot, type ContextUse, type AccountUsage, type SessionFailure, type NewSessionModel, type RelaySettings } from '@relay/shared';
+import { type ApprovalDecision, type PrEvent, type PrWatch, type SessionState, type DeliveryMode, type Invocable, type MessageOrigin, type RunnerEvent, type RunState, type SessionSummary, type TranscriptEntry, type UpdateCheck, type ModelChoice, type SessionStatus, type Accomplished, type Screenshot, type ContextUse, type AccountUsage, type SessionFailure, type NewSessionModel, type RelaySettings } from '@relay/shared';
 import { ApprovalQueue } from './approvals/approval-queue';
-import { BulkRuns, repairLoadedRuns } from './bulk/bulk-runs';
 import { ExecGitInfoProvider, type GitInfoProvider } from './git/git-info';
 import { branchWork, commitsInSpan, type BranchWork } from './git/branch-work';
 import { attribute, filesOf, filesWrittenIn, spanOf, COMMITS_SHOWN, FILES_SHOWN } from './attribution/session-work';
 import { workState, type WorkState } from './git/work-state';
 import { SessionIndex } from './index/session-index';
-import { Orchestrator } from './orchestrator/orchestrator';
 import { createWorktree, repoRoot } from './git/worktrees';
 import { ExecGhClient, repoFromPrUrl, type GhClient, type PrRef } from './pr/gh-client';
 import { PrWatcher } from './pr/pr-watcher';
-import { createRelayTools, type PrListing } from './orchestrator/relay-tools';
-import { createTodoTools } from './orchestrator/todo-tools';
 import type { AgentClient } from './runner/agent-client';
 import { SdkAgentClient } from './runner/sdk-agent-client';
 import { SessionBusyError } from './runner/session-busy-error';
@@ -28,16 +24,13 @@ import { AsyncQueue } from './runner/async-queue';
 import type { AgentInput } from './runner/agent-client';
 import { SessionRunner, type TurnEnd } from './runner/session-runner';
 import { SessionStore } from './store/session-store';
-import { TodoList } from './todos/todo-list';
 import { imagesIn, mediaTypeOf } from './visual/screenshots';
 import { contextUseFrom } from './context/context-use';
 import { accountUsageFrom } from './usage/account-usage';
 import { describeFailure } from './failures/classify';
 import { claudeDefaultModel, claudeSettingsPath } from './models/default-model';
 import { newSessionModel as resolveNewSessionModel } from './models/new-session-model';
-import { modelInEffect, type TelegramBridgeStatus } from '@relay/shared';
-import { TelegramBridge } from './telegram/telegram-bridge';
-import { HttpTelegramApi, type TelegramApi } from './telegram/telegram-api';
+import { modelInEffect } from '@relay/shared';
 
 /** At most this many images are reported for one session, newest first. */
 const SCREENSHOTS_MAX = 8;
@@ -72,19 +65,6 @@ const NEW_SESSION_MODEL_KEY = 'settings.newSessionModel';
 const USAGE_CACHE_MS = 60_000;
 
 const DEFAULT_IDLE_TIMEOUT_MS = 10 * 60 * 1_000;
-/** How much of a session's last reply the completion relay passes to the orchestrator. */
-const RELAY_TEXT_MAX = 300;
-/** Per-row detail in a bulk summary. */
-const BULK_DETAIL_MAX = 200;
-const RECENT_BULK_RUNS = 20;
-const RELAY_ONLY_REFUSAL =
-  'This turn was started by a session finishing, not by the user. Report the result and ask the user before sending anything else.';
-
-/** What a session is told to do when a todo is handed to it: the title, plus any context written for it. */
-const instructionFor = (todo: Todo) => (todo.notes.trim() ? `${todo.title}
-
-${todo.notes.trim()}` : todo.title);
-
 /**
  * Refuses to start where there is nothing to work in.
  *
@@ -102,20 +82,14 @@ async function assertDirectory(cwd: string): Promise<void> {
   }
 }
 
-const clip = (text: string, max: number) => (text.length > max ? `${text.slice(0, max)}…` : text);
-
 export interface RelayEngineOptions {
   projectsDir: string;
   dbPath: string;
-  /** Working directory of the orchestrator's own sessions; created if missing. */
-  orchestratorDir: string;
   git?: GitInfoProvider;
   agent?: AgentClient;
   now?: () => Date;
   idleTimeoutMs?: number;
   registry?: SessionRegistry;
-  /** Rows of one bulk run that run at once; defaults to BULK_CONCURRENCY. */
-  bulkConcurrency?: number;
   gh?: GhClient;
   prPollIntervalMs?: number;
   worktrees?: Worktrees;
@@ -160,20 +134,13 @@ export class RelayEngine {
   private readonly creating = new Map<string, Promise<SessionRunner>>();
   private readonly idleTimers = new Map<string, NodeJS.Timeout>();
   private readonly listeners = new Set<(e: RunnerEvent) => void>();
-  private readonly orchestrator: Orchestrator;
-  private readonly bulk: BulkRuns;
   private readonly watcher: PrWatcher;
-  /** The orchestrator dir as given and with symlinks resolved (transcripts record the real path). */
-  private readonly orchestratorCwds: Set<string>;
   private closing = false;
   private updates: UpdateSource | null = null;
   private readState: (cwd: string) => Promise<WorkState> = workState;
   private readBranchWork: (cwd: string) => Promise<BranchWork> = branchWork;
   private external: Record<string, 'busy' | 'idle'> = {};
   private readonly commands: CommandCatalog;
-  private readonly todos: TodoList;
-  /** Null unless the app has handed over a bot token; nothing about Telegram runs before that. */
-  private telegram: TelegramBridge | null = null;
   private externalTimer: NodeJS.Timeout | null = null;
   /** The last usage answer and when it was taken, so polling does not spawn a process each time. */
   private usage: { at: number; value: AccountUsage } | null = null;
@@ -186,17 +153,12 @@ export class RelayEngine {
     private readonly now: () => Date,
     private readonly idleTimeoutMs: number,
     private readonly registry: SessionRegistry,
-    orchestratorDir: string,
-    orchestratorRealDir: string,
-    loadedBulkRuns: BulkRun[],
-    bulkConcurrency: number | undefined,
     private readonly gh: GhClient,
     prPollIntervalMs: number | undefined,
     private readonly worktrees: Worktrees,
     private readonly createTimeoutMs: number,
   ) {
     this.commands = new CommandCatalog(agent.describe?.bind(agent));
-    this.todos = new TodoList(store, () => this.now().toISOString());
     this.approvals.setAllowAll(store.getMeta(ALLOW_ALL_KEY) === 'true');
     this.watcher = new PrWatcher({ gh, store, intervalMs: prPollIntervalMs });
     this.watcher.on('watch', (watch) => this.publish({ type: 'watch', watch, gh: this.watcher.ghStatus }));
@@ -204,73 +166,7 @@ export class RelayEngine {
     this.watcher.on('removed', (watchId) => this.publish({ type: 'watch-removed', watchId, gh: this.watcher.ghStatus }));
     // a watch whose session is gone (deleted, or its worktree removed) can never wake anything
     index.on('changed', () => this.pruneWatches());
-    this.bulk = new BulkRuns({ send: (req) => this.send(req), concurrency: bulkConcurrency }, loadedBulkRuns);
-    this.bulk.on('changed', (run) => {
-      this.store.saveBulkRun(run);
-      this.publish({ type: 'bulk', run });
-    });
-    this.bulk.on('finished', (run) => this.relayBulkEnd(run));
-    this.bulk.on('cancelled', (run) => {
-      if (this.closing) return;
-      void this.orchestrator.send(`[bulk-end] run ${run.id} was cancelled by the user; nothing ran.`, {
-        origin: 'watch:bulk-end',
-        mode: 'queue',
-      });
-    });
-    this.orchestratorCwds = new Set([resolve(orchestratorDir), resolve(orchestratorRealDir)]);
     approvals.setMaxListeners(0); // every runner listens for its own approvals; they unsubscribe on close
-    this.orchestrator = new Orchestrator({
-      cwd: orchestratorRealDir,
-      client: agent,
-      approvals,
-      store,
-      tools: [
-        ...createTodoTools({
-          listTodos: () => this.listTodos(),
-          createTodo: (draft) => this.createTodo(draft),
-          updateTodo: (id, patch) => this.updateTodo(id, patch),
-          deleteTodo: (id) => this.deleteTodo(id),
-          launchTodo: (id) => this.launchTodo(id),
-          attachTodo: (id, sessionId) => this.attachTodo(id, sessionId),
-          sessionTitle: (id) => this.listSessions().find((s) => s.id === id)?.title ?? null,
-        }),
-      ...createRelayTools({
-        listSessions: () => this.listSessions(),
-        runState: () => this.runState(),
-        failures: () => this.failures(),
-        getTranscript: (id) => this.getTranscript(id),
-        send: async (req) => {
-          this.refuseRelayOnly();
-          return this.send(req);
-        },
-        proposeBulk: async (targets, mode) => {
-          this.refuseRelayOnly();
-          return this.proposeBulk(targets, mode);
-        },
-        listPrs: () => this.listPrs(),
-        createWatch: async (sessionId) => {
-          this.refuseRelayOnly();
-          return this.watchCreate(sessionId);
-        },
-        listProjects: () => this.listProjects(),
-        createSession: async (req) => {
-          this.refuseRelayOnly();
-          return this.createSession({ ...req, origin: 'orchestrator' });
-        },
-        deleteWatch: async (sessionId) => {
-          const w = this.watcher.forSession(sessionId);
-          if (!w) throw new Error('Not watching a PR for that session');
-          this.watchDelete(w.id);
-        },
-        interrupt: (id) => this.interrupt(id),
-        }),
-      ],
-    });
-    this.orchestrator.on('state', (state, error) =>
-      this.publish({ type: 'state', sessionId: ORCHESTRATOR_KEY, state, error }),
-    );
-    this.orchestrator.on('entry', (entry) => this.publish({ type: 'entry', sessionId: ORCHESTRATOR_KEY, entry }));
-    this.orchestrator.on('turn-end', (end) => this.publishTurnEnd(ORCHESTRATOR_KEY, end));
     approvals.on('pending', (approval) => this.publish({ type: 'approval', approval }));
     approvals.on('resolved', (approvalId, decision) =>
       this.publish({ type: 'approval-resolved', approvalId, decision }),
@@ -278,11 +174,7 @@ export class RelayEngine {
   }
 
   static async start(opts: RelayEngineOptions): Promise<RelayEngine> {
-    await mkdir(opts.orchestratorDir, { recursive: true });
-    const orchestratorRealDir = await realpath(opts.orchestratorDir);
     const store = new SessionStore(opts.dbPath);
-    const loadedBulkRuns = repairLoadedRuns(store.loadBulkRuns(RECENT_BULK_RUNS));
-    for (const run of loadedBulkRuns) store.saveBulkRun(run);
     const index = new SessionIndex({
       projectsDir: opts.projectsDir,
       store,
@@ -298,10 +190,6 @@ export class RelayEngine {
       opts.now ?? (() => new Date()),
       opts.idleTimeoutMs ?? DEFAULT_IDLE_TIMEOUT_MS,
       opts.registry ?? new ClaudeSessionRegistry(),
-      opts.orchestratorDir,
-      orchestratorRealDir,
-      loadedBulkRuns,
-      opts.bulkConcurrency,
       opts.gh ?? new ExecGhClient(),
       opts.prPollIntervalMs,
       opts.worktrees ?? { repoRoot, createWorktree },
@@ -316,13 +204,11 @@ export class RelayEngine {
     return engine;
   }
 
-  /** Every session except the orchestrator's own, which must never be listed or targeted. */
   listSessions(): SessionSummary[] {
     // a model chosen for one session lives in the store; what it last ran on came off its transcript
     const chosen = this.store.metaByPrefix('model.');
     return this.index
       .list()
-      .filter((s) => !this.orchestratorCwds.has(resolve(s.cwd)))
       .map((s) => ({ ...s, model: modelInEffect(chosen.get(s.id) ?? null, s.context?.model ?? null) }));
   }
 
@@ -358,21 +244,6 @@ export class RelayEngine {
     }
     const runner = await this.runnerFor(opts.sessionId);
     return runner.send(opts.prompt, { mode: opts.mode, origin: opts.origin });
-  }
-
-  /**
-   * Stops whatever Claude process holds this session, so Relay can drive it, and returns the
-   * pids stopped. The session itself is untouched: it is resumed from its transcript as usual.
-   */
-  async takeOver(sessionId: string): Promise<number[]> {
-    const session = this.listSessions().find((x) => x.id === sessionId);
-    if (!session) throw new Error(`Unknown session ${sessionId}`);
-    const release = this.registry.release?.bind(this.registry);
-    if (!release) throw new Error('Taking a session over is not available here');
-    const pids = await release(sessionId);
-    this.takenOverAt.set(sessionId, this.now().getTime());
-    await this.refreshExternal();
-    return pids;
   }
 
   /**
@@ -577,14 +448,13 @@ export class RelayEngine {
     return resolveNewSessionModel(this.store.getMeta(NEW_SESSION_MODEL_KEY), await this.offeredModels());
   }
 
-  /** The model list, asked of the orchestrator's own directory since Settings has no session to ask about. */
+  /** The model list, asked of the home directory since Settings has no session to ask about. */
   private async offeredModels(): Promise<ModelChoice[]> {
-    const cwd = [...this.orchestratorCwds][0] ?? process.cwd();
-    const { models } = await this.commands.list(cwd);
+    const { models } = await this.commands.list(homedir());
     return models;
   }
 
-  /** The models a session could run on, asked of the orchestrator's own directory. */
+  /** The models a session could run on, asked of the home directory. */
   async availableModels(): Promise<ModelChoice[]> {
     const models = await this.offeredModels();
     // marks what a new session will actually use, which with no choice stored is the recommended one
@@ -594,93 +464,11 @@ export class RelayEngine {
 
   /**
    * Lets sessions Relay drives act without asking. It covers Relay's own approvals only:
-   * a session's own settings still apply, and take-over and bulk runs are still confirmed.
+   * a session's own settings still apply.
    */
   setAllowAllActions(on: boolean): void {
     this.store.setMeta(ALLOW_ALL_KEY, on ? 'true' : null);
     this.approvals.setAllowAll(on);
-  }
-
-  /** `origin` says where the instruction came from, so a reply can find its way back there. */
-  orchestratorSend(prompt: string, origin: MessageOrigin = 'user'): Promise<string> {
-    return this.orchestrator.send(prompt, { origin });
-  }
-
-  /**
-   * Starts the Telegram bridge with a token the app holds; stops any bridge already running.
-   *
-   * The engine keeps no token of its own: it is handed one, or it is not, and without a call
-   * to this nothing about Telegram ever runs.
-   */
-  startTelegram(opts: {
-    token: string;
-    chatId: number | null;
-    chatName?: string | null;
-    api?: TelegramApi;
-    /** Called when the first chat writes and becomes the owner's, so the app can remember it. */
-    onPaired?: (paired: { chatId: number; name: string }) => void;
-  }): TelegramBridgeStatus {
-    this.stopTelegram();
-    const bridge = new TelegramBridge({
-      // RELAY_TELEGRAM_API points the bridge at a stand-in server, which is how the whole path
-      // — phone message to session and back — is exercised without a real bot.
-      api: opts.api ?? new HttpTelegramApi(opts.token, { baseUrl: process.env.RELAY_TELEGRAM_API ?? undefined }),
-      relay: {
-        orchestratorSend: (prompt, origin) => this.orchestratorSend(prompt, origin),
-        runState: () => this.runState(),
-        listSessions: () => this.listSessions().map((s) => ({ id: s.id, title: s.title, branch: s.branch })),
-        decide: (id, decision) => this.decide(id, decision),
-        onEvent: (listener) => this.onEvent(listener),
-      },
-      store: this.store,
-      chatId: opts.chatId,
-      chatName: opts.chatName ?? null,
-      now: this.now,
-    });
-    if (opts.onPaired) bridge.on('paired', opts.onPaired);
-    const onStatus = (status: TelegramBridgeStatus) => {
-      // only while this is the live bridge: an old one winding down must not publish its way
-      // over the status of the one that replaced it
-      if (this.telegram === bridge) this.publish({ type: 'telegram', status });
-    };
-    bridge.on('status', onStatus);
-    this.telegram = bridge;
-    bridge.start();
-    return bridge.status();
-  }
-
-  stopTelegram(): void {
-    const bridge = this.telegram;
-    this.telegram = null;
-    bridge?.removeAllListeners('status');
-    bridge?.removeAllListeners('paired');
-    void bridge?.stop();
-  }
-
-  /** What the bridge is doing, or the stopped default when none is running. */
-  telegramStatus(): TelegramBridgeStatus {
-    return this.telegram?.status() ?? { botUsername: null, chatId: null, chatName: null, connection: 'stopped', lastError: null, lastPolledAt: null, ignored: 0 };
-  }
-
-  /** One message to the paired chat, so the setup can be seen to work from the phone. */
-  telegramTest(): Promise<void> {
-    if (!this.telegram) throw new Error('The Telegram bridge is not running.');
-    return this.telegram.sendTest();
-  }
-
-  orchestratorInterrupt(): Promise<void> {
-    return this.orchestrator.interrupt();
-  }
-
-  /** The orchestrator's conversation so far; empty until it has a session on disk. */
-  async orchestratorHistory(): Promise<TranscriptEntry[]> {
-    const id = this.orchestrator.sessionId;
-    if (!id) return [];
-    try {
-      return await this.index.getTranscript(id);
-    } catch {
-      return [];
-    }
   }
 
   /** Watches the session's PR: the one recorded in its transcript, else the open PR for its branch. */
@@ -823,77 +611,6 @@ export class RelayEngine {
     return { sessionId, cwd };
   }
 
-  listTodos(): Todo[] {
-    return this.todos.list();
-  }
-
-  /** One list, one event: whoever changed it, every window and the chat see the same thing. */
-  private publishTodos(): Todo[] {
-    const todos = this.todos.list();
-    this.publish({ type: 'todos', todos });
-    return todos;
-  }
-
-  createTodo(draft: TodoDraft): Todo[] {
-    this.todos.create(draft);
-    return this.publishTodos();
-  }
-
-  updateTodo(id: string, patch: TodoPatch): Todo[] {
-    this.todos.update(id, patch);
-    return this.publishTodos();
-  }
-
-  /** Moves a todo a place up or down among the others in its half of the list. */
-  moveTodo(id: string, direction: 'up' | 'down'): Todo[] {
-    this.todos.move(id, direction);
-    return this.publishTodos();
-  }
-
-  deleteTodo(id: string): Todo[] {
-    this.todos.remove(id);
-    return this.publishTodos();
-  }
-
-  /**
-   * Starts a session for a todo and joins the two.
-   *
-   * The todo's title and notes become the session's first instruction, because that is the
-   * context you already wrote down; retyping it into the session would be the same words twice.
-   */
-  async launchTodo(id: string): Promise<{ sessionId: string; todos: Todo[] }> {
-    const todo = this.todos.get(id);
-    if (!todo) throw new Error(`No todo ${id}.`);
-    if (todo.sessionId) throw new Error(`"${todo.title}" already has a session.`);
-    if (!todo.project) throw new Error(`Choose a project for "${todo.title}" before launching it.`);
-    const prompt = instructionFor(todo);
-    const created = await this.createSession({
-      project: todo.project,
-      branch: todo.branch ?? undefined,
-      prompt,
-      origin: 'user',
-    });
-    this.todos.link(id, created.sessionId);
-    return { sessionId: created.sessionId, todos: this.publishTodos() };
-  }
-
-  /**
-   * Hands a todo to a session that is already open, rather than starting a new one.
-   *
-   * A session mid-turn is queued behind its current work instead of being steered into: the
-   * caller is told which happened, so "sent" never quietly means "will start in a while".
-   */
-  async attachTodo(id: string, sessionId: string): Promise<{ mode: DeliveryMode; todos: Todo[] }> {
-    const todo = this.todos.get(id);
-    if (!todo) throw new Error(`No todo ${id}.`);
-    if (todo.sessionId) throw new Error(`"${todo.title}" is already attached to a session.`);
-    if (!this.listSessions().some((s) => s.id === sessionId)) throw new Error('That session is no longer there.');
-    const mode: DeliveryMode = this.runners.get(sessionId)?.state === 'running' ? 'queue' : 'steer';
-    await this.send({ sessionId, prompt: instructionFor(todo), mode, origin: 'user' });
-    this.todos.link(id, sessionId);
-    return { mode, todos: this.publishTodos() };
-  }
-
   /**
    * How full this session's context was when it last called the model.
    *
@@ -916,12 +633,6 @@ export class RelayEngine {
     } catch {
       return null;
     }
-  }
-
-  /** Lets a todo go of its session so it can be handed elsewhere; the session is left alone. */
-  detachTodo(id: string): Todo[] {
-    this.todos.unlink(id);
-    return this.publishTodos();
   }
 
   /**
@@ -950,14 +661,6 @@ export class RelayEngine {
       }
     }
     return shots;
-  }
-
-  bulkConfirm(runId: string, sessionIds: string[]): void {
-    this.bulk.confirm(runId, sessionIds);
-  }
-
-  bulkCancel(runId: string): void {
-    this.bulk.cancel(runId);
   }
 
   /** Stops a session's current turn; false when it was not running. */
@@ -1003,10 +706,9 @@ export class RelayEngine {
   runState(): RunState {
     const states: RunState['states'] = {};
     for (const [id, r] of this.runners) states[id] = { state: r.state, error: r.error };
-    if (this.orchestrator.state !== 'idle' || this.orchestrator.error) {
-      states[ORCHESTRATOR_KEY] = { state: this.orchestrator.state, error: this.orchestrator.error };
-    }
-    return { states, approvals: this.approvals.pending(), bulkRuns: this.bulk.recent(RECENT_BULK_RUNS),
+    return {
+      states,
+      approvals: this.approvals.pending(),
       watches: this.watcher.list(),
       gh: this.watcher.ghStatus,
       external: this.external,
@@ -1017,16 +719,11 @@ export class RelayEngine {
   async close(): Promise<void> {
     for (const t of this.idleTimers.values()) clearTimeout(t);
     this.idleTimers.clear();
-    // Sessions first, with the relay off: their interrupted turns must not wake the orchestrator.
+    // set first, so turns interrupted by closing are not recorded as failures
     this.closing = true;
-    const telegram = this.telegram;
-    this.telegram = null;
-    await telegram?.stop();
     if (this.externalTimer) clearInterval(this.externalTimer);
     this.watcher.stop();
-    this.bulk.stop();
     await Promise.all([...this.runners.values()].map((r) => r.close()));
-    await this.orchestrator.close();
     this.runners.clear();
     await this.index.close();
     this.store.close();
@@ -1058,7 +755,7 @@ export class RelayEngine {
     return runner;
   }
 
-  /** Registers a runner under its session id and connects it to events, bulk runs, the relay and the idle reaper. */
+  /** Registers a runner under its session id and connects it to events and the idle reaper. */
   private wire(runner: SessionRunner, session: Pick<SessionSummary, 'id' | 'title' | 'branch'>): void {
     const sessionId = session.id;
     runner.on('state', (state, error) => {
@@ -1098,8 +795,6 @@ export class RelayEngine {
         this.store.setMeta(failureKey(sessionId), null);
       }
     });
-    runner.on('turn-end', (end) => this.bulk.onTurnEnd(sessionId, end));
-    runner.on('turn-end', (end) => this.relayTurnEnd(session, end));
     runner.on('turn-end', (end) => this.publishTurnEnd(sessionId, end));
     this.runners.set(sessionId, runner);
   }
@@ -1115,8 +810,7 @@ export class RelayEngine {
     if (holders.length > 0) throw new SessionBusyError(sessionId, holders);
     const { mtimeMs } = await stat(session.filePath);
     const recent = this.now().getTime() - mtimeMs < BUSY_WINDOW_MS;
-    const tookOver = this.takenOverAt.get(sessionId) ?? 0;
-    if (recent && mtimeMs > ownWritesUntil && mtimeMs > tookOver) throw new SessionBusyError(sessionId);
+    if (recent && mtimeMs > ownWritesUntil) throw new SessionBusyError(sessionId);
   }
 
   private scheduleIdleClose(sessionId: string, state: SessionRunner['state']): void {
@@ -1135,29 +829,10 @@ export class RelayEngine {
     this.idleTimers.set(sessionId, timer);
   }
 
-  /**
-   * Says a turn ended, whoever started it.
-   *
-   * Distinct from the relay to the orchestrator below, which is one agent telling another and
-   * happens only for turns that agent started. This is the plain fact, for anything watching —
-   * the Telegram bridge decides for itself which of these are worth a phone buzz.
-   */
+  /** Says a turn ended, whoever started it. */
   private publishTurnEnd(sessionId: string, end: TurnEnd): void {
     if (this.closing) return;
     this.publish({ type: 'turn-end', sessionId, origins: end.origins, lastText: end.lastText, error: end.error, aborted: end.aborted });
-  }
-
-  /** Tells the orchestrator how a turn it started ended; turns the user started stay quiet. */
-  private relayTurnEnd(session: Pick<SessionSummary, 'id' | 'title' | 'branch'>, end: TurnEnd): void {
-    if (this.closing || !end.origins.includes('orchestrator')) return;
-    const where = `session "${session.title}" (${session.id}${session.branch ? `, ${session.branch}` : ''})`;
-    const reply = end.lastText ? clip(end.lastText, RELAY_TEXT_MAX) : '(no text)';
-    const outcome = end.error
-      ? ` finished with an error: ${end.error}`
-      : end.aborted
-        ? ` was interrupted. Last reply: ${reply}`
-        : ` finished. Last reply: ${reply}`;
-    void this.orchestrator.send(`[turn-end] ${where}${outcome}`, { origin: 'watch:turn-end', mode: 'queue' });
   }
 
   /** A PR event is published; unless it is a merge, the session is woken with it as a queued message. */
@@ -1171,9 +846,6 @@ export class RelayEngine {
   }
 
   /** Polls Claude Code's process registry so sessions busy in a terminal show as running too. */
-  /** When each session was last taken over; writes older than that were the stopped process's. */
-  private readonly takenOverAt = new Map<string, number>();
-
   private async refreshExternal(): Promise<void> {
     const read = this.registry.openSessions?.bind(this.registry);
     if (!read) return;
@@ -1193,28 +865,6 @@ export class RelayEngine {
   private pruneWatches(): void {
     const live = new Set(this.listSessions().filter((s) => s.cwdExists).map((s) => s.id));
     for (const w of this.watcher.list()) if (!live.has(w.sessionId)) this.watcher.remove(w.id);
-  }
-
-  private async listPrs(): Promise<PrListing[]> {
-    const sessions = this.listSessions();
-    const watches = this.watcher.list().filter((w) => w.active);
-    return (await this.gh.listMyPrs()).map((p) => {
-      // branch names repeat across repos: prefer the session in the PR's repo, and never guess between several
-      const sameBranch = sessions.filter((s) => s.branch === p.headRefName);
-      const repoName = p.repo.split('/')[1] ?? p.repo;
-      const inRepo = sameBranch.filter((s) => s.repo === repoName);
-      const candidates = inRepo.length > 0 ? inRepo : sameBranch;
-      const session = candidates.length === 1 ? candidates[0]! : null;
-      return {
-        repo: p.repo,
-        number: p.number,
-        url: p.url,
-        title: p.title,
-        branch: p.headRefName,
-        sessionId: session?.id ?? null,
-        watched: watches.some((w) => w.repo === p.repo && w.prNumber === p.number),
-      };
-    });
   }
 
   /** The user works live in main clones: a session there would auto-accept edits under their feet. */
@@ -1241,37 +891,6 @@ export class RelayEngine {
       throw new Error(`Several projects are called ${project}: ${matches.map((m) => m.root).join(', ')}`);
     }
     return matches[0]!.root;
-  }
-
-  /** The orchestrator must not act on its own after a relay: only the user starts sends. */
-  private refuseRelayOnly(): void {
-    if (this.orchestrator.onlyRelayPending) throw new Error(RELAY_ONLY_REFUSAL);
-  }
-
-  /** Resolves targets to listed sessions (the whole plan is refused on an unknown id) and proposes the run. */
-  private proposeBulk(targets: { sessionId: string; prompt: string }[], mode: DeliveryMode): BulkRun {
-    const known = this.listSessions();
-    const seen = new Set<string>();
-    const resolved = [];
-    for (const t of targets) {
-      if (seen.has(t.sessionId)) continue;
-      seen.add(t.sessionId);
-      const s = known.find((x) => x.id === t.sessionId);
-      if (!s) throw new Error(`Unknown session ${t.sessionId}`);
-      resolved.push({ sessionId: s.id, title: s.title, branch: s.branch, prompt: t.prompt });
-    }
-    return this.bulk.propose(resolved, mode);
-  }
-
-  /** One summary per finished bulk run; its rows never relay one by one. */
-  private relayBulkEnd(run: BulkRun): void {
-    if (this.closing) return;
-    const count = (s: BulkRowStatus) => run.rows.filter((r) => r.status === s).length;
-    const lines = run.rows
-      .filter((r) => r.status !== 'skipped')
-      .map((r) => `- "${r.title}" (${r.sessionId}): ${r.status}${r.detail ? `: ${clip(r.detail, BULK_DETAIL_MAX)}` : ''}`);
-    const head = `[bulk-end] run ${run.id}: ${count('done')} done, ${count('error')} error, ${count('skipped')} skipped.`;
-    void this.orchestrator.send([head, ...lines].join('\n'), { origin: 'watch:bulk-end', mode: 'queue' });
   }
 
   private publish(event: RunnerEvent): void {

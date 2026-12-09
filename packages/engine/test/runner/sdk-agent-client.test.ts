@@ -148,7 +148,7 @@ describe('SdkAgentClient', () => {
       return g;
     }) as unknown as SdkQueryFn;
     const input = new AsyncQueue<AgentInput>();
-    input.push({ id: 'u1', text: 'do x', priority: 'now', origin: 'orchestrator' });
+    input.push({ id: 'u1', text: 'do x', priority: 'now', origin: 'user' });
     input.push({ id: 'u2', text: 'then y', priority: 'next', origin: 'watch:ci_failed' });
     input.end();
     const run = new SdkAgentClient(fakeQuery).start({

@@ -22,17 +22,17 @@ describe('SessionRunner', () => {
     const { client, runner, states, entries } = setup();
     expect(runner.state).toBe('idle');
     expect(client.starts).toHaveLength(0);
-    const id = await runner.send('do x', { mode: 'steer', origin: 'orchestrator' });
+    const id = await runner.send('do x', { mode: 'steer', origin: 'watch:ci_failed' });
     expect(id).toMatch(/.+/);
     await tick();
     expect(client.starts[0]).toMatchObject({ sessionId: 's1', cwd: '/repo' });
-    expect(client.received).toEqual([{ id, text: 'do x', priority: 'now', origin: 'orchestrator' }]);
+    expect(client.received).toEqual([{ id, text: 'do x', priority: 'now', origin: 'watch:ci_failed' }]);
     expect(runner.state).toBe('running');
     client.assistant('a1', 'working');
     client.result();
     await tick();
     expect(entries.map((e) => e.role)).toEqual(['user', 'assistant']);
-    expect(entries[1]).toMatchObject({ uuid: 'a1', role: 'assistant', origin: 'orchestrator' });
+    expect(entries[1]).toMatchObject({ uuid: 'a1', role: 'assistant', origin: 'watch:ci_failed' });
     expect(runner.state).toBe('idle');
     expect(states).toEqual(['running', 'idle']);
   });
@@ -253,45 +253,45 @@ describe('SessionRunner', () => {
 
   it('emits the user prompt as a live entry at once', async () => {
     const { runner, entries } = setup();
-    const id = await runner.send('do x', { mode: 'steer', origin: 'orchestrator' });
-    expect(entries[0]).toMatchObject({ uuid: id, role: 'user', origin: 'orchestrator', blocks: [{ kind: 'text', text: 'do x' }] });
+    const id = await runner.send('do x', { mode: 'steer', origin: 'watch:ci_failed' });
+    expect(entries[0]).toMatchObject({ uuid: id, role: 'user', origin: 'watch:ci_failed', blocks: [{ kind: 'text', text: 'do x' }] });
   });
 
   it('turn-end carries the settled origins and the last assistant text', async () => {
     const { client, runner } = setup();
     const ends: unknown[] = [];
     runner.on('turn-end', (e) => ends.push(e));
-    await runner.send('a', { mode: 'steer', origin: 'orchestrator' });
+    await runner.send('a', { mode: 'steer', origin: 'watch:ci_failed' });
     await tick();
     client.assistant('a1', 'first');
     client.assistant('a2', 'final answer');
     client.result();
     await tick();
-    expect(ends).toEqual([{ origins: ['orchestrator'], lastText: 'final answer', error: null, aborted: false }]);
+    expect(ends).toEqual([{ origins: ['watch:ci_failed'], lastText: 'final answer', error: null, aborted: false }]);
   });
 
   it('turn-end on error carries the reason', async () => {
     const { client, runner } = setup();
     const ends: unknown[] = [];
     runner.on('turn-end', (e) => ends.push(e));
-    await runner.send('a', { mode: 'steer', origin: 'orchestrator' });
+    await runner.send('a', { mode: 'steer', origin: 'watch:ci_failed' });
     await tick();
     client.result('api error');
     await tick();
-    expect(ends).toEqual([{ origins: ['orchestrator'], lastText: null, error: 'api error', aborted: false }]);
+    expect(ends).toEqual([{ origins: ['watch:ci_failed'], lastText: null, error: 'api error', aborted: false }]);
   });
 
   it('an interrupted turn ends with aborted set', async () => {
     const { client, runner } = setup();
     const ends: unknown[] = [];
     runner.on('turn-end', (e) => ends.push(e));
-    await runner.send('long', { mode: 'steer', origin: 'orchestrator' });
+    await runner.send('long', { mode: 'steer', origin: 'watch:ci_failed' });
     await tick();
     client.assistant('a1', 'Starting the rebase, first I will');
     await tick();
     await runner.interrupt();
     await tick();
-    expect(ends).toEqual([{ origins: ['orchestrator'], lastText: 'Starting the rebase, first I will', error: null, aborted: true }]);
+    expect(ends).toEqual([{ origins: ['watch:ci_failed'], lastText: 'Starting the rebase, first I will', error: null, aborted: true }]);
   });
 
   it("tags a queued send's turn with its own origin, and a running turn keeps the origin that started it", async () => {
@@ -343,7 +343,7 @@ describe('SessionRunner', () => {
   it("when the runtime names the sends a turn consumed, the others stay outstanding", async () => {
     const { client, runner } = setup();
     const a = await runner.send("user work", { mode: "steer", origin: "user" });
-    const b = await runner.send("bulk row", { mode: "steer", origin: "bulk:r1" });
+    const b = await runner.send("ci failed", { mode: "steer", origin: "watch:ci_failed" });
     await tick();
     client.result(null, 0, [a]);
     await tick();
@@ -361,11 +361,11 @@ describe('SessionRunner instruction queue', () => {
     runner.on('queue', (q) => queues.push(q.map((m) => `${m.text}:${m.state}`)));
 
     await runner.send('first', { mode: 'steer', origin: 'user' });
-    await runner.send('second', { mode: 'queue', origin: 'orchestrator' });
+    await runner.send('second', { mode: 'queue', origin: 'watch:ci_failed' });
     await tick();
     expect(runner.queue.map((m) => [m.text, m.origin, m.state])).toEqual([
       ['first', 'user', 'pending'],
-      ['second', 'orchestrator', 'pending'],
+      ['second', 'watch:ci_failed', 'pending'],
     ]);
 
     client.result(null, 0, [client.received[0]!.id]);

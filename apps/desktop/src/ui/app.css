@@ -30,7 +30,7 @@
   /* thin, quiet scrollbars that only show a thumb; the gutter is reserved so content never jumps */
   * { scrollbar-width: thin; scrollbar-color: var(--scrollbar) transparent; }
   *:hover { scrollbar-color: var(--scrollbar-hover) transparent; }
-  .session-list, .session-panel, .chat { scrollbar-gutter: stable; }
+  .session-list, .session-panel { scrollbar-gutter: stable; }
   button {
     @apply cursor-pointer rounded-md border border-line bg-surface-2 px-2.5 py-1 text-[13px] text-fg transition-colors
       hover:border-accent focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus
@@ -232,8 +232,6 @@
   .working__meta { @apply text-muted; }
   .working__tip { @apply m-0 pl-5 text-[13px] text-muted; }
   .held-elsewhere { @apply sticky bottom-0 flex items-center gap-3 border-t border-line bg-surface px-1 py-2 text-[13px] text-muted; }
-  .btn-takeover { @apply ml-2 align-middle text-[12px]; }
-  .btn-takeover--confirm { @apply border-danger text-danger; }
   .dev-send { @apply relative sticky bottom-0 -mr-4 -ml-6 mt-auto border-t border-line bg-surface pr-4 pl-6 pt-3 pb-4; }
   .dev-send textarea { @apply w-full; }
   .dev-send__row { @apply mt-1 flex gap-1.5; }
@@ -242,23 +240,7 @@
   .approvals-drawer h2 { @apply m-0 mb-2 text-[12px] font-semibold text-waiting; }
   .link { @apply mb-1 border-0 bg-transparent p-0 text-accent-fg underline; }
 
-  .chat { @apply min-h-0 flex-1 overflow-x-hidden overflow-y-auto pr-1; }
-  .chat__header { @apply mb-3 flex items-center gap-2 text-[15px]; }
-  .chat__header strong { @apply text-[22px] font-semibold tracking-tight text-accent-fg; }
-  .chat__hint { @apply mt-2 text-muted; }
-  .relay-update { @apply my-1 mb-3 border-l-2 border-accent pl-2 text-[12px] text-muted; }
-  .chat-input { @apply bg-bg py-3; }
-  .chat-input textarea { @apply w-full text-[15px]; }
-  /* its own row beneath the box, matching the session panel's send row */
-  .chat-input__row { @apply mt-1 flex justify-end; }
 
-  .bulk-card { @apply mb-3 rounded-lg border border-line bg-surface px-3 py-2; }
-  .bulk-card h3 { @apply m-0 mb-2 text-[13px] font-semibold; }
-  .bulk-card ul { @apply m-0 list-none p-0; }
-  .bulk-card li { @apply mb-1.5; }
-  .bulk-card__prompt, .bulk-card__detail { @apply mt-0.5 ml-6 text-[12px] whitespace-pre-wrap text-muted; }
-  .bulk-card__actions { @apply mt-2 flex gap-1.5; }
-  .bulk-card__approvals { @apply ml-2 text-[11px] font-semibold text-waiting; }
 
   .update-banner { @apply flex shrink-0 items-center justify-center gap-3 bg-accent px-3 py-1 text-[12px] font-semibold text-on-accent; }
   .update-banner a { @apply text-on-accent underline; }
@@ -300,32 +282,11 @@
   .settings__section h3 { @apply mt-0 mb-1.5 text-[13px] font-semibold text-muted uppercase; }
   .settings__row { @apply flex items-center gap-2 py-0.5; }
   .settings__note { @apply mt-1.5 mb-0 text-[12px] leading-[1.5] text-muted; }
-  .settings__steps { @apply mt-1.5 mb-1.5 flex flex-col gap-1 pl-5 text-[12px] leading-[1.5] text-muted; }
-  .settings__steps li { @apply list-decimal; }
   .gh-banner { @apply shrink-0 bg-accent px-3 py-1 text-center text-[12px] font-semibold text-on-accent; }
   .watch { @apply text-[11px] text-muted; }
 }
 
 @layer components {
-  /* Work you mean to do, above the sessions it becomes. */
-  .todos { @apply mb-3 border-b border-line pb-3; }
-  .todos__add { @apply mb-2 w-full; }
-  .todos__error { @apply mb-2; }
-  .todos__list { @apply m-0 flex list-none flex-col gap-1 p-0; }
-  .todo { @apply rounded-md px-1.5 py-1 hover:bg-surface-2; }
-  .todo--done .todo__title { @apply text-muted line-through; }
-  .todo__head { @apply flex items-start gap-2; }
-  .todo__head input[type='checkbox'] { @apply mt-1 shrink-0; }
-  .todo__title { @apply flex-1 border-0 bg-transparent p-0 text-left text-[13px] leading-snug [overflow-wrap:anywhere]; }
-  .todo__meta { @apply mt-0.5 flex items-center gap-1.5 pl-6 text-[11px] text-muted; }
-  .todo__session { @apply flex items-center gap-1.5 border-0 bg-transparent p-0 text-[11px] text-muted hover:text-fg; }
-  .todo__state { @apply text-accent-fg; }
-  .todo__gone { @apply italic; }
-  .todo__launch { @apply px-1.5 py-0.5 text-[11px]; }
-  .todo__detail { @apply mt-1.5 flex flex-col gap-1.5 pl-6; }
-  .todo__detail label { @apply flex flex-col gap-1 text-[11px] text-muted; }
-  .todo__detail textarea { @apply resize-y text-[12px]; }
-  .todo__remove { @apply self-start px-1.5 py-0.5 text-[11px] text-danger; }
 
   /* The quiet line that says what the recent window is holding back. */
   /* what a list is holding back, and the way back: one rule for both lists */
@@ -340,21 +301,6 @@
   .shots__item img { @apply w-full rounded-md border border-line; }
   .shots__toobig { @apply rounded-md border border-line p-2 text-[11px] text-muted; }
   .shots figcaption { @apply truncate text-[10px] text-muted; }
-}
-
-@layer components {
-  .todos__heading { @apply m-0 mb-1 text-[11px] font-normal tracking-wide text-muted uppercase; }
-  .todos__empty { @apply mt-1 mb-0 text-[11px] leading-snug text-muted; }
-  .todo__caret { @apply mr-1 inline-block w-2 text-[10px] text-accent-fg; }
-  .todo__needs { @apply border-0 bg-transparent p-0 text-[11px] text-accent-fg underline decoration-dotted hover:no-underline; }
-}
-
-@layer components {
-  .todo__send { @apply border-0 bg-transparent p-0 text-[11px] text-muted underline decoration-dotted hover:text-fg hover:no-underline; }
-  .todo__picker { @apply mt-1.5 flex flex-col gap-1.5 pl-6; }
-  .todo__picker label { @apply flex flex-col gap-1 text-[11px] text-muted; }
-  .todo__picker select { @apply text-[12px]; }
-  .todo__note { @apply m-0 text-[11px] leading-snug text-accent-fg; }
 }
 
 @layer components {
@@ -377,11 +323,6 @@
   .entry--error { @apply border border-danger bg-surface-2; }
   .entry--error header span:first-child { @apply font-semibold text-danger; }
   .entry__fix { @apply mt-2 mb-0 text-[13px] leading-snug text-fg; }
-}
-
-@layer components {
-  .todo__edit { @apply flex-1 text-[13px]; }
-  .todo__move { @apply shrink-0 border-0 bg-transparent px-1 py-0 text-[11px] text-muted hover:text-fg; }
 }
 
 @layer components {

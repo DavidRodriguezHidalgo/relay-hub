@@ -2,7 +2,6 @@ import { useEffect, useRef, useState } from 'react';
 import type { Accomplished as AccomplishedWork } from '@relay/shared';
 import {
   IPC,
-  ORCHESTRATOR_KEY,
   type Invocable,
   type SessionSummary,
   type TranscriptEntry,
@@ -27,14 +26,11 @@ import { pollUsage } from './usagePoller';
 import { applyTheme, loadTheme, saveTheme, systemTheme, type Theme } from './theme';
 import { clampWidth, loadWidths, saveWidths, type ColumnWidths } from './columnWidths';
 import { NewSessionForm } from './NewSessionForm';
-import { OrchestratorChat } from './OrchestratorChat';
 import { SessionList } from './SessionList';
-import { TodoList } from './TodoList';
 import { SessionPanel } from './SessionPanel';
 import { dotState } from './sessionDot';
 import { useFollowBottom } from './useFollowBottom';
 import { useRunState } from './useRunState';
-import { useTelegram } from './useTelegram';
 
 /** Usage barely moves minute to minute, and the engine caches anyway; this is a slow background check. */
 const USAGE_POLL_MS = 5 * 60 * 1_000;
@@ -52,7 +48,6 @@ export function App() {
   /** Sessions a stop has been asked for, until their turn actually ends. */
   const [stopping, setStopping] = useState<string[]>([]);
   const [creating, setCreating] = useState(false);
-  const [orchHistory, setOrchHistory] = useState<TranscriptEntry[]>([]);
   const [commands, setCommands] = useState<Invocable[]>([]);
   const [models, setModels] = useState<ModelChoice[]>([]);
   const [standing, setStanding] = useState<SessionStatus | null>(null);
@@ -72,7 +67,6 @@ export function App() {
   /** The session as this window drew it, to compare with what the index says now. */
   const [shownSession, setShownSession] = useState<SessionSummary | null>(null);
   const [dismissed, setDismissed] = useState<string[]>(dismissedCollisions);
-  const [projects, setProjects] = useState<{ name: string; root: string; sessions: number }[]>([]);
   const [shots, setShots] = useState<Screenshot[]>([]);
   const [update, setUpdate] = useState<UpdateCheck | null>(null);
   const [checkingUpdate, setCheckingUpdate] = useState(false);
@@ -208,7 +202,6 @@ export function App() {
       return next;
     });
   const run = useRunState();
-  const telegram = useTelegram(run.telegram);
   /** The engine owns this one, so it is set there first and only then shown as on. */
   const changeAllowAll = async (on: boolean) => {
     try {
@@ -238,8 +231,6 @@ export function App() {
 
   useEffect(() => {
     void window.relay.listSessions().then(setSessions);
-    void window.relay.orchestratorHistory().then(setOrchHistory);
-    void window.relay.listProjects().then(setProjects, () => undefined);
     return window.relay.onSessionsChanged(setSessions);
   }, []);
 
@@ -390,13 +381,6 @@ export function App() {
           checkoutResult={checkoutResult}
           pulling={pulling}
           onPull={() => void pull()}
-          telegram={telegram.status}
-          telegramBusy={telegram.busy}
-          telegramError={telegram.error}
-          telegramTestSent={telegram.testSent}
-          onTelegramToken={(token) => void telegram.setToken(token)}
-          onTelegramUnpair={() => void telegram.unpair()}
-          onTelegramTest={() => void telegram.test()}
           onClose={() => setSettingsOpen(false)}
         />
       )}
@@ -415,23 +399,6 @@ export function App() {
           setStopping((ids) => (ids.includes(id) ? ids : [...ids, id]));
           void window.relay.interrupt(id).catch(() => undefined);
         }}
-        header={
-          <TodoList
-            todos={run.todos}
-            sessions={sessions}
-            projects={projects}
-            states={run.states}
-            external={run.external}
-            onCreate={(draft) => window.relay.createTodo(draft)}
-            onUpdate={(id, patch) => window.relay.updateTodo(id, patch)}
-            onDelete={(id) => window.relay.deleteTodo(id)}
-            onLaunch={(id) => window.relay.launchTodo(id).then((r) => setSelectedId(r.sessionId))}
-            onAttach={(id, sessionId) => window.relay.attachTodo(id, sessionId)}
-            onDetach={(id) => window.relay.detachTodo(id)}
-            onMove={(id, direction) => window.relay.moveTodo(id, direction)}
-            onOpenSession={setSelectedId}
-          />
-        }
         panel={
           creating && (
             <NewSessionForm
@@ -448,20 +415,7 @@ export function App() {
         }
       />
       <ColumnResizer label="Resize list column" width={widths.left} side="left" onResize={(px) => resize('left', px)} />
-      <main className="orchestrator" aria-label="Orchestrator">
-        <OrchestratorChat
-          history={orchHistory}
-          liveEntries={run.liveEntries[ORCHESTRATOR_KEY] ?? []}
-          state={run.states[ORCHESTRATOR_KEY]}
-          onSend={(p) => void window.relay.orchestratorSend(p)}
-          onInterrupt={() => void window.relay.orchestratorInterrupt()}
-          bulkRuns={run.bulkRuns}
-          onBulkConfirm={(id, ids) => void window.relay.bulkConfirm(id, ids).catch(() => undefined)}
-          onBulkCancel={(id) => void window.relay.bulkCancel(id).catch(() => undefined)}
-          approvals={run.approvals}
-          sessions={sessions}
-          onOpenSession={setSelectedId}
-        />
+      <main className="orchestrator" aria-label="Approvals">
         <ApprovalsDrawer
           approvals={run.approvals}
           sessions={sessions}
@@ -529,12 +483,6 @@ export function App() {
             onAside={(question) =>
               void window.relay
                 .aside(selected.id, question)
-                .then(() => setSendError(null))
-                .catch((e: unknown) => setSendError(e instanceof Error ? e.message : String(e)))
-            }
-            onTakeOver={() =>
-              void window.relay
-                .takeOver(selected.id)
                 .then(() => setSendError(null))
                 .catch((e: unknown) => setSendError(e instanceof Error ? e.message : String(e)))
             }

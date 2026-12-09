@@ -2,7 +2,7 @@
  * Takes private detail out of a crash report before it leaves the machine.
  *
  * Relay's errors are full of things that are nobody else's business: the directory a session
- * runs in names the project, a branch name names the work, and a session or todo title is a
+ * runs in names the project, a branch name names the work, and a session title is a
  * prompt someone typed. None of that helps fix a bug. What helps is the kind of failure and
  * where in Relay's own code it happened, and that is what survives.
  *
@@ -14,7 +14,7 @@
 const HOME_LIKE = /\/(?:Users|home)\/[^/\s"']+/g;
 /** A path with directories in it: the directories are what name the work. */
 const DEEP_PATH = /~\/[^\s"':;,)]+/g;
-/** Quoted text: session titles, todo titles and branch names arrive this way. */
+/** Quoted text: session titles and branch names arrive this way. */
 const QUOTED = /"[^"]*"/g;
 
 /**

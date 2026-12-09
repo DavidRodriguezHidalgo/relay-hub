@@ -1,33 +1,27 @@
 import { useEffect, useState } from 'react';
-import type { BulkRun, ExternalSessions, GhStatus, LiveEntry, PendingApproval, PrWatch, QueuedMessage, RunState, RunnerEvent, TelegramBridgeStatus, Todo } from '@relay/shared';
+import type { ExternalSessions, GhStatus, LiveEntry, PendingApproval, PrWatch, QueuedMessage, RunState, RunnerEvent } from '@relay/shared';
 
 export interface RunView {
   states: RunState['states'];
   approvals: PendingApproval[];
   liveEntries: Record<string, LiveEntry[]>;
-  bulkRuns: BulkRun[];
   watches: PrWatch[];
   gh: GhStatus;
   external: ExternalSessions;
   queue: Record<string, QueuedMessage[]>;
-  /** The todo list, kept here so the panel and the chat can never disagree about it. */
-  todos: Todo[];
-  /** The Telegram bridge's own report of itself; null until it says something, which it never does unconfigured. */
-  telegram: TelegramBridgeStatus | null;
 }
 
 /** Mirrors the engine's run state in the renderer: initial snapshot, then events. */
 export function useRunState(): RunView {
-  const [view, setView] = useState<RunView>({ states: {}, approvals: [], liveEntries: {}, bulkRuns: [], watches: [], gh: { state: 'ok' }, external: {}, queue: {}, todos: [], telegram: null });
+  const [view, setView] = useState<RunView>({ states: {}, approvals: [], liveEntries: {}, watches: [], gh: { state: 'ok' }, external: {}, queue: {} });
   useEffect(() => {
     // events that arrive before the snapshot are replayed on top of it, so the snapshot never undoes them
     let early: RunnerEvent[] | null = [];
-    void window.relay.listTodos().then((todos) => setView((v) => (v.todos.length === 0 ? { ...v, todos } : v)), () => undefined);
     void window.relay.runState().then((s) => {
       const replay = early ?? [];
       early = null;
       setView((v) =>
-        replay.reduce(apply, { ...v, states: s.states, approvals: s.approvals, bulkRuns: s.bulkRuns, watches: s.watches, gh: s.gh, external: s.external ?? {}, queue: s.queue ?? {} }),
+        replay.reduce(apply, { ...v, states: s.states, approvals: s.approvals, watches: s.watches, gh: s.gh, external: s.external ?? {}, queue: s.queue ?? {} }),
       );
     });
     return window.relay.onRunnerEvent((event: RunnerEvent) => {
@@ -54,8 +48,6 @@ function apply(v: RunView, event: RunnerEvent): RunView {
                 [event.sessionId]: [...(v.liveEntries[event.sessionId] ?? []), event.entry].slice(-LIVE_MAX),
               },
             };
-          case 'todos':
-            return { ...v, todos: event.todos };
           case 'approval':
             return { ...v, approvals: [...v.approvals, event.approval] };
           case 'approval-resolved':
@@ -73,12 +65,6 @@ function apply(v: RunView, event: RunnerEvent): RunView {
           case 'pr-event':
           case 'turn-end':
             return v;
-          case 'telegram':
-            return { ...v, telegram: event.status };
-          case 'bulk': {
-            const others = v.bulkRuns.filter((r) => r.id !== event.run.id);
-            return { ...v, bulkRuns: [event.run, ...others].sort((a, b) => b.createdAt.localeCompare(a.createdAt)) };
-          }
         }
       }
 }

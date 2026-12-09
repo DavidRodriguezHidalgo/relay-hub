@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { NO_TELEGRAM, type CheckoutPlan, type NewSessionModel } from '@relay/shared';
+import type { CheckoutPlan, NewSessionModel } from '@relay/shared';
 import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { Settings } from './Settings';
@@ -32,13 +32,6 @@ const base = {
   checkoutResult: null,
   pulling: false,
   onPull: vi.fn(),
-  telegram: NO_TELEGRAM,
-  telegramBusy: false,
-  telegramError: null,
-  telegramTestSent: false,
-  onTelegramToken: vi.fn(),
-  onTelegramUnpair: vi.fn(),
-  onTelegramTest: vi.fn(),
 };
 
 describe('Settings', () => {
