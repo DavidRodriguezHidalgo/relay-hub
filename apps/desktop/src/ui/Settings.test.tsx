@@ -312,8 +312,8 @@ describe('Settings tabs and the usage tab', () => {
   it('shows every window with its share and when it comes back', () => {
     render(<Settings {...base} initialTab="usage" usage={usage} />);
     const panel = within(screen.getByRole('tabpanel', { name: 'Uso' }));
-    expect(panel.getByRole('meter', { name: 'Uso de Sesión actual' })).toHaveAttribute('aria-valuenow', '26');
-    expect(panel.getByRole('meter', { name: 'Uso de Esta semana' })).toHaveAttribute('aria-valuenow', '53');
+    expect(panel.getByRole('meter', { name: 'Uso de sesión actual' })).toHaveAttribute('aria-valuenow', '26');
+    expect(panel.getByRole('meter', { name: 'Uso de esta semana' })).toHaveAttribute('aria-valuenow', '53');
     expect(panel.getByText(/53% usado/)).toBeInTheDocument();
   });
 

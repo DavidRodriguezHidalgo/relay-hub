@@ -48,7 +48,7 @@ export function UsageTab({ usage, now, onRefresh, refreshing }: Props) {
             <div
               className="usage-bar"
               role="meter"
-              aria-label={`Uso de ${WINDOW_NAME[w.kind]}`}
+              aria-label={`Uso de ${WINDOW_NAME[w.kind].toLowerCase()}`}
               aria-valuenow={w.percent}
               aria-valuemin={0}
               aria-valuemax={100}

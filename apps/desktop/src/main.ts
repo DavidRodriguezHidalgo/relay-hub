@@ -105,7 +105,7 @@ function createWindow(): BrowserWindow {
   if (MAIN_WINDOW_VITE_DEV_SERVER_URL) {
     // Forge starts Electron before Vite is listening; a load that fails once must not stay blank
     void loadWhenServing(win, MAIN_WINDOW_VITE_DEV_SERVER_URL).catch((err: unknown) =>
-      dialog.showErrorBox('Relay Hub could not reach its development server', err instanceof Error ? err.message : String(err)),
+      dialog.showErrorBox('Relay Hub no ha podido conectar con el servidor de desarrollo', err instanceof Error ? err.message : String(err)),
     );
   } else {
     void win.loadFile(join(__dirname, `../renderer/${MAIN_WINDOW_VITE_NAME}/index.html`));
@@ -271,6 +271,9 @@ app.on('window-all-closed', () => {
 let quitting = false;
 let confirming = false;
 
+/** The states `activeSessions` reports, as the quit dialog says them. */
+const SESSION_STATE_LABEL: Record<string, string> = { running: 'trabajando', 'waiting-approval': 'esperando permiso' };
+
 /** Asks before quitting while sessions are mid-turn; quitting interrupts them. */
 async function confirmQuit(active: { title: string; state: string }[]): Promise<boolean> {
   if (active.length === 0) return true;
@@ -280,7 +283,7 @@ async function confirmQuit(active: { title: string; state: string }[]): Promise<
     defaultId: 1,
     cancelId: 1,
     message: 'Hay agentes trabajando',
-    detail: `${active.map((s) => `• ${s.title} (${s.state})`).join('\n')}\n\nSalir los interrumpe.`,
+    detail: `${active.map((s) => `• ${s.title} (${SESSION_STATE_LABEL[s.state] ?? s.state})`).join('\n')}\n\nSalir los interrumpe.`,
   });
   return response === 0;
 }

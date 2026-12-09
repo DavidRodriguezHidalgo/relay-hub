@@ -67,7 +67,8 @@ export function resetWording(resetsAt: string, now: Date): string {
   if (Number.isNaN(at.getTime())) return 'a una hora desconocida';
   const time = at.toLocaleTimeString('es-ES', { hour: 'numeric', minute: '2-digit' });
   const sameDay = at.toDateString() === now.toDateString();
-  return sameDay ? `a las ${time}` : `${at.toLocaleDateString('es-ES', { weekday: 'short' })} ${time}`;
+  const when = `a ${at.getHours() === 1 ? 'la' : 'las'} ${time}`;
+  return sameDay ? when : `el ${at.toLocaleDateString('es-ES', { weekday: 'short' })} ${when}`;
 }
 
 /** Every window spelled out, for the tooltip; the strip itself only has room for the worst. */

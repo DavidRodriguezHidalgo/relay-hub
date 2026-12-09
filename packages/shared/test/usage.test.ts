@@ -49,12 +49,17 @@ describe('pressingWindow', () => {
 });
 
 describe('resetWording', () => {
-  const now = new Date('2026-10-02T08:30:00.000Z');
+  const now = new Date(2026, 9, 2, 8, 30);
+  const at = (d: number, h: number, m: number) => new Date(2026, 9, d, h, m).toISOString();
 
-  it('gives a time for today and a weekday beyond it', () => {
-    expect(resetWording('2026-10-02T12:29:59.000Z', now)).toMatch(/^a las /);
-    // 03:59 UTC is the Tuesday morning the usage screen calls 'Tue 6:00 AM' in this timezone
-    expect(resetWording('2026-10-06T03:59:59.000Z', now)).toMatch(/^mar /);
+  it('gives a time for today, with the article that fits the hour', () => {
+    expect(resetWording(at(2, 14, 30), now)).toBe('a las 14:30');
+    expect(resetWording(at(2, 1, 5), now)).toBe('a la 1:05');
+  });
+
+  it('names the weekday beyond today', () => {
+    expect(resetWording(at(6, 14, 30), now)).toBe('el mar a las 14:30');
+    expect(resetWording(at(6, 1, 5), now)).toBe('el mar a la 1:05');
   });
 
   it('says it does not know rather than printing Invalid Date', () => {
