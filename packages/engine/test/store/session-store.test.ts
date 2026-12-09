@@ -88,3 +88,24 @@ describe('SessionStore', () => {
     store.close();
   });
 });
+
+describe('SessionStore agents', () => {
+  const agent = { id: 'a1', issueKey: 'FCT-1', createdAt: '2026-12-09T10:00:00.000Z' } as unknown as import('@relay/shared').Agent;
+
+  it('round-trips agents oldest first and replaces by id', () => {
+    const store = new SessionStore(':memory:');
+    store.saveAgent({ ...agent, id: 'a2', createdAt: '2026-12-09T11:00:00.000Z' });
+    store.saveAgent(agent);
+    store.saveAgent({ ...agent, issueKey: 'FCT-9' });
+    expect(store.loadAgents().map((a) => [a.id, a.issueKey])).toEqual([['a1', 'FCT-9'], ['a2', 'FCT-1']]);
+  });
+
+  it('round-trips and deletes waits', () => {
+    const store = new SessionStore(':memory:');
+    const w = { kind: 'question', agentId: 'a1', question: { id: 'q', sessionId: 's', questions: [], createdAt: 'x' } } as const;
+    store.saveWait('q', w);
+    expect(store.loadWaits()).toEqual([w]);
+    store.deleteWait('q');
+    expect(store.loadWaits()).toEqual([]);
+  });
+});
