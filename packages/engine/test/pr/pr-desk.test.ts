@@ -87,15 +87,39 @@ describe('PrDesk', () => {
     expect(alerts).toEqual([review()]);
   });
 
-  it('a new PrDesk on the same store does not re-alert', async () => {
+  it('a new PrDesk on the same store alerts only for what the stored set lacks', async () => {
     const { gh, store, desk } = setup();
     gh.prs = [red()];
+    await desk.poll();
     await desk.poll();
     const next = new PrDesk({ gh, store });
     const alerts: DeskPr[] = [];
     next.on('alert', (p) => alerts.push(p));
+    gh.prs = [red(), review()];
     await next.poll();
+    expect(alerts).toEqual([review()]);
+  });
+
+  it('treats an unparseable stored set as absent and seeds silently', async () => {
+    const { gh, store, desk, alerts } = setup();
+    store.setMeta('prDesk.seen', 'not json');
+    gh.prs = [red()];
+    await desk.poll();
+    expect(desk.state().error).toBeNull();
+    expect(desk.state().prs).toEqual([red()]);
     expect(alerts).toEqual([]);
+    expect(JSON.parse(store.getMeta('prDesk.seen')!)).toEqual([deskKey(red())]);
+  });
+
+  it('a throwing alert listener is not recorded as a gh error', async () => {
+    const { gh, desk } = setup();
+    gh.prs = [];
+    await desk.poll();
+    desk.on('alert', () => { throw new Error('listener bug'); });
+    gh.prs = [red()];
+    await expect(desk.poll()).rejects.toThrow('listener bug');
+    expect(desk.state().error).toBeNull();
+    expect(desk.state().prs).toEqual([red()]);
   });
 
   it('keeps the previous PRs on failure, reports the error, and clears it on the next good poll', async () => {

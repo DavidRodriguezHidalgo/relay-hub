@@ -54,19 +54,32 @@ export class PrDesk extends EventEmitter<{ state: [PrDeskState]; alert: [DeskPr]
   }
 
   private async run(): Promise<void> {
+    let fresh: DeskPr[];
     try {
       this.viewer ??= await this.gh.viewer();
       const prs = await this.gh.deskPrs(this.viewer);
-      const raw = this.store.getMeta(SEEN_KEY);
-      const seen = raw === null ? null : new Set<string>(JSON.parse(raw) as string[]);
+      const seen = this.loadSeen();
       // keys absent from this poll are dropped, so a PR that returns alerts again
       this.store.setMeta(SEEN_KEY, JSON.stringify(prs.map(deskKey)));
       this.current = { prs, error: null, checkedAt: this.now().toISOString() };
-      this.emit('state', this.state());
-      if (seen) for (const pr of prs) if (!seen.has(deskKey(pr))) this.emit('alert', pr);
+      fresh = seen ? prs.filter((pr) => !seen.has(deskKey(pr))) : [];
     } catch (err) {
       this.current = { ...this.current, error: err instanceof Error ? err.message : String(err) };
       this.emit('state', this.state());
+      return;
+    }
+    this.emit('state', this.state());
+    for (const pr of fresh) this.emit('alert', pr);
+  }
+
+  /** The alerted keys, or null when none are stored or the stored value is unreadable. */
+  private loadSeen(): Set<string> | null {
+    const raw = this.store.getMeta(SEEN_KEY);
+    if (raw === null) return null;
+    try {
+      return new Set<string>(JSON.parse(raw) as string[]);
+    } catch {
+      return null;
     }
   }
 }
