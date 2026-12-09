@@ -1,4 +1,4 @@
-import type { AgentState } from '@relay/shared';
+import type { Agent, AgentState, DeskPr } from '@relay/shared';
 
 /** How each state reads on the floor. */
 export const AGENT_STATE: Record<AgentState, { label: string; icon: string }> = {
@@ -20,3 +20,7 @@ export const RETIRE_STATES: AgentState[] = ['needs-you', 'done', 'stuck', 'inter
 
 /** What is asked before a retired agent's folder is removed; its branch stays in git. */
 export const deleteFolderQuestion = (cwd: string) => `¿Borrar la carpeta ${cwd}? Su rama se queda en git.`;
+
+/** The red-CI PR on your desk that is this agent's own, if any. */
+export const agentCiFailed = (agent: Agent, prs: DeskPr[]): DeskPr | null =>
+  (agent.pr && prs.find((p) => p.kind === 'ci-failed' && p.url === agent.pr?.url)) || null;

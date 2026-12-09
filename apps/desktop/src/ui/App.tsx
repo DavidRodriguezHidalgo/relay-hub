@@ -16,6 +16,7 @@ import { pollUsage } from './usagePoller';
 import { applyTheme, loadTheme, saveTheme, systemTheme, type Theme } from './theme';
 import { useRunState } from './useRunState';
 import { useMeetings } from './useMeetings';
+import { usePrs } from './usePrs';
 import { useAgents } from './useAgents';
 import { Floor } from './Floor';
 
@@ -165,6 +166,7 @@ export function App() {
   };
   const run = useRunState();
   const meetings = useMeetings();
+  const prs = usePrs();
   const { agents, waits } = useAgents();
   const [focusedAgent, setFocusedAgent] = useState<string | null>(null);
   const [agentRepo, setAgentRepo] = useState<string | null>(null);
@@ -298,6 +300,7 @@ export function App() {
       )}
       <Floor
         meetings={meetings}
+        prs={prs}
         approvals={run.approvals}
         sessions={sessions}
         onDecide={(id, d) => void window.relay.decide(id, d)}

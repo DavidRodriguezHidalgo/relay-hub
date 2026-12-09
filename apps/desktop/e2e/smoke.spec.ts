@@ -31,6 +31,16 @@ test('opens on the office floor, with no way into the old sessions view', async 
   await app.close();
 });
 
+test('Tu mesa shows the PR with red CI', async () => {
+  const app = await launchWithFixtures(['no-prompt.jsonl']);
+  const page = await app.firstWindow();
+  const desk = page.getByRole('region', { name: 'Tu mesa' });
+  await expect(desk.getByText('CI rojo')).toBeVisible({ timeout: 15_000 });
+  await expect(desk.getByRole('link', { name: /demo\/relay#7 DEMO-12 Fix flaky login/ })).toBeVisible();
+  await expect(desk.getByText(/CI \/ test/)).toBeVisible();
+  await app.close();
+});
+
 test('the ＋ seat opens the issue picker', async () => {
   const app = await launchWithFixtures(['no-prompt.jsonl']);
   const page = await app.firstWindow();

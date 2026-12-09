@@ -148,6 +148,12 @@
   .floor__seat--needs-you .floor__seat-state, .floor__seat--needs-you .floor__seat-icon { @apply border-accent text-accent-fg; }
   .floor__seat--stuck .floor__seat-state, .floor__seat--stuck .floor__seat-icon { @apply border-danger text-danger; }
   .floor__seat--done .floor__seat-state, .floor__seat--done .floor__seat-icon, .floor__seat--merged .floor__seat-state { @apply border-success text-success; }
+  .floor__seat-ci { @apply m-0 font-semibold text-danger; }
+  .desk-prs { @apply flex w-full flex-col gap-2; }
+  .desk-prs__item { @apply flex flex-col gap-0.5 text-[13px]; }
+  .desk-prs__badge { @apply self-start rounded-full border px-2 text-[11px] font-semibold; }
+  .desk-prs__item--ci-failed .desk-prs__badge { @apply border-danger text-danger; }
+  .desk-prs__item--review-requested .desk-prs__badge { @apply border-accent text-accent-fg; }
   .agent-seat { @apply mt-2 flex w-full flex-col items-start gap-1.5 border-t border-line pt-3; }
   .agent-seat__summary { @apply m-0 whitespace-pre-wrap text-[13px]; }
   .agent-seat__feedback { @apply flex w-full flex-col gap-1 text-[12px] text-muted; }
