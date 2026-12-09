@@ -18,6 +18,9 @@ const HOUR_MS = 3_600_000;
 const READ_BEHIND_MS = 2 * HOUR_MS;
 const READ_AHEAD_MS = 24 * HOUR_MS;
 const READ_TIMEOUT_MESSAGE = 'No se pudo leer el calendario a tiempo';
+/** Above the reader's limit while macOS may be showing the calendar permission dialog. */
+const UNDECIDED_READ_TIMEOUT_MS = 150_000;
+const UNDECIDED_MESSAGE = 'El permiso del calendario sigue sin decidir';
 
 type WatcherEvents = { state: [MeetingsState]; reminder: [MeetingReminder] };
 
@@ -105,7 +108,8 @@ export class MeetingWatcher extends EventEmitter<WatcherEvents> {
     const t = this.now().getTime();
     let timer: NodeJS.Timeout | undefined;
     const timeout = new Promise<never>((_, reject) => {
-      timer = setTimeout(() => reject(new Error(READ_TIMEOUT_MESSAGE)), this.readTimeoutMs);
+      const limit = this.access === 'not-determined' ? Math.max(this.readTimeoutMs, UNDECIDED_READ_TIMEOUT_MS) : this.readTimeoutMs;
+      timer = setTimeout(() => reject(new Error(READ_TIMEOUT_MESSAGE)), limit);
     });
     try {
       const { access, events } = await Promise.race([
@@ -114,7 +118,7 @@ export class MeetingWatcher extends EventEmitter<WatcherEvents> {
       ]);
       this.access = access;
       this.meetings = toMeetings(events);
-      this.error = null;
+      this.error = access === 'not-determined' ? UNDECIDED_MESSAGE : null;
       const kept = new Set(this.meetings.map((m) => `${m.id}|${m.start}|`));
       for (const key of this.sent) if (!kept.has(key.slice(0, key.lastIndexOf('|') + 1))) this.sent.delete(key);
     } catch (err) {

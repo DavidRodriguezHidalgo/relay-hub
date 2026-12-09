@@ -10,8 +10,12 @@ export interface CalendarReaderOptions {
   removeFile: (path: string) => Promise<void>;
   /** A fresh path for the helper's output. */
   tempFile: () => string;
+  /** Time limit once the calendar permission is decided. */
   timeoutMs?: number;
 }
+
+/** Above the helper's own 120 s limit while macOS shows the permission dialog. */
+export const UNDECIDED_TIMEOUT_MS = 130_000;
 
 const INVALID = 'respuesta del calendario no válida';
 const ACCESS: readonly CalendarAccess[] = ['granted', 'denied', 'not-determined', 'unavailable'];
@@ -52,17 +56,27 @@ function parse(output: string): { access: CalendarAccess; events: CalendarEvent[
 
 /** Reads the calendar by launching the RelayCalendar helper through LaunchServices and reading its output file. */
 export function createCalendarReader(opts: CalendarReaderOptions): ReadCalendar {
-  const timeoutMs = opts.timeoutMs ?? 30_000;
+  const decidedTimeoutMs = opts.timeoutMs ?? 30_000;
+  let decided = false;
   return async (from, to) => {
     const out = opts.tempFile();
     try {
       const args = ['-W', '-n', '-g', '-a', opts.helperApp, '-o', out, '--args', '--from', from.toISOString(), '--to', to.toISOString()];
+      let failure: unknown = null;
+      // open can exit with an error after the helper has already written its answer
+      await opts.exec('open', args, decided ? decidedTimeoutMs : UNDECIDED_TIMEOUT_MS).catch((err: unknown) => {
+        failure = err;
+      });
+      const output = await opts.readFile(out).catch(() => '');
+      let result: { access: CalendarAccess; events: CalendarEvent[] };
       try {
-        await opts.exec('open', args, timeoutMs);
+        result = parse(output);
       } catch (err) {
-        throw new Error(`No se pudo leer el calendario: ${err instanceof Error ? err.message : String(err)}`);
+        if (failure === null) throw err;
+        throw new Error(`No se pudo leer el calendario: ${failure instanceof Error ? failure.message : String(failure)}`);
       }
-      return parse(await opts.readFile(out).catch(() => ''));
+      decided = result.access !== 'not-determined';
+      return result;
     } finally {
       await opts.removeFile(out).catch(() => {});
     }

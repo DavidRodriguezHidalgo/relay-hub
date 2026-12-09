@@ -116,11 +116,38 @@ describe('MeetingWatcher', () => {
     let calls = 0;
     const { watcher } = watch(() => {
       calls++;
-      if (calls === 1) return new Promise((r) => setTimeout(() => r(answer('granted', [event('late', 120)])), 50_000));
+      if (calls === 1) return new Promise((r) => setTimeout(() => r(answer('granted', [event('late', 120)])), 160_000));
       return new Promise(() => {});
     });
-    await vi.advanceTimersByTimeAsync(55_000);
+    await vi.advanceTimersByTimeAsync(165_000);
     expect(watcher.state()).toMatchObject({ access: 'not-determined', next: null, error: 'No se pudo leer el calendario a tiempo' });
+  });
+
+  it('waits out the first-run permission dialog without starting another read', async () => {
+    const read = vi.fn<ReadCalendar>(() => new Promise((r) => setTimeout(() => r(answer('granted', [event('review', 180)])), 120_000)));
+    const { watcher } = watch(read);
+    await vi.advanceTimersByTimeAsync(119_000);
+    expect(read).toHaveBeenCalledTimes(1);
+    expect(watcher.state().error).toBeNull();
+    await vi.advanceTimersByTimeAsync(2_000);
+    expect(watcher.state()).toMatchObject({ access: 'granted', error: null });
+    expect(watcher.state().next?.id).toBe('review');
+  });
+
+  it('gives a decided calendar the short limit', async () => {
+    let calls = 0;
+    const { watcher } = watch(() => {
+      calls++;
+      return calls === 1 ? Promise.resolve(answer('granted')) : new Promise(() => {});
+    });
+    await vi.advanceTimersByTimeAsync(60_000 + 46_000);
+    expect(watcher.state().error).toBe('No se pudo leer el calendario a tiempo');
+  });
+
+  it('says so when a read ends with the permission still undecided', async () => {
+    const { watcher } = watch(async () => answer('not-determined'));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(watcher.state()).toMatchObject({ access: 'not-determined', error: 'El permiso del calendario sigue sin decidir' });
   });
 
   it('keeps raising reminders when a listener throws', async () => {

@@ -37,9 +37,35 @@ describe('createCalendarReader', () => {
     expect(exec).toHaveBeenCalledWith(
       'open',
       ['-W', '-n', '-g', '-a', '/apps/RelayCalendar.app', '-o', '/tmp/cal-1.json', '--args', '--from', FROM.toISOString(), '--to', TO.toISOString()],
-      30_000,
+      130_000,
     );
     expect(unlink).toHaveBeenCalledWith('/tmp/cal-1.json');
+  });
+
+  it('returns the answer the helper wrote even when open exits with an error', async () => {
+    const exec = vi.fn(async () => {
+      throw new Error('Unable to block on applications (initial call to kevent() failed: No such process)');
+    });
+    const { read } = reader(JSON.stringify({ access: 'granted', events: [event] }), exec);
+    await expect(read(FROM, TO)).resolves.toEqual({ access: 'granted', events: [event] });
+  });
+
+  it('waits 130 s while the calendar permission is undecided, then 30 s once it is decided', async () => {
+    let output = JSON.stringify({ access: 'not-determined', events: [] });
+    const exec = vi.fn(async () => {});
+    const read = createCalendarReader({
+      helperApp: '/apps/RelayCalendar.app',
+      exec,
+      readFile: async () => output,
+      removeFile: async () => {},
+      tempFile: () => '/tmp/cal-1.json',
+    });
+    await read(FROM, TO);
+    await read(FROM, TO);
+    output = JSON.stringify({ access: 'granted', events: [] });
+    await read(FROM, TO);
+    await read(FROM, TO);
+    expect(exec.mock.calls.map((c) => (c as unknown[])[2])).toEqual([130_000, 130_000, 130_000, 30_000]);
   });
 
   it('rejects a response without access', async () => {
@@ -63,7 +89,7 @@ describe('createCalendarReader', () => {
       throw new Error('timed out');
     });
     const { read, unlink } = reader('', exec);
-    await expect(read(FROM, TO)).rejects.toThrow(/calendario/);
+    await expect(read(FROM, TO)).rejects.toThrow('No se pudo leer el calendario: timed out');
     expect(unlink).toHaveBeenCalledWith('/tmp/cal-1.json');
   });
 });
