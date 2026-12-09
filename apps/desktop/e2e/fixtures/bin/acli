@@ -1,9 +1,18 @@
 #!/bin/sh
-# Stands in for the Atlassian CLI in e2e runs: every search finds one demo issue, and every issue reads as it.
+# Stands in for the Atlassian CLI in e2e runs: every search finds the same demo issues, and every issue reads as DEMO-1.
 case "$2" in
   auth) exit 0 ;; # `acli jira auth status`: signed in
 esac
 case "$3" in
-  search) echo '[{"key":"DEMO-1","fields":{"summary":"Issue de prueba","status":{"name":"To Do"}}}]' ;;
+  search)
+    cat <<'JSON'
+[{"key":"DEMO-1","fields":{"summary":"Issue de prueba","status":{"name":"To Do"}}},
+ {"key":"DEMO-2","fields":{"summary":"Paginar la lista de pedidos","status":{"name":"In Progress"}}},
+ {"key":"DEMO-3","fields":{"summary":"Exportar facturas a CSV","status":{"name":"In Progress"}}},
+ {"key":"DEMO-4","fields":{"summary":"Validar el email al registrarse","status":{"name":"In Review"}}},
+ {"key":"DEMO-5","fields":{"summary":"Modo oscuro en el panel de ajustes","status":{"name":"To Do"}}},
+ {"key":"DEMO-6","fields":{"summary":"Traducir los correos de bienvenida","status":{"name":"To Do"}}}]
+JSON
+    ;;
   *) echo '{"key":"DEMO-1","fields":{"summary":"Issue de prueba","status":{"name":"To Do"},"description":null}}' ;;
 esac

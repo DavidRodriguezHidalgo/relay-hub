@@ -1,0 +1,8 @@
+#!/bin/sh
+# Stands in for macOS `open` in e2e runs, which Relay runs only to launch the calendar helper: it writes the
+# helper's answer to the `-o` file, the events in $RELAY_DEMO_CALENDAR or none, so no run reads the real calendar.
+while [ $# -gt 0 ]; do
+  [ "$1" = "-o" ] && out="$2"
+  shift
+done
+if [ -n "$RELAY_DEMO_CALENDAR" ]; then cat "$RELAY_DEMO_CALENDAR" > "$out"; else echo '{"access":"granted","events":[]}' > "$out"; fi
