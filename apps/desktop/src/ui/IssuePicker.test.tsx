@@ -16,7 +16,7 @@ describe('IssuePicker', () => {
       <IssuePicker
         load={async () => ({ issues, error: null })}
         activeKeys={['FCT-2']}
-        onLaunch={onLaunch}
+        onLaunch={onLaunch} onLaunchBrief={vi.fn()}
         onClose={vi.fn()}
       />,
     );
@@ -34,7 +34,7 @@ describe('IssuePicker', () => {
       <IssuePicker
         load={async () => ({ issues: [], error: 'Jira no responde: timeout. Comprueba «acli jira auth status» en la terminal.' })}
         activeKeys={[]}
-        onLaunch={vi.fn()}
+        onLaunch={vi.fn()} onLaunchBrief={vi.fn()}
         onClose={vi.fn()}
       />,
     );
@@ -43,9 +43,24 @@ describe('IssuePicker', () => {
 
   it('shows why a launch was refused', async () => {
     const onLaunch = vi.fn().mockRejectedValue(new Error('Elige en Ajustes el repo donde trabajan los agentes'));
-    render(<IssuePicker load={async () => ({ issues, error: null })} activeKeys={[]} onLaunch={onLaunch} onClose={vi.fn()} />);
+    render(<IssuePicker load={async () => ({ issues, error: null })} activeKeys={[]} onLaunch={onLaunch} onLaunchBrief={vi.fn()} onClose={vi.fn()} />);
     await userEvent.click(await screen.findByRole('radio', { name: /FCT-1/ }));
     await userEvent.click(screen.getByRole('button', { name: 'Lanzar agente' }));
     expect(await screen.findByRole('alert')).toHaveTextContent('Elige en Ajustes el repo');
+  });
+
+  it('launches an agent from a brief and closes', async () => {
+    const onLaunchBrief = vi.fn().mockResolvedValue(agentFixture());
+    const onClose = vi.fn();
+    render(<IssuePicker load={async () => ({ issues, error: null })} activeKeys={[]} onLaunch={vi.fn()} onLaunchBrief={onLaunchBrief} onClose={onClose} />);
+    const launch = await screen.findByRole('button', { name: 'Lanzar con encargo' });
+    const brief = screen.getByLabelText('O un encargo sin issue');
+    await userEvent.type(brief, '   ');
+    expect(launch).toBeDisabled();
+    await userEvent.clear(brief);
+    await userEvent.type(brief, 'Mira el error X');
+    await userEvent.click(launch);
+    expect(onLaunchBrief).toHaveBeenCalledWith('Mira el error X');
+    expect(onClose).toHaveBeenCalled();
   });
 });

@@ -263,7 +263,7 @@ export function Settings(p: Props) {
           {p.retiredAgents.map((a) => (
             <p key={a.id} className="settings__row">
               <span>
-                {a.issueKey} · {a.issueTitle}
+                {a.key} · {a.title}
               </span>
               <code>{a.cwd}</code>
               <button type="button" onClick={() => deleteFolder(a)}>

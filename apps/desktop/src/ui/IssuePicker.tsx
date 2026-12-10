@@ -7,34 +7,38 @@ interface Props {
   activeKeys: string[];
   /** Rejects with the reason the launch was refused. */
   onLaunch: (issueKey: string, note: string | null) => Promise<unknown>;
+  /** Rejects with the reason the launch was refused. */
+  onLaunchBrief: (text: string) => Promise<unknown>;
   onClose: () => void;
 }
 
 const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
 /** The user's Jira issues, to launch an agent on one. */
-export function IssuePicker({ load, activeKeys, onLaunch, onClose }: Props) {
+export function IssuePicker({ load, activeKeys, onLaunch, onLaunchBrief, onClose }: Props) {
   const [state, setState] = useState<IssuesState | null>(null);
   const [picked, setPicked] = useState<string | null>(null);
   const [note, setNote] = useState('');
+  const [brief, setBrief] = useState('');
   const [launching, setLaunching] = useState(false);
   const [error, setError] = useState<string | null>(null);
   useEffect(() => {
     void load().then(setState, (e: unknown) => setState({ issues: [], error: message(e) }));
   }, [load]);
 
-  const launch = async () => {
-    if (!picked) return;
+  const run = async (start: () => Promise<unknown>) => {
     setLaunching(true);
     setError(null);
     try {
-      await onLaunch(picked, note.trim() || null);
+      await start();
       onClose();
     } catch (e) {
       setError(message(e));
       setLaunching(false);
     }
   };
+  const launch = () => picked && run(() => onLaunch(picked, note.trim() || null));
+  const launchBrief = () => run(() => onLaunchBrief(brief.trim()));
 
   return (
     <div className="issue-picker" role="group" aria-label="Lanzar agente">
@@ -60,6 +64,15 @@ export function IssuePicker({ load, activeKeys, onLaunch, onClose }: Props) {
         Instrucciones (opcional)
         <input type="text" value={note} onChange={(e) => setNote(e.target.value)} />
       </label>
+      <label className="issue-picker__note">
+        O un encargo sin issue
+        <textarea value={brief} onChange={(e) => setBrief(e.target.value)} />
+      </label>
+      <div className="issue-picker__actions">
+        <button type="button" disabled={!brief.trim() || launching} onClick={() => void launchBrief()}>
+          Lanzar con encargo
+        </button>
+      </div>
       {error && (
         <p role="alert" className="error">
           {error}

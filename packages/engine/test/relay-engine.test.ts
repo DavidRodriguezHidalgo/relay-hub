@@ -38,7 +38,7 @@ describe('RelayEngine', () => {
       registry?: { foreignHolders(id: string): Promise<number[]>; openSessions?(): Promise<Record<string, 'busy' | 'idle'>>; release?(id: string): Promise<number[]> };
       externalPollMs?: number;
       more?: boolean;
-      worktrees?: { repoRoot(cwd: string): Promise<string | null>; createWorktree(root: string, branch: string): Promise<string>; removeWorktree(path: string): Promise<void> };
+      worktrees?: { repoRoot(cwd: string): Promise<string | null>; createWorktree(root: string, branch: string): Promise<string>; originRepo(root: string): Promise<string | null>; branchOnOrigin(root: string, branch: string): Promise<boolean>; removeWorktree(path: string): Promise<void> };
       createTimeoutMs?: number;
       gh?: GhClient;
       prDeskPollMs?: number;
@@ -126,7 +126,7 @@ describe('RelayEngine', () => {
     const client = new FakeAgentClient();
     const red = (n: number): DeskPr => ({
       kind: 'ci-failed', repo: 'org/repo', number: n, url: `https://github.com/org/repo/pull/${n}`, title: `PR ${n}`,
-      author: 'me', headOid: `h${n}`, failingChecks: ['CI / test'],
+      author: 'me', headOid: `h${n}`, failingChecks: ['CI / test'], headRefName: 'feat/x', crossRepository: false,
     });
     let prs: DeskPr[] = [red(1)];
     const gh: GhClient = {
@@ -390,6 +390,8 @@ describe('RelayEngine', () => {
         created.push(dir);
         return dir;
       },
+      originRepo: async () => null,
+      branchOnOrigin: async () => true,
       removeWorktree: async () => undefined,
     };
   }

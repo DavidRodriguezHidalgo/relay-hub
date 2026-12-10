@@ -10,7 +10,7 @@ const clock = () => {
   let t = Date.parse('2026-12-09T10:00:00.000Z');
   return () => new Date((t += 1000));
 };
-const issue = (key = 'FCT-1') => ({ key, summary: 'Fix it' });
+const issue = (key = 'FCT-1') => ({ key, title: 'Fix it', task: { kind: 'issue' } as const });
 const question = (id: string): PendingQuestion => ({ id, sessionId: 's1', questions: [], createdAt: '2026-12-09T10:00:00.000Z' });
 const wait = (id: string, agentId = 'a'): AgentWait => ({ kind: 'question', agentId, question: question(id) });
 
@@ -19,7 +19,7 @@ describe('AgentDesk', () => {
     const desk = new AgentDesk(new SessionStore(':memory:'), clock());
     const a = desk.create(issue(), 'be quick', 'fct-1');
     expect(a).toMatchObject({
-      issueKey: 'FCT-1', issueTitle: 'Fix it', note: 'be quick', branch: 'fct-1', state: 'starting',
+      key: 'FCT-1', title: 'Fix it', task: { kind: 'issue' }, note: 'be quick', branch: 'fct-1', state: 'starting',
       sessionId: null, cwd: null, summary: null, pr: null, failure: null,
     });
     expect(a.createdAt).toBe(a.updatedAt);
@@ -34,6 +34,21 @@ describe('AgentDesk', () => {
     desk.update(a.id, { state: 'retired' });
     expect(desk.activeFor('FCT-1')).toBeNull();
     expect(() => desk.create(issue(), null, 'b')).not.toThrow();
+  });
+
+  it('lets two briefs share a key', () => {
+    const desk = new AgentDesk(new SessionStore(':memory:'), clock());
+    const brief = { key: 'Encargo', title: 'x', task: { kind: 'brief', text: 'x' } } as const;
+    desk.create(brief, null, 'b1');
+    expect(() => desk.create(brief, null, 'b2')).not.toThrow();
+    expect(desk.list()).toHaveLength(2);
+  });
+
+  it('refuses a second active agent for the same pr', () => {
+    const desk = new AgentDesk(new SessionStore(':memory:'), clock());
+    const pr = { key: 'o/r#1', title: 'x', task: { kind: 'pr', repo: 'o/r', number: 1, headRefName: 'h' } } as const;
+    desk.create(pr, null, 'b');
+    expect(() => desk.create(pr, null, 'b')).toThrow('o/r#1 ya tiene un agente');
   });
 
   it('still counts a merged agent as active', () => {

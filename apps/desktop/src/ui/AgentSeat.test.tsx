@@ -70,7 +70,7 @@ describe('AgentSeat', () => {
   });
 
   it('shows CI rojo when its PR is red', () => {
-    const red = { kind: 'ci-failed' as const, repo: 'demo/relay', number: 7, url: 'u7', title: 't', author: 'me', headOid: 'x', failingChecks: ['CI / test'] };
+    const red = { kind: 'ci-failed' as const, repo: 'demo/relay', number: 7, url: 'u7', title: 't', author: 'me', headOid: 'x', failingChecks: ['CI / test'], headRefName: 'demo-12-login', crossRepository: false };
     render(<AgentSeat agent={agentFixture({ pr: { repo: 'demo/relay', number: 7, url: 'u7' } })} api={api()} waits={0} prs={[red]} />);
     expect(screen.getByText('CI rojo')).toBeInTheDocument();
   });

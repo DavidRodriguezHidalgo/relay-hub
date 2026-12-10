@@ -3,7 +3,7 @@ import type { Agent, PendingApproval, PendingQuestion } from '@relay/shared';
 /** An agent for tests; anything given replaces the default. */
 export function agentFixture(over: Partial<Agent> = {}): Agent {
   return {
-    id: 'ag1', issueKey: 'FCT-1', issueTitle: 'Validar IBAN en proveedores', note: null, sessionId: 's1', cwd: '/code/wt/fct-1',
+    id: 'ag1', key: 'FCT-1', title: 'Validar IBAN en proveedores', task: { kind: 'issue' }, note: null, sessionId: 's1', cwd: '/code/wt/fct-1',
     branch: 'fct-1-ag1', state: 'working', summary: null, pr: null, failure: null,
     createdAt: '2026-12-09T09:00:00.000Z', updatedAt: '2026-12-09T09:00:00.000Z', ...over,
   };

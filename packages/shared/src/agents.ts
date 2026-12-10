@@ -3,11 +3,18 @@ import type { PendingApproval, PendingQuestion } from './runner';
 
 export type AgentState = 'starting' | 'working' | 'needs-you' | 'done' | 'stuck' | 'interrupted' | 'merged' | 'retired';
 
-/** One agent working on one Jira issue. */
+/** What an agent was started on: a Jira issue (its key is the issue key), a pull request to fix, or a free-text brief. */
+export type AgentTask =
+  | { kind: 'issue' }
+  | { kind: 'pr'; repo: string; number: number; headRefName: string }
+  | { kind: 'brief'; text: string };
+
+/** One agent working on one task. */
 export interface Agent {
   id: string;
-  issueKey: string;
-  issueTitle: string;
+  key: string;
+  title: string;
+  task: AgentTask;
   note: string | null;
   sessionId: string | null;
   cwd: string | null;
@@ -18,6 +25,12 @@ export interface Agent {
   failure: SessionFailure | null;
   createdAt: string;
   updatedAt: string;
+}
+
+/** The live agent on pull request `repo#number`, whatever it was started on; repo names compare case-insensitively. */
+export function agentOnPr(agents: readonly Agent[], repo: string, number: number): Agent | null {
+  const r = repo.toLowerCase();
+  return agents.find((a) => a.state !== 'retired' && a.pr?.number === number && a.pr.repo.toLowerCase() === r) ?? null;
 }
 
 /** What an agent is blocked on; the wait is keyed by the question or approval id. */

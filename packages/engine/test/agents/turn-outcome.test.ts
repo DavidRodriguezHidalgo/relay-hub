@@ -11,4 +11,10 @@ describe('turnOutcome', () => {
   ] as const)('%j with an open PR %s → %s', (text, hasPr, expected) => {
     expect(turnOutcome(text, hasPr)).toBe(expected);
   });
+
+  it('without a PR required, is done unless the last words are a question', () => {
+    expect(turnOutcome('Hecho.', false, false)).toBe('done');
+    expect(turnOutcome('¿Sigo?', false, false)).toBe('needs-you');
+    expect(turnOutcome(null, false, false)).toBe('needs-you');
+  });
 });

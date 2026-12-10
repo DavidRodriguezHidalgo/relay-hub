@@ -18,6 +18,8 @@ const approval: PendingApproval = {
 const agentApi = () => ({
   issues: vi.fn().mockResolvedValue({ issues: [{ key: 'FCT-9', summary: 'Export CSV', status: 'To Do', url: 'u' }], error: null }),
   launchAgent: vi.fn(),
+  launchPrAgent: vi.fn(),
+  launchBriefAgent: vi.fn(),
   feedback: vi.fn(),
   resumeAgent: vi.fn(),
   answerAgentWait: vi.fn(),
@@ -59,7 +61,7 @@ describe('Floor', () => {
   });
 
   it('does not say nothing is pending while a PR needs you', () => {
-    const pr = { kind: 'review-requested' as const, repo: 'demo/relay', number: 9, url: 'u', title: 'Add export', author: 'ana', headOid: '', failingChecks: [] };
+    const pr = { kind: 'review-requested' as const, repo: 'demo/relay', number: 9, url: 'u', title: 'Add export', author: 'ana', headOid: '', failingChecks: [], headRefName: '', crossRepository: false };
     renderFloor({ prs: { prs: [pr], error: null, checkedAt: null } });
     expect(screen.queryByText('Nada pendiente')).not.toBeInTheDocument();
     expect(screen.getByRole('region', { name: 'Tu mesa' })).toHaveTextContent('demo/relay#9');
@@ -77,6 +79,29 @@ describe('Floor', () => {
     await userEvent.click(screen.getByRole('button', { name: /Lanzar agente/ }));
     expect(await screen.findByRole('radio', { name: /FCT-9/ })).toBeInTheDocument();
     expect(api.issues).toHaveBeenCalled();
+  });
+
+  it('fixes a red PR and selects the new agent', async () => {
+    const api = agentApi();
+    api.launchPrAgent.mockResolvedValue(agentFixture({ id: 'ag7' }));
+    const onSelectAgent = vi.fn();
+    const red = { kind: 'ci-failed' as const, repo: 'demo/relay', number: 7, url: 'u', title: 'Fix', author: 'me', headOid: 'abc', failingChecks: [], headRefName: 'feat/x', crossRepository: false };
+    renderFloor({ agentApi: api, onSelectAgent, prs: { prs: [red], error: null, checkedAt: null } });
+    await userEvent.click(screen.getByRole('button', { name: 'Arreglar con agente' }));
+    expect(api.launchPrAgent).toHaveBeenCalledWith('demo/relay', 7);
+    expect(onSelectAgent).toHaveBeenCalledWith('ag7');
+  });
+
+  it('launches an agent from a brief and selects it', async () => {
+    const api = agentApi();
+    api.launchBriefAgent.mockResolvedValue(agentFixture({ id: 'ag8' }));
+    const onSelectAgent = vi.fn();
+    renderFloor({ agentApi: api, onSelectAgent });
+    await userEvent.click(screen.getByRole('button', { name: /Lanzar agente/ }));
+    await userEvent.type(await screen.findByLabelText('O un encargo sin issue'), 'Mira el error X');
+    await userEvent.click(screen.getByRole('button', { name: 'Lanzar con encargo' }));
+    expect(api.launchBriefAgent).toHaveBeenCalledWith('Mira el error X');
+    expect(onSelectAgent).toHaveBeenCalledWith('ag8');
   });
 
   it('shows an agent’s permission once, as its wait, not also as a session approval', () => {

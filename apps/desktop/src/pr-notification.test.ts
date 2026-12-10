@@ -4,7 +4,7 @@ import { prNotification } from './pr-notification';
 
 const pr = (over: Partial<DeskPr>): DeskPr => ({
   kind: 'ci-failed', repo: 'demo/relay', number: 7, url: 'https://github.com/demo/relay/pull/7', title: 'DEMO-12 Fix flaky login',
-  author: 'ana', headOid: 'abc', failingChecks: [], ...over,
+  author: 'ana', headOid: 'abc', failingChecks: [], headRefName: 'feat/x', crossRepository: false, ...over,
 });
 
 describe('prNotification', () => {

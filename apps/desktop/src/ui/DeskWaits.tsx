@@ -33,7 +33,7 @@ export function DeskWaits({ waits, agents, answer, onSelect }: Props) {
         return (
           <div key={id} className="desk-waits__item">
             <button type="button" className="link" onClick={() => onSelect(w.agentId)}>
-              {agents.find((a) => a.id === w.agentId)?.issueKey ?? w.agentId}
+              {agents.find((a) => a.id === w.agentId)?.key ?? w.agentId}
             </button>
             {w.kind === 'question' ? (
               <QuestionCard question={w.question} onAnswer={(answers) => settle(id, { kind: 'question', answers })} />

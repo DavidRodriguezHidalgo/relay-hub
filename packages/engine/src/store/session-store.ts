@@ -7,6 +7,13 @@ export interface CachedSession {
   size: number;
 }
 
+/** Agents saved before tasks existed carry `issueKey`/`issueTitle` and were all issue agents. */
+function withTask(stored: Agent | (Omit<Agent, 'key' | 'title' | 'task'> & { issueKey: string; issueTitle: string })): Agent {
+  if (!('issueKey' in stored)) return stored;
+  const { issueKey, issueTitle, ...rest } = stored;
+  return { ...rest, key: issueKey, title: issueTitle, task: { kind: 'issue' } };
+}
+
 type Row = { file_path: string; mtime_ms: number; size: number; summary: string };
 
 /** Persists parsed session summaries keyed by transcript path, with the file signature used to skip re-parsing. */
@@ -84,7 +91,7 @@ export class SessionStore {
   /** Oldest first. */
   loadAgents(): Agent[] {
     const rows = this.db.prepare('select agent from agents').all() as { agent: string }[];
-    return rows.map((r) => JSON.parse(r.agent) as Agent).sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+    return rows.map((r) => withTask(JSON.parse(r.agent))).sort((a, b) => a.createdAt.localeCompare(b.createdAt));
   }
 
   saveAgent(a: Agent): void {

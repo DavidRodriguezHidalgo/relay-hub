@@ -15,7 +15,7 @@ function needsYouBody({ agent }: AgentEvent, waits: AgentWait[]): string {
 
 /** The text of the notification for an agent event; `waits` are the ones the agents are blocked on. */
 export function agentNotification(e: AgentEvent, waits: AgentWait[]): { title: string; body: string } {
-  const key = e.agent.issueKey;
+  const key = e.agent.task.kind === 'brief' ? e.agent.title : e.agent.key;
   if (e.kind === 'needs-you') return { title: `${key} te necesita`, body: shorten(needsYouBody(e, waits)) };
   if (e.kind === 'done') return { title: `${key} ha terminado`, body: shorten(e.agent.summary ?? '') };
   return { title: `${key} se ha atascado`, body: shorten(e.agent.failure?.message ?? '') };

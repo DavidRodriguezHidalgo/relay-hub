@@ -1,6 +1,6 @@
 import { EventEmitter } from 'node:events';
 import { randomUUID } from 'node:crypto';
-import type { Agent, AgentState, AgentWait } from '@relay/shared';
+import type { Agent, AgentState, AgentTask, AgentWait } from '@relay/shared';
 import type { SessionStore } from '../store/session-store';
 
 const IN_FLIGHT: AgentState[] = ['starting', 'working', 'needs-you'];
@@ -8,7 +8,7 @@ const IN_FLIGHT: AgentState[] = ['starting', 'working', 'needs-you'];
 /** The question or approval id an agent wait is kept under. */
 export const agentWaitId = (w: AgentWait): string => (w.kind === 'question' ? w.question.id : w.approval.id);
 
-/** The agents (one per Jira issue) and what each is waiting on, persisted in the store. */
+/** The agents (one per Jira issue or pull request) and what each is waiting on, persisted in the store. */
 export class AgentDesk extends EventEmitter<{ changed: [Agent[]] }> {
   private readonly agents: Agent[];
 
@@ -32,16 +32,17 @@ export class AgentDesk extends EventEmitter<{ changed: [Agent[]] }> {
     return this.agents.find((a) => a.sessionId === sessionId) ?? null;
   }
 
-  /** The agent on `issueKey` that has not been retired. */
-  activeFor(issueKey: string): Agent | null {
-    return this.agents.find((a) => a.issueKey === issueKey && a.state !== 'retired') ?? null;
+  /** The agent on `key` that has not been retired. */
+  activeFor(key: string): Agent | null {
+    return this.agents.find((a) => a.key === key && a.state !== 'retired') ?? null;
   }
 
-  create(issue: { key: string; summary: string }, note: string | null, branch: string): Agent {
-    if (this.activeFor(issue.key)) throw new Error(`${issue.key} ya tiene un agente`);
+  /** Briefs may share a key; an issue or pull request may have only one live agent. */
+  create(what: { key: string; title: string; task: AgentTask }, note: string | null, branch: string): Agent {
+    if (what.task.kind !== 'brief' && this.activeFor(what.key)) throw new Error(`${what.key} ya tiene un agente`);
     const at = this.now().toISOString();
     const agent: Agent = {
-      id: randomUUID(), issueKey: issue.key, issueTitle: issue.summary, note, sessionId: null, cwd: null, branch,
+      id: randomUUID(), key: what.key, title: what.title, task: what.task, note, sessionId: null, cwd: null, branch,
       state: 'starting', summary: null, pr: null, failure: null, createdAt: at, updatedAt: at,
     };
     this.agents.push(agent);

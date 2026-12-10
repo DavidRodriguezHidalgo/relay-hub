@@ -11,7 +11,7 @@ JSON
         ;;
       *)
         cat <<'JSON'
-{"data":{"mine":{"nodes":[{"number":7,"url":"https://github.com/demo/relay/pull/7","title":"DEMO-12 Fix flaky login","repository":{"nameWithOwner":"demo/relay"},"author":{"login":"demo"},"mergeStateStatus":"BLOCKED","commits":{"nodes":[{"commit":{"oid":"demo0001","statusCheckRollup":{"state":"FAILURE"}}}]}}]},"review":{"nodes":[]}}}
+{"data":{"mine":{"nodes":[{"number":7,"url":"https://github.com/demo/relay/pull/7","title":"DEMO-12 Fix flaky login","repository":{"nameWithOwner":"demo/relay"},"author":{"login":"demo"},"mergeStateStatus":"BLOCKED","headRefName":"demo-12-login","isCrossRepository":false,"commits":{"nodes":[{"commit":{"oid":"demo0001","statusCheckRollup":{"state":"FAILURE"}}}]}}]},"review":{"nodes":[]}}}
 JSON
         ;;
     esac

@@ -3,7 +3,7 @@ import { mkdir, mkdtemp, readFile, realpath, rm, utimes, writeFile } from 'node:
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import type { PendingQuestion } from '@relay/shared';
+import type { Agent, PendingQuestion } from '@relay/shared';
 import { RelayEngine } from '../../src/relay-engine';
 import type { AgentMessage } from '../../src/runner/agent-client';
 import { JiraClient } from '../../src/jira/jira-client';
@@ -18,13 +18,15 @@ const ASK = {
 class FakeGh implements GhClient {
   found: PrRef | null = null;
   state: PrData['state'] = 'OPEN';
+  headRefName = 'b';
+  isCrossRepository = false;
   async viewer() {
     return 'me';
   }
   async viewPr(_repo: string, number: number): Promise<PrData> {
     return {
-      number, url: PR.url, title: 'T', state: this.state, headRefName: 'b', headRefOid: 'h', baseRefName: 'main',
-      mergeable: 'MERGEABLE', mergeStateStatus: 'CLEAN',
+      number, url: PR.url, title: 'T', state: this.state, headRefName: this.headRefName, headRefOid: 'h', baseRefName: 'main',
+      mergeable: 'MERGEABLE', mergeStateStatus: 'CLEAN', isCrossRepository: this.isCrossRepository,
     };
   }
   async findPrForBranch() {
@@ -51,6 +53,7 @@ describe('agent lifecycle', () => {
   let gh: FakeGh;
   let jiraRun: (args: string[]) => Promise<string>;
   const removeWorktree = vi.fn(async (_path: string) => undefined);
+  let worktreeArgs: [string, string, string | undefined][];
 
   afterEach(async () => {
     await engine?.close();
@@ -59,13 +62,14 @@ describe('agent lifecycle', () => {
     await rm(root, { recursive: true, force: true });
   });
 
-  async function start(opts: { agentPrPollMs?: number; fresh?: boolean } = {}) {
+  async function start(opts: { agentPrPollMs?: number; fresh?: boolean; origin?: string; branchGone?: boolean } = {}) {
     if (opts.fresh !== false) {
       root = await realpath(await mkdtemp(join(tmpdir(), 'relay-agents-')));
       repo = join(root, 'repo');
       await mkdir(join(repo, '.git'), { recursive: true });
       await mkdir(join(root, 'projects', 'p'), { recursive: true });
       gh = new FakeGh();
+      worktreeArgs = [];
       jiraRun = async (args) =>
         JSON.stringify({ key: args[3], fields: { summary: 'Arreglar el PO', status: { name: 'To Do' }, description: null } });
     }
@@ -80,11 +84,14 @@ describe('agent lifecycle', () => {
       jira: new JiraClient({ run: (args) => jiraRun(args) }),
       worktrees: {
         repoRoot: async (cwd) => (cwd === repo ? repo : null),
-        createWorktree: async (r, branch) => {
+        createWorktree: async (r, branch, from) => {
+          worktreeArgs.push([r, branch, from]);
           const dir = join(`${r}-worktrees`, branch.replaceAll('/', '-'));
           await mkdir(dir, { recursive: true });
           return dir;
         },
+        originRepo: async () => opts.origin ?? 'org/repo',
+        branchOnOrigin: async () => !opts.branchGone,
         removeWorktree,
       },
       agentPrPollMs: opts.agentPrPollMs,
@@ -94,8 +101,12 @@ describe('agent lifecycle', () => {
 
   /** Launches an agent and lets its session report `sessionId`. */
   async function launch(sessionId = 's-agent', key = 'FCT-1') {
+    return launchWith(() => engine!.launchAgent(key, null), sessionId);
+  }
+
+  async function launchWith(go: () => Promise<Agent>, sessionId = 's-agent') {
     const before = client.starts.length;
-    const launching = engine!.launchAgent(key, null);
+    const launching = go();
     await until(() => client.starts.length > before, 'the session to start');
     client.init(sessionId);
     return launching;
@@ -138,7 +149,7 @@ describe('agent lifecycle', () => {
     await start();
     engine!.setAgentRepo(repo);
     const agent = await launch();
-    expect(agent).toMatchObject({ issueKey: 'FCT-1', issueTitle: 'Arreglar el PO', state: 'working', sessionId: 's-agent' });
+    expect(agent).toMatchObject({ key: 'FCT-1', title: 'Arreglar el PO', state: 'working', sessionId: 's-agent' });
     expect(agent.branch).toBe(`agent/fct-1-${agent.id.slice(0, 6)}`);
     expect(agent.cwd).toBe(join(`${repo}-worktrees`, agent.branch.replaceAll('/', '-')));
     expect(client.lastOpts).toMatchObject({ sessionId: null, cwd: agent.cwd });
@@ -524,6 +535,108 @@ describe('agent lifecycle', () => {
     engine!.onAgents((a) => seen.push(a.map((x) => x.state)));
     await launch();
     expect(seen.at(-1)).toEqual(['working']);
+  });
+
+  it('launches a PR agent on its own branch from the PR branch', async () => {
+    await start();
+    engine!.setAgentRepo(repo);
+    const agent = await launchWith(() => engine!.launchPrAgent('org/repo', 7));
+    expect(agent.branch).toBe(`agent/pr-7-${agent.id.slice(0, 6)}`);
+    expect(worktreeArgs).toEqual([[repo, agent.branch, 'b']]);
+    expect(agent).toMatchObject({
+      key: 'org/repo#7', title: 'T', state: 'working', task: { kind: 'pr', repo: 'org/repo', number: 7, headRefName: 'b' }, pr: PR,
+    });
+    expect(client.received[0]?.text).toContain('git push origin HEAD:b');
+  });
+
+  it('refuses a PR from another repo', async () => {
+    await start();
+    engine!.setAgentRepo(repo);
+    await expect(engine!.launchPrAgent('other/repo', 7)).rejects.toThrow('Este PR es de other/repo; los agentes trabajan en org/repo');
+    expect(engine!.agents()).toEqual([]);
+  });
+
+  it('refuses a PR whose branch is gone from origin, without creating an agent', async () => {
+    await start({ branchGone: true });
+    engine!.setAgentRepo(repo);
+    await expect(engine!.launchPrAgent('org/repo', 7)).rejects.toThrow('La rama b ya no está en origin');
+    expect(engine!.agents()).toEqual([]);
+  });
+
+  it('refuses a fork PR', async () => {
+    await start();
+    engine!.setAgentRepo(repo);
+    gh.isCrossRepository = true;
+    await expect(engine!.launchPrAgent('org/repo', 7)).rejects.toThrow('Este PR viene de un fork; el agente no puede empujar a su rama');
+    expect(engine!.agents()).toEqual([]);
+  });
+
+  it('refuses a second agent on the same PR', async () => {
+    await start();
+    engine!.setAgentRepo(repo);
+    await launchWith(() => engine!.launchPrAgent('org/repo', 7));
+    const before = engine!.agents();
+    await expect(engine!.launchPrAgent('org/repo', 7)).rejects.toThrow('org/repo#7 ya tiene un agente');
+    expect(engine!.agents()).toEqual(before);
+  });
+
+  it('refuses a PR agent on the PR an issue agent opened', async () => {
+    await start();
+    engine!.setAgentRepo(repo);
+    await launch();
+    gh.found = PR;
+    client.assistant('m1', 'PR abierto.');
+    client.result();
+    await until(() => engine!.agents()[0]!.pr !== null, 'the issue agent to have its PR');
+    const before = engine!.agents();
+    await expect(engine!.launchPrAgent('Org/Repo', 7)).rejects.toThrow('Org/Repo#7 ya tiene un agente');
+    expect(engine!.agents()).toEqual(before);
+  });
+
+  it('launches a PR agent when origin differs only in case', async () => {
+    await start({ origin: 'Org/Repo' });
+    engine!.setAgentRepo(repo);
+    const agent = await launchWith(() => engine!.launchPrAgent('org/repo', 7));
+    expect(agent).toMatchObject({ key: 'org/repo#7', state: 'working' });
+  });
+
+  it('marks a PR agent done when its turn ends without a question', async () => {
+    await start();
+    engine!.setAgentRepo(repo);
+    await launchWith(() => engine!.launchPrAgent('org/repo', 7));
+    gh.found = null;
+    client.assistant('m1', 'Fallaba el lint; arreglado y el CI está verde.');
+    client.result();
+    await until(() => engine!.agents()[0]!.state !== 'working', 'the turn to be judged');
+    expect(engine!.agents()[0]).toMatchObject({ state: 'done', pr: PR });
+  });
+
+  it('launches a brief agent and marks its report done without a PR', async () => {
+    await start();
+    engine!.setAgentRepo(repo);
+    const agent = await launchWith(() => engine!.launchBriefAgent('Mira el error de Sentry'));
+    expect(agent).toMatchObject({ key: 'Encargo', title: 'Mira el error de Sentry', task: { kind: 'brief', text: 'Mira el error de Sentry' } });
+    expect(agent.branch).toBe(`agent/encargo-${agent.id.slice(0, 6)}`);
+    expect(worktreeArgs).toEqual([[repo, agent.branch, undefined]]);
+    expect(client.received[0]?.text).toContain('Mira el error de Sentry');
+    client.assistant('m1', 'Informe: falla el parser.');
+    client.result();
+    await until(() => engine!.agents()[0]!.state !== 'working', 'the turn to be judged');
+    expect(engine!.agents()[0]).toMatchObject({ state: 'done', summary: 'Informe: falla el parser.', pr: null });
+  });
+
+  it('refuses a blank brief', async () => {
+    await start();
+    engine!.setAgentRepo(repo);
+    await expect(engine!.launchBriefAgent(' \n ')).rejects.toThrow('Escribe el encargo');
+    expect(engine!.agents()).toEqual([]);
+  });
+
+  it('titles a brief with its first line, cut to 80', async () => {
+    await start();
+    engine!.setAgentRepo(repo);
+    const agent = await launchWith(() => engine!.launchBriefAgent(`\n  ${'x'.repeat(100)}  \nsegunda`));
+    expect(agent.title).toBe(`${'x'.repeat(79)}…`);
   });
 
   it('reports Jira failures as state, never as a throw', async () => {
