@@ -62,7 +62,7 @@ describe('agent lifecycle', () => {
     await rm(root, { recursive: true, force: true });
   });
 
-  async function start(opts: { agentPrPollMs?: number; fresh?: boolean; origin?: string; branchGone?: boolean } = {}) {
+  async function start(opts: { agentPrPollMs?: number; fresh?: boolean; origin?: string; branchGone?: boolean; clones?: Record<string, string> } = {}) {
     if (opts.fresh !== false) {
       root = await realpath(await mkdtemp(join(tmpdir(), 'relay-agents-')));
       repo = join(root, 'repo');
@@ -83,14 +83,14 @@ describe('agent lifecycle', () => {
       gh,
       jira: new JiraClient({ run: (args) => jiraRun(args) }),
       worktrees: {
-        repoRoot: async (cwd) => (cwd === repo ? repo : null),
+        repoRoot: async (cwd) => (cwd === repo || cwd in (opts.clones ?? {}) ? cwd : null),
         createWorktree: async (r, branch, from) => {
           worktreeArgs.push([r, branch, from]);
           const dir = join(`${r}-worktrees`, branch.replaceAll('/', '-'));
           await mkdir(dir, { recursive: true });
           return dir;
         },
-        originRepo: async () => opts.origin ?? 'org/repo',
+        originRepo: async (r) => opts.clones?.[r] ?? opts.origin ?? 'org/repo',
         branchOnOrigin: async () => !opts.branchGone,
         removeWorktree,
       },
@@ -549,11 +549,25 @@ describe('agent lifecycle', () => {
     expect(client.received[0]?.text).toContain('git push origin HEAD:b');
   });
 
-  it('refuses a PR from another repo', async () => {
+  it('refuses a PR of a repo with no clone on this Mac, without creating an agent', async () => {
     await start();
     engine!.setAgentRepo(repo);
-    await expect(engine!.launchPrAgent('other/repo', 7)).rejects.toThrow('Este PR es de other/repo; los agentes trabajan en org/repo');
+    await expect(engine!.launchPrAgent('other/repo', 7)).rejects.toThrow(
+      'No encuentro other/repo en este Mac: abre su carpeta una vez con Claude Code o elígela en Ajustes',
+    );
     expect(engine!.agents()).toEqual([]);
+  });
+
+  it('launches a PR agent in the folder of a Claude session on the PR repo, with no repo in Ajustes', async () => {
+    await start();
+    const other = join(root, 'other');
+    await mkdir(other, { recursive: true });
+    await transcript('s-other', other);
+    await engine!.close();
+    await start({ fresh: false, clones: { [other]: 'Other/Repo' } });
+    const agent = await launchWith(() => engine!.launchPrAgent('other/repo', 7));
+    expect(worktreeArgs).toEqual([[other, agent.branch, 'b']]);
+    expect(agent).toMatchObject({ key: 'other/repo#7', state: 'working' });
   });
 
   it('refuses a PR whose branch is gone from origin, without creating an agent', async () => {

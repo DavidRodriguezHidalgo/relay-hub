@@ -397,20 +397,15 @@ export class RelayEngine {
   }
 
   /**
-   * Starts an agent that fixes the CI of a PR of the agents' repo, on its own branch off the PR's.
+   * Starts an agent that fixes the CI of a PR, on its own branch off the PR's, in a local clone of the PR's repo.
    *
-   * Rejects, creating nothing, when no repo is chosen, the PR is from a fork or another repo, its branch
+   * Rejects, creating nothing, when no clone of the PR's repo is found, the PR is from a fork, its branch
    * is gone from origin, or it already has an agent; later failures leave the agent `stuck`, as with
    * `launchAgent`.
    */
   async launchPrAgent(repo: string, number: number): Promise<Agent> {
-    const agentRepo = this.agentRepoOrThrow();
-    const [pr, origin] = await Promise.all([this.gh.viewPr(repo, number), this.worktrees.originRepo(agentRepo)]);
+    const [pr, root] = await Promise.all([this.gh.viewPr(repo, number), this.cloneOf(repo)]);
     if (pr.isCrossRepository) throw new Error('Este PR viene de un fork; el agente no puede empujar a su rama');
-    if (origin?.toLowerCase() !== repo.toLowerCase()) {
-      throw new Error(`Este PR es de ${repo}; los agentes trabajan en ${origin ?? 'un repo sin origin en GitHub'}`);
-    }
-    const root = (await this.worktrees.repoRoot(agentRepo)) ?? agentRepo;
     if (!(await this.worktrees.branchOnOrigin(root, pr.headRefName))) {
       throw new Error(`La rama ${pr.headRefName} ya no está en origin`);
     }
@@ -422,7 +417,7 @@ export class RelayEngine {
     });
     const failingChecks = this.prDesk.state().prs.find((p) => p.repo === repo && p.number === number)?.failingChecks ?? [];
     const prompt = prFixPrompt({ repo, number, title: pr.title, headRefName: pr.headRefName, failingChecks });
-    return this.startAgent(agent, agentRepo, async () => prompt, pr.headRefName);
+    return this.startAgent(agent, root, async () => prompt, pr.headRefName);
   }
 
   /** Starts an agent on a brief written by the user; it reports before it changes anything. */
@@ -434,6 +429,23 @@ export class RelayEngine {
     const created = this.desk.create({ key: 'Encargo', title, task: { kind: 'brief', text } }, null, '');
     const agent = this.desk.update(created.id, { branch: agentBranch('encargo', created.id) });
     return this.startAgent(agent, repo, async () => briefPrompt(text));
+  }
+
+  /**
+   * A local clone whose origin is `repo` (`owner/name`, any case): the agents' repo from Ajustes if it
+   * is one, else the folder of a Claude session that is.
+   */
+  private async cloneOf(repo: string): Promise<string> {
+    const chosen = this.store.getMeta(AGENT_REPO_KEY);
+    const folders = [...(chosen ? [chosen] : []), ...this.index.list().filter((s) => s.cwdExists).map((s) => s.cwd)];
+    const tried = new Set<string>();
+    for (const folder of folders) {
+      const root = await this.worktrees.repoRoot(folder).catch(() => null);
+      if (!root || tried.has(root)) continue;
+      tried.add(root);
+      if ((await this.worktrees.originRepo(root))?.toLowerCase() === repo.toLowerCase()) return root;
+    }
+    throw new Error(`No encuentro ${repo} en este Mac: abre su carpeta una vez con Claude Code o elígela en Ajustes`);
   }
 
   private agentRepoOrThrow(): string {
