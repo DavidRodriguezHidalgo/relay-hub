@@ -115,7 +115,8 @@ developer. Right-click the app and choose Open to get past it.
 - **Reuniones** — how many minutes before a meeting to remind you, from 1 to 30 (5 by default).
 - **Conexiones** — the state of the calendar permission, `gh` and `acli`, with **Comprobar de
   nuevo** to check again.
-- **Agentes** — the repository agents work in (**Elegir carpeta…**), and the retired agents
+- **Agentes** — the repository agents on a Jira issue or a brief work in (**Elegir carpeta…**;
+  an agent fixing a PR finds a clone of the PR's repository itself), and the retired agents
   whose folders are still on disk, each with **Borrar carpeta…**.
 
 **Uso** shows how much of your Claude plan's five-hour and weekly allowance is used, and when
@@ -140,7 +141,8 @@ issue can have only one agent on the floor at a time; several agents can share a
 **Fixing a PR's CI.** **Arreglar con agente** on a red PR starts an agent on its own branch,
 `agent/pr-<number>-<id>`, made from the PR's branch. It works in a clone of the PR's repository
 on this Mac: the agents' repository from Settings if it is one, else the folder of any Claude
-session on that repository; with neither, Relay says so and starts nothing. It reads the failing
+session on that repository; with neither, Relay asks you to open that folder once with Claude Code
+and starts nothing. It reads the failing
 checks and their logs, fixes the code, commits and pushes to the PR's branch, then watches the CI
 of the new commit. It never force-pushes or rewrites pushed commits, writes nothing else on GitHub,
 and stops to ask you after three rounds of fixes that leave the CI red. A PR can have only one

@@ -437,15 +437,15 @@ export class RelayEngine {
    */
   private async cloneOf(repo: string): Promise<string> {
     const chosen = this.store.getMeta(AGENT_REPO_KEY);
-    const folders = [...(chosen ? [chosen] : []), ...this.index.list().filter((s) => s.cwdExists).map((s) => s.cwd)];
+    const folders = new Set([...(chosen ? [chosen] : []), ...this.index.list().filter((s) => s.cwdExists).map((s) => s.cwd)]);
     const tried = new Set<string>();
     for (const folder of folders) {
-      const root = await this.worktrees.repoRoot(folder).catch(() => null);
+      const root = await this.worktrees.repoRoot(folder);
       if (!root || tried.has(root)) continue;
       tried.add(root);
       if ((await this.worktrees.originRepo(root))?.toLowerCase() === repo.toLowerCase()) return root;
     }
-    throw new Error(`No encuentro ${repo} en este Mac: abre su carpeta una vez con Claude Code o elígela en Ajustes`);
+    throw new Error(`No encuentro ${repo} en este Mac: abre su carpeta una vez con Claude Code`);
   }
 
   private agentRepoOrThrow(): string {

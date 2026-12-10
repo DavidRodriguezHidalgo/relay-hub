@@ -553,7 +553,7 @@ describe('agent lifecycle', () => {
     await start();
     engine!.setAgentRepo(repo);
     await expect(engine!.launchPrAgent('other/repo', 7)).rejects.toThrow(
-      'No encuentro other/repo en este Mac: abre su carpeta una vez con Claude Code o elígela en Ajustes',
+      'No encuentro other/repo en este Mac: abre su carpeta una vez con Claude Code',
     );
     expect(engine!.agents()).toEqual([]);
   });
@@ -568,6 +568,18 @@ describe('agent lifecycle', () => {
     const agent = await launchWith(() => engine!.launchPrAgent('other/repo', 7));
     expect(worktreeArgs).toEqual([[other, agent.branch, 'b']]);
     expect(agent).toMatchObject({ key: 'other/repo#7', state: 'working' });
+  });
+
+  it('launches a PR agent in a Claude session\'s clone when Ajustes holds another repo', async () => {
+    await start();
+    const other = join(root, 'other');
+    await mkdir(other, { recursive: true });
+    await transcript('s-other', other);
+    await engine!.close();
+    await start({ fresh: false, clones: { [other]: 'other/repo' } });
+    engine!.setAgentRepo(repo);
+    const agent = await launchWith(() => engine!.launchPrAgent('other/repo', 7));
+    expect(worktreeArgs).toEqual([[other, agent.branch, 'b']]);
   });
 
   it('refuses a PR whose branch is gone from origin, without creating an agent', async () => {
