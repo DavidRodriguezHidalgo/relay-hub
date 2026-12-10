@@ -65,7 +65,6 @@ describe('App', () => {
       launchAgent: vi.fn(),
       launchPrAgent: vi.fn(),
       launchBriefAgent: vi.fn(),
-      feedback: vi.fn(),
       resumeAgent: vi.fn(),
       answerAgentWait: vi.fn(),
       retireAgent: vi.fn(),
@@ -170,7 +169,18 @@ describe('App', () => {
     expect(screen.getByRole('link', { name: 'Abrir la versión' })).toHaveAttribute('href', 'https://github.com/o/r/releases/tag/v0.2.0');
   });
 
-  it('selects the agent a notification click names', async () => {
+  it('opens an agent’s conversation from its seat, and «← Oficina» goes back', async () => {
+    relay.agents.mockResolvedValue([agentFixture({ id: 'a1', key: 'FCT-1' })]);
+    render(<App />);
+    await userEvent.click(await screen.findByRole('button', { name: /FCT-1/ }));
+    expect(screen.getByRole('region', { name: 'Conversación de FCT-1' })).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: /Sala de reuniones/ })).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: '← Oficina' }));
+    expect(screen.getByRole('heading', { name: /Sala de reuniones/ })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: '← Oficina' })).not.toBeInTheDocument();
+  });
+
+  it('opens the conversation of the agent a notification click names', async () => {
     let focus: ((id: string) => void) | null = null;
     relay.onFocusAgent.mockImplementation((l: (id: string) => void) => {
       focus = l;
@@ -178,17 +188,16 @@ describe('App', () => {
     });
     relay.agents.mockResolvedValue([agentFixture({ id: 'a1', key: 'FCT-1' }), agentFixture({ id: 'a2', key: 'FCT-2' })]);
     render(<App />);
-    const seat = await screen.findByRole('button', { name: /FCT-2/ });
-    expect(seat).toHaveAttribute('aria-pressed', 'false');
-    act(() => focus!('a2'));
-    expect(seat).toHaveAttribute('aria-pressed', 'true');
+    await screen.findByRole('button', { name: /FCT-2/ });
+    act(() => focus!('a1'));
+    expect(screen.getByRole('region', { name: 'Conversación de FCT-1' })).toBeInTheDocument();
   });
 
-  it('selects the agent a click named before the window was listening', async () => {
+  it('opens the conversation a click named before the window was listening', async () => {
     relay.takeFocusAgent.mockResolvedValue('a2');
     relay.agents.mockResolvedValue([agentFixture({ id: 'a2', key: 'FCT-2' })]);
     render(<App />);
-    await waitFor(() => expect(screen.getByRole('button', { name: /FCT-2/ })).toHaveAttribute('aria-pressed', 'true'));
+    expect(await screen.findByRole('region', { name: 'Conversación de FCT-2' })).toBeInTheDocument();
   });
 
   it('picks the agents repo from Settings and saves it', async () => {

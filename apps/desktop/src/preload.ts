@@ -45,7 +45,6 @@ const api: RelayApi = {
   launchAgent: (issueKey, note) => ipcRenderer.invoke(IPC.launchAgent, issueKey, note),
   launchPrAgent: (repo, number) => ipcRenderer.invoke(IPC.launchPrAgent, repo, number),
   launchBriefAgent: (text) => ipcRenderer.invoke(IPC.launchBriefAgent, text),
-  feedback: (agentId, text) => ipcRenderer.invoke(IPC.feedback, agentId, text),
   resumeAgent: (agentId) => ipcRenderer.invoke(IPC.resumeAgent, agentId),
   answerAgentWait: (waitId, answer) => ipcRenderer.invoke(IPC.answerAgentWait, waitId, answer),
   retireAgent: (agentId) => ipcRenderer.invoke(IPC.retireAgent, agentId),

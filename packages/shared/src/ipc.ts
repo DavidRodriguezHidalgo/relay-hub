@@ -48,7 +48,6 @@ export const IPC = {
   launchAgent: 'relay:launchAgent',
   launchPrAgent: 'relay:launchPrAgent',
   launchBriefAgent: 'relay:launchBriefAgent',
-  feedback: 'relay:feedback',
   resumeAgent: 'relay:resumeAgent',
   answerAgentWait: 'relay:answerAgentWait',
   retireAgent: 'relay:retireAgent',
@@ -135,7 +134,6 @@ export interface RelayApi {
   launchAgent(issueKey: string, note: string | null): Promise<Agent>;
   launchPrAgent(repo: string, number: number): Promise<Agent>;
   launchBriefAgent(text: string): Promise<Agent>;
-  feedback(agentId: string, text: string): Promise<void>;
   resumeAgent(agentId: string): Promise<void>;
   answerAgentWait(
     waitId: string,

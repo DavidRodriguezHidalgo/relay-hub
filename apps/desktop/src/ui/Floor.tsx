@@ -1,6 +1,5 @@
 import { useEffect, useState } from 'react';
 import type { Agent, AgentWait, ApprovalDecision, MeetingsState, PendingApproval, PrDeskState, RelayApi, SessionSummary } from '@relay/shared';
-import { AgentSeat } from './AgentSeat';
 import { AgentZone } from './AgentZone';
 import { ApprovalsDrawer } from './ApprovalsDrawer';
 import { DeskPrs } from './DeskPrs';
@@ -20,7 +19,7 @@ interface Props {
   onSelectAgent: (id: string) => void;
   agentApi: Pick<
     RelayApi,
-    'issues' | 'launchAgent' | 'launchPrAgent' | 'launchBriefAgent' | 'feedback' | 'resumeAgent' | 'answerAgentWait' | 'retireAgent' | 'deleteAgentWorktree'
+    'issues' | 'launchAgent' | 'launchPrAgent' | 'launchBriefAgent' | 'answerAgentWait'
   >;
 }
 
@@ -36,7 +35,6 @@ export function Floor({ meetings, prs, approvals, sessions, onDecide, agents, wa
     onSelectAgent(id);
   };
   const deskPrs = prs?.prs ?? [];
-  const focused = agents.find((a) => a.id === focusedId) ?? null;
   return (
     <main className="floor" aria-label="Oficina">
       <MeetingRoom state={meetings} />
@@ -65,7 +63,7 @@ export function Floor({ meetings, prs, approvals, sessions, onDecide, agents, wa
           onLaunch={() => setPicking(true)}
           onSelect={select}
         />
-        {picking ? (
+        {picking && (
           <IssuePicker
             load={agentApi.issues}
             activeKeys={agents.filter((a) => a.state !== 'retired').map((a) => a.key)}
@@ -73,14 +71,6 @@ export function Floor({ meetings, prs, approvals, sessions, onDecide, agents, wa
             onLaunchBrief={async (text) => onSelectAgent((await agentApi.launchBriefAgent(text)).id)}
             onClose={() => setPicking(false)}
           />
-        ) : (
-          focused && <AgentSeat
-              key={focused.id}
-              agent={focused}
-              api={agentApi}
-              waits={waits.filter((w) => w.agentId === focused.id).length}
-              prs={deskPrs}
-            />
         )}
       </section>
     </main>

@@ -20,11 +20,7 @@ const agentApi = () => ({
   launchAgent: vi.fn(),
   launchPrAgent: vi.fn(),
   launchBriefAgent: vi.fn(),
-  feedback: vi.fn(),
-  resumeAgent: vi.fn(),
   answerAgentWait: vi.fn(),
-  retireAgent: vi.fn(),
-  deleteAgentWorktree: vi.fn(),
 });
 
 function renderFloor(over: Partial<Parameters<typeof Floor>[0]> = {}) {
@@ -111,16 +107,10 @@ describe('Floor', () => {
     expect(screen.getByRole('region', { name: 'Tu mesa' })).toHaveTextContent('FCT-1');
   });
 
-  it('shows the selected agent’s detail', () => {
-    renderFloor({ agents: [agentFixture({ state: 'interrupted' })], focusedId: 'ag1' });
-    expect(screen.getByRole('button', { name: 'Retomar' })).toBeInTheDocument();
-  });
-
-  it('tells the selected agent’s seat it waits on you', () => {
-    const waits: AgentWait[] = [{ kind: 'approval', agentId: 'ag1', approval: approvalFixture }];
-    renderFloor({ agents: [agentFixture({ state: 'interrupted' })], waits, focusedId: 'ag1' });
-    expect(screen.queryByRole('button', { name: 'Retomar' })).not.toBeInTheDocument();
-    expect(screen.getByText('Contesta en Tu mesa para retomarlo')).toBeInTheDocument();
+  it('has no seat panel of its own: a focused agent opens on its own screen', () => {
+    renderFloor({ agents: [agentFixture({ state: 'done' })], focusedId: 'ag1' });
+    expect(screen.queryByRole('button', { name: 'Retirar' })).not.toBeInTheDocument();
+    expect(screen.queryByText('Feedback')).not.toBeInTheDocument();
   });
 
   it('still shows the approval of a retired agent, which has no wait on the desk', () => {
@@ -147,6 +137,5 @@ describe('Floor', () => {
       />,
     );
     expect(screen.queryByLabelText('Instrucciones (opcional)')).not.toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Retomar' })).toBeInTheDocument();
   });
 });

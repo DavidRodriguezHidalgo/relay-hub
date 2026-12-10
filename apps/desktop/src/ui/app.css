@@ -155,10 +155,6 @@
   .desk-prs__badge { @apply self-start rounded-full border px-2 text-[11px] font-semibold; }
   .desk-prs__item--ci-failed .desk-prs__badge { @apply border-danger text-danger; }
   .desk-prs__item--review-requested .desk-prs__badge { @apply border-accent text-accent-fg; }
-  .agent-seat { @apply mt-2 flex w-full flex-col items-start gap-1.5 border-t border-line pt-3; }
-  .agent-seat__summary { @apply m-0 whitespace-pre-wrap text-[13px]; }
-  .agent-seat__feedback { @apply flex w-full flex-col gap-1 text-[12px] text-muted; }
-  .agent-seat__feedback textarea { @apply w-full; }
   .agent-seat__actions, .issue-picker__actions { @apply flex flex-wrap gap-1.5; }
   .issue-picker { @apply mt-2 flex w-full flex-col gap-1 border-t border-line pt-3; }
   .issue-picker__row { @apply flex items-center gap-2 text-[13px]; }
