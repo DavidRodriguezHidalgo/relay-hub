@@ -12,8 +12,7 @@ export const AGENT_STATE: Record<AgentState, { label: string; icon: string }> = 
   retired: { label: 'Retirado', icon: '📦' },
 };
 
-/** States the engine accepts feedback from, and resumes from. */
-export const FEEDBACK_STATES: AgentState[] = ['done', 'needs-you', 'merged'];
+/** States the engine resumes from. */
 export const RESUME_STATES: AgentState[] = ['interrupted', 'stuck'];
 /** Retiring does not stop a session, so a running agent is not offered it. */
 export const RETIRE_STATES: AgentState[] = ['needs-you', 'done', 'stuck', 'interrupted', 'merged'];

@@ -1,4 +1,5 @@
 import { _electron as electron, expect, test } from '@playwright/test';
+import { IPC, type Agent, type TranscriptEntry } from '@relay/shared';
 import { execFileSync } from 'node:child_process';
 import { copyFile, mkdir, mkdtemp } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -56,6 +57,41 @@ test('the ＋ seat opens the issue picker', async () => {
   await page.getByRole('region', { name: 'Zona de agentes' }).getByRole('button', { name: /Lanzar agente/ }).click();
   await expect(page.getByLabel('Instrucciones (opcional)')).toBeVisible();
   await expect(page.getByRole('group', { name: 'Lanzar agente' }).getByText('DEMO-1', { exact: true })).toBeVisible();
+  await app.close();
+});
+
+test('a seat opens its agent\'s conversation, and «← Oficina» goes back', async () => {
+  const app = await launchWithFixtures(['no-prompt.jsonl']);
+  const page = await app.firstWindow();
+  await page.locator('.floor').waitFor();
+  const now = new Date().toISOString();
+  const agent: Agent = {
+    id: 'a2', key: 'DEMO-2', title: 'Paginar la lista de pedidos', state: 'done', task: { kind: 'issue' }, note: null,
+    sessionId: 's-a2', cwd: '/demo/shop', branch: 'demo-2', summary: null, pr: null, failure: null, createdAt: now, updatedAt: now,
+  };
+  const file: TranscriptEntry[] = [
+    { uuid: 'f1', role: 'assistant', timestamp: now, isSidechain: false, isMeta: false, blocks: [{ kind: 'text', text: 'La lista ya pagina de 50 en 50.' }] },
+  ];
+  // the engine runs no agent here, so the window is answered with a demo one
+  await app.evaluate(
+    ({ BrowserWindow, ipcMain }, demo) => {
+      const answer = (channel: string, value: unknown) => {
+        ipcMain.removeHandler(channel);
+        ipcMain.handle(channel, () => value);
+      };
+      answer(demo.ipc.agents, [demo.agent]);
+      answer(demo.ipc.agentWaits, []);
+      answer(demo.ipc.agentMessages, []);
+      answer(demo.ipc.agentConversation, demo.file);
+      BrowserWindow.getAllWindows()[0]!.webContents.send(demo.ipc.agentsChanged, { agents: [demo.agent], waits: [], messages: [] });
+    },
+    { agent, file, ipc: IPC },
+  );
+  await page.getByRole('region', { name: 'Zona de agentes' }).getByRole('button', { name: /DEMO-2/ }).click();
+  const conversation = page.getByRole('region', { name: 'Conversación de DEMO-2' });
+  await expect(conversation.getByText('La lista ya pagina de 50 en 50.')).toBeVisible();
+  await page.getByRole('button', { name: '← Oficina' }).click();
+  await expect(page.locator('.floor')).toBeVisible();
   await app.close();
 });
 
@@ -139,7 +175,7 @@ test('starts no Claude Code process, so nothing reaches the Claude account', asy
   await page.getByRole('button', { name: 'Ajustes', exact: true }).click();
   const until = Date.now() + 8_000;
   while (Date.now() < until) {
-    for (const line of execFileSync('ps', ['-A', '-o', 'ppid=,command=']).toString().split('\n')) {
+    for (const line of execFileSync('ps', ['-A', '-o', 'ppid=,command='], { maxBuffer: 64 * 1024 * 1024 }).toString().split('\n')) {
       const [, ppid, command] = line.trim().match(/^(\d+)\s+(.*)$/) ?? [];
       if (Number(ppid) === pid && command && /(^|\/)claude$/.test(command.split(' ')[0] ?? '')) children.add(command);
     }

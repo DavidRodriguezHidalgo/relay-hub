@@ -155,10 +155,6 @@
   .desk-prs__badge { @apply self-start rounded-full border px-2 text-[11px] font-semibold; }
   .desk-prs__item--ci-failed .desk-prs__badge { @apply border-danger text-danger; }
   .desk-prs__item--review-requested .desk-prs__badge { @apply border-accent text-accent-fg; }
-  .agent-seat { @apply mt-2 flex w-full flex-col items-start gap-1.5 border-t border-line pt-3; }
-  .agent-seat__summary { @apply m-0 whitespace-pre-wrap text-[13px]; }
-  .agent-seat__feedback { @apply flex w-full flex-col gap-1 text-[12px] text-muted; }
-  .agent-seat__feedback textarea { @apply w-full; }
   .agent-seat__actions, .issue-picker__actions { @apply flex flex-wrap gap-1.5; }
   .issue-picker { @apply mt-2 flex w-full flex-col gap-1 border-t border-line pt-3; }
   .issue-picker__row { @apply flex items-center gap-2 text-[13px]; }
@@ -167,6 +163,26 @@
   .issue-picker__title { @apply min-w-0 flex-1 truncate; }
   .issue-picker__status { @apply text-[11px] text-muted; }
   .issue-picker__note, .question__other { @apply flex flex-col gap-1 text-[12px] text-muted; }
+  .conversation { @apply flex min-h-0 flex-1 flex-col; }
+  .conversation__head { @apply flex shrink-0 flex-wrap items-center gap-x-3 gap-y-1 border-b border-line px-4 pb-2; }
+  .conversation__head .error { @apply m-0 basis-full; }
+  .conversation__empty { @apply m-0 p-4 text-muted; }
+  .conversation__list { @apply m-0 flex min-h-0 flex-1 list-none flex-col gap-2 overflow-auto px-4 py-3; }
+  .conversation__text { @apply max-w-[80ch] rounded-lg px-3 py-2; }
+  .conversation__text--assistant { @apply self-start bg-surface; }
+  .conversation__text--user { @apply self-end border border-line bg-surface-2; }
+  .conversation__body { @apply m-0 whitespace-pre-wrap [overflow-wrap:anywhere]; }
+  .conversation__mark { @apply m-0 mt-1 flex items-center gap-2 text-[11px] text-muted; }
+  .conversation__mark--lost { @apply text-danger; }
+  .conversation__notice { @apply self-center text-[12px] text-muted; }
+  .conversation__action { @apply font-mono text-[12px] text-muted; }
+  .conversation__action summary { @apply cursor-pointer truncate hover:text-fg; }
+  .conversation__action--error summary { @apply text-danger; }
+  .conversation__detail { @apply m-0 mt-1 max-h-96 overflow-auto rounded-md border border-line bg-surface p-2 whitespace-pre-wrap [overflow-wrap:anywhere] text-fg; }
+  .conversation__waits { @apply w-full; }
+  .conversation__compose { @apply flex shrink-0 flex-wrap items-end gap-2 border-t border-line px-4 py-2; }
+  .conversation__compose textarea { @apply min-w-0 flex-1 resize-none; }
+  .conversation__compose .error { @apply m-0 basis-full; }
   .desk-waits { @apply flex w-full flex-col gap-2; }
   .desk-waits__item { @apply w-full; }
   .question { @apply mb-2.5 flex flex-col gap-2 rounded-lg border border-accent bg-surface-2 px-3 py-2; }

@@ -28,8 +28,8 @@ of one of your teams, rather than of you, is not listed; and a red check counts 
 repository requires it to merge, or any red check counts when none of its checks is a required one.
 
 **Zona de agentes** (the agents' area) has a seat per agent, with its task — a Jira issue, a PR
-whose CI it fixes, or a brief — and what it is doing: starting, working, needs you, done, stuck, interrupted or merged. Click a seat to see the
-agent's summary, its PR and what you can do with it. The **＋** seat lists your open Jira issues
+whose CI it fixes, or a brief — and what it is doing: starting, working, needs you, done, stuck, interrupted or merged. Click a seat to open
+the agent's conversation, which takes the whole window until **← Oficina** brings you back. The **＋** seat lists your open Jira issues
 to launch a new one, or lets you write a brief and launch an agent without an issue. See [How agents work](#how-agents-work).
 
 Relay also lives in the menu bar, with the time and title of your next meeting beside its icon.
@@ -146,22 +146,38 @@ agent on the floor at a time, including the agent that opened it.
 
 **Briefs.** On **＋** you can instead write a brief: what to look into, in your own words. The
 agent investigates and reports first — the cause, where it happens and how it would be fixed —
-without commits. Only when you ask it for the fix, in **Feedback**, does it commit, push its branch
+without commits. Only when you ask it for the fix, in its conversation, does it commit, push its branch
 and open a draft PR.
+
+**The conversation.** Clicking an agent's seat, or a notification about it, opens its
+conversation: the brief Relay started it with, everything it said, your messages and answers, and
+each thing it did — a command, a file read or changed, a search — on one line with its result;
+click the line for the full output or the change. The header has its state, its PR, **CI rojo**
+when its CI is red, why it is stuck, and the buttons for what you can do with it. While it works,
+the conversation follows it live, and it does not move you while you read further up.
+
+**Writing to it.** The box at the bottom appears once the agent has started; until then the
+screen reads «Arrancando…». A done, merged,
+interrupted or stuck agent, or one that needs you, gets your message at once and goes back to
+work, in the same conversation and on the same branch. A working agent gets it when its turn ends;
+until then the message reads «le llega cuando termine». A message the session ended before
+delivering reads «No le llegó», with **Reenviar**. A retired agent keeps its conversation to read,
+with no box.
 
 **Questions and permissions.** When an agent does not know how to go on, it asks; when it wants
 to do something risky — a force push, a hard reset, anything outside its own folder — it asks for
-permission. Both land on **Tu mesa** with a notification, and stay there until you answer, even
-if you dismiss the notification or close the window. A permission can be allowed once, allowed
+permission. Both land on **Tu mesa** with a notification, and in the agent's conversation where
+it asked; answered in either place, they leave both. They stay until you answer, even if you
+dismiss the notification or close the window. A permission can be allowed once, allowed
 for that kind of action from then on, or denied. Ordinary edits and a plain `git push` of its own
 branch do not ask.
 
-**Done, and feedback.** When an agent finishes a turn with its PR open, its seat shows a summary
-and the PR. Write in **Feedback** to send it more work: it continues in the same conversation, on
-the same branch, and tells you again when it is done. When its PR merges, the seat says so.
+**Done.** When an agent finishes a turn with its PR open, its seat says so and its conversation
+shows the PR. Write to it to send it more work; it tells you again when it is done. When its PR
+merges, the seat says so.
 
-**Stuck.** If a run fails — out of usage, not signed in, a crash — the seat says why, and that
-survives closing the app.
+**Stuck.** If a run fails — out of usage, not signed in, a crash — its conversation says why, and
+that survives closing the app.
 
 **Closing the app.** Quitting stops the agents that are working, after asking. The next time
 Relay opens they show as **Interrumpido**, and **Retomar** continues each one in its own
@@ -180,7 +196,7 @@ Relay sends a macOS notification when:
   meeting link;
 - CI fails on one of your open PRs, or someone asks you for a review; clicking it opens the PR.
   PRs are checked every five minutes;
-- an agent needs you, finishes, or gets stuck; clicking it opens the window on that agent;
+- an agent needs you, finishes, or gets stuck; clicking it opens that agent's conversation;
 - Relay can no longer read your calendar.
 
 Jira issues are listed, never notified.

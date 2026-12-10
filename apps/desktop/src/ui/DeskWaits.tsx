@@ -7,10 +7,11 @@ interface Props {
   waits: AgentWait[];
   agents: Agent[];
   answer: RelayApi['answerAgentWait'];
-  onSelect: (agentId: string) => void;
+  /** Shows each wait under its agent's issue key, which selects that agent. */
+  onSelect?: (agentId: string) => void;
 }
 
-/** Every question and permission an agent waits on, under the key of its issue. */
+/** Every question and permission the given agents wait on. */
 export function DeskWaits({ waits, agents, answer, onSelect }: Props) {
   const [error, setError] = useState<string | null>(null);
   /** Rejects again after showing why, so the card unlocks for another try. */
@@ -32,9 +33,11 @@ export function DeskWaits({ waits, agents, answer, onSelect }: Props) {
         const id = w.kind === 'question' ? w.question.id : w.approval.id;
         return (
           <div key={id} className="desk-waits__item">
-            <button type="button" className="link" onClick={() => onSelect(w.agentId)}>
-              {agents.find((a) => a.id === w.agentId)?.key ?? w.agentId}
-            </button>
+            {onSelect && (
+              <button type="button" className="link" onClick={() => onSelect(w.agentId)}>
+                {agents.find((a) => a.id === w.agentId)?.key ?? w.agentId}
+              </button>
+            )}
             {w.kind === 'question' ? (
               <QuestionCard question={w.question} onAnswer={(answers) => settle(id, { kind: 'question', answers })} />
             ) : (
