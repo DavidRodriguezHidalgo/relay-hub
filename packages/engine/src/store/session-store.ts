@@ -136,6 +136,10 @@ export class SessionStore {
       .run(m.id, m.agentId, JSON.stringify(m));
   }
 
+  deleteAgentMessage(id: string): void {
+    this.db.prepare('delete from agent_messages where id = ?').run(id);
+  }
+
   /** Kinds of call a session's owner has said may run without asking again. */
   allowedPatterns(): { sessionId: string; patternKey: string }[] {
     const rows = this.db.prepare('select session_id, pattern_key from allowed_patterns').all() as {

@@ -139,7 +139,7 @@ test('starts no Claude Code process, so nothing reaches the Claude account', asy
   await page.getByRole('button', { name: 'Ajustes', exact: true }).click();
   const until = Date.now() + 8_000;
   while (Date.now() < until) {
-    for (const line of execFileSync('ps', ['-A', '-o', 'ppid=,command=']).toString().split('\n')) {
+    for (const line of execFileSync('ps', ['-A', '-o', 'ppid=,command='], { maxBuffer: 64 * 1024 * 1024 }).toString().split('\n')) {
       const [, ppid, command] = line.trim().match(/^(\d+)\s+(.*)$/) ?? [];
       if (Number(ppid) === pid && command && /(^|\/)claude$/.test(command.split(' ')[0] ?? '')) children.add(command);
     }

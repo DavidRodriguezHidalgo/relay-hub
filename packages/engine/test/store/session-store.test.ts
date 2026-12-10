@@ -113,5 +113,7 @@ describe('SessionStore agents', () => {
     store.saveAgentMessage(m);
     store.saveAgentMessage({ ...m, state: 'delivered' });
     expect(store.loadAgentMessages()).toEqual([{ ...m, state: 'delivered' }]);
+    store.deleteAgentMessage(m.id);
+    expect(store.loadAgentMessages()).toEqual([]);
   });
 });

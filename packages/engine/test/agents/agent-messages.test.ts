@@ -133,13 +133,13 @@ describe('messages to an agent', () => {
   it('it is delivered once every earlier send is settled', async () => {
     await start();
     const agent = await launch();
-    const m = await engine!.messageAgent(agent.id, 'Usa el reloj');
+    await engine!.messageAgent(agent.id, 'Usa el reloj');
     await until(() => client.received.length === 2, 'the message to reach the session');
     const seen: AgentMessage[][] = [];
     engine!.onAgentMessages((all) => seen.push(all));
     client.result(null, 1, [client.received[0]!.id]);
-    await until(() => engine!.agentMessages()[0]!.state === 'delivered', 'the message to be delivered');
-    expect(seen.at(-1)).toEqual([{ ...m, state: 'delivered' }]);
+    await until(() => engine!.agentMessages().length === 0, 'the delivered message to be let go');
+    expect(seen.at(-1)).toEqual([]);
     expect(state()).toBe('working');
   });
 
@@ -244,7 +244,9 @@ describe('messages to an agent', () => {
     expect(client.received[0]!.text).toBe('Usa el reloj');
     expect(again).toMatchObject({ agentId: agent.id, text: 'Usa el reloj', state: 'delivered' });
     expect(again.id).not.toBe(old.id);
-    expect(engine!.agentMessages()).toEqual([{ ...old, state: 'resent' }, again]);
+    expect(engine!.agentMessages()).toEqual([{ ...old, state: 'resent' }]);
+    await restart();
+    expect(engine!.agentMessages()).toEqual([]);
   });
 
   it('refuses a retired agent, one with no session, a blank message and resending one that arrived', async () => {

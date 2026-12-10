@@ -47,7 +47,25 @@ describe('conversationItems', () => {
     expect(items).toEqual([expect.objectContaining({ kind: 'text', role: 'assistant', text: 'hola' })]);
   });
 
-  it('shows a notice and a user entry that only carries results as nothing of its own', () => {
+  it('shows a question the agent asked with the answer given', () => {
+    const [a] = conversationItems([
+      entry('assistant', [
+        { kind: 'tool_use', id: 't1', name: 'AskUserQuestion', input: { questions: [{ question: '¿Qué umbral?', header: 'Umbral', options: [], multiSelect: false }] } },
+      ]),
+      entry('user', [{ kind: 'tool_result', toolUseId: 't1', text: 'User has answered your questions: "¿Qué umbral?"="50".', isError: false }]),
+    ]);
+    expect(a).toMatchObject({ line: 'Preguntó: ¿Qué umbral?', result: 'User has answered your questions: "¿Qué umbral?"="50".' });
+  });
+
+  it('a result of blank lines says nothing', () => {
+    const [a] = conversationItems([
+      entry('assistant', [{ kind: 'tool_use', id: 't1', name: 'Bash', input: { command: 'true' } }]),
+      entry('user', [{ kind: 'tool_result', toolUseId: 't1', text: '\n  \n', isError: false }]),
+    ]);
+    expect(a).toMatchObject({ result: '' });
+  });
+
+  it('a notice yields one item and a result-only user entry yields none', () => {
     const items = conversationItems([
       { ...entry('assistant', []), notice: 'Detenido' },
       entry('user', [{ kind: 'tool_result', toolUseId: 'x', text: 'r', isError: false }]),
@@ -57,6 +75,10 @@ describe('conversationItems', () => {
 });
 
 describe('actionLine', () => {
+  it('counts no lines for an empty side of an edit', () => {
+    expect(actionLine('Edit', { file_path: 'src/a.ts', old_string: '', new_string: 'x\ny' })).toBe('Editado src/a.ts · +2 −0');
+  });
+
   it('describes each tool', () => {
     expect(actionLine('Edit', { file_path: 'a.ts', new_string: 'x\ny', old_string: 'z' })).toBe('Editado a.ts · +2 −1');
     expect(actionLine('Write', { file_path: 'a.ts' })).toBe('Escrito a.ts');

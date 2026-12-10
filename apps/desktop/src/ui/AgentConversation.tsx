@@ -153,10 +153,11 @@ function Session({ agent, sessionId, live, waits, messages, api }: SessionProps)
 
   const list = useRef<HTMLOListElement>(null);
   const following = useRef(true);
+  // after every render, so a line that grows (an action's result arriving) is followed too
   useLayoutEffect(() => {
     const el = list.current;
     if (el && following.current) el.scrollTop = el.scrollHeight;
-  }, [rows.length, waits.length]);
+  });
   const onScroll = () => {
     const el = list.current;
     if (el) following.current = el.scrollHeight - el.scrollTop - el.clientHeight < FOLLOW_PX;

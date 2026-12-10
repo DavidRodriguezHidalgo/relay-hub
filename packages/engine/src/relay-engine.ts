@@ -242,7 +242,11 @@ export class RelayEngine {
     }
     // nothing runs yet, so whatever was in flight when the app last quit was cut off
     engine.desk.interruptAll();
-    for (const m of store.loadAgentMessages()) if (m.state === 'waiting') store.saveAgentMessage({ ...m, state: 'lost' });
+    // a resent message only hides its old copy among this run's live entries
+    for (const m of store.loadAgentMessages()) {
+      if (m.state === 'waiting') store.saveAgentMessage({ ...m, state: 'lost' });
+      else if (m.state === 'resent') store.deleteAgentMessage(m.id);
+    }
     if (opts.jira) engine.jira = opts.jira;
     if (opts.runCommand) engine.runCommand = opts.runCommand;
     if (opts.calendarCheckWaitMs !== undefined) engine.calendarCheckWaitMs = opts.calendarCheckWaitMs;
@@ -586,8 +590,10 @@ export class RelayEngine {
     return sendId;
   }
 
+  /** A delivered message is in the session's transcript, so Relay stops keeping it. */
   private putAgentMessage(m: AgentMessage): AgentMessage {
-    this.store.saveAgentMessage(m);
+    if (m.state === 'delivered') this.store.deleteAgentMessage(m.id);
+    else this.store.saveAgentMessage(m);
     this.emitAgentMessages();
     return m;
   }
