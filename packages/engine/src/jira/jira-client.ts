@@ -11,10 +11,11 @@ export type RunAcli = (args: string[]) => Promise<string>;
 
 const TIMEOUT_MS = 20_000;
 
-/** What went wrong when running acli: a timeout, the error it wrote, or the process error. */
-export function acliFailure(err: Error & { killed?: boolean; stderr?: string }): string {
-  if (err.killed) return `acli no respondió en ${TIMEOUT_MS / 1000} s`;
-  const written = (err.stderr ?? '').trim().replace(/^✗\s*Error:\s*/, '');
+/** What went wrong when running acli: a timeout, the first line of the error it wrote, or the process error. */
+export function acliFailure(err: Error & { killed?: boolean; code?: unknown; stderr?: string }): string {
+  if (err.killed && err.code !== 'ERR_CHILD_PROCESS_STDIO_MAXBUFFER') return `acli no respondió en ${TIMEOUT_MS / 1000} s`;
+  const first = (err.stderr ?? '').split('\n').map((l) => l.trim()).find((l) => l !== '') ?? '';
+  const written = first.replace(/^✗\s*Error:\s*/, '').replace(/\.+$/, '');
   return written || err.message;
 }
 

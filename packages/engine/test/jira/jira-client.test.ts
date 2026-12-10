@@ -49,6 +49,16 @@ describe('JiraClient', () => {
     expect(acliFailure(err)).toBe('failed to search work items');
   });
 
+  it('keeps the first line acli wrote, without its closing full stop', () => {
+    const err = Object.assign(new Error('Command failed: acli'), { killed: false, code: 1, stderr: '✗ Error: token expired.\nhint: run acli jira auth login\n' });
+    expect(acliFailure(err)).toBe('token expired');
+  });
+
+  it('does not call too much output a timeout', () => {
+    const err = Object.assign(new Error('stdout maxBuffer length exceeded'), { killed: true, code: 'ERR_CHILD_PROCESS_STDIO_MAXBUFFER', stderr: '' });
+    expect(acliFailure(err)).toBe('stdout maxBuffer length exceeded');
+  });
+
   it('falls back to the message when acli wrote nothing', () => {
     expect(acliFailure(Object.assign(new Error('spawn acli ENOENT'), { code: 'ENOENT' }))).toBe('spawn acli ENOENT');
   });
