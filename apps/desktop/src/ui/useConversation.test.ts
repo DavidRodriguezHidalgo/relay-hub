@@ -16,14 +16,13 @@ const live = (uuid: string, text: string): LiveEntry => ({ ...entry(uuid, 'assis
 const agentConversation = vi.fn();
 beforeEach(() => {
   agentConversation.mockReset();
-  Object.assign(window, { relay: { agentConversation } });
 });
 
 describe('useConversation', () => {
   it('shows live entries when the session has no file yet', async () => {
     agentConversation.mockRejectedValue(new Error('Unknown session s1'));
     const entries = [live('l1', 'hola')];
-    const { result } = renderHook(() => useConversation('a1', 's1', entries));
+    const { result } = renderHook(() => useConversation(agentConversation, 'a1', 's1', entries));
     await waitFor(() => expect(result.current.loading).toBe(false));
     expect(result.current.entries).toEqual(entries);
     expect(result.current.error).toBeNull();
@@ -31,7 +30,7 @@ describe('useConversation', () => {
 
   it('loads the file once and adds live entries after it', async () => {
     agentConversation.mockResolvedValue([entry('f1', 'user', 'hecho', '2026-12-10T10:00:00Z')]);
-    const { result, rerender } = renderHook(({ l }) => useConversation('a1', 's1', l), { initialProps: { l: [live('l1', 'uno')] } });
+    const { result, rerender } = renderHook(({ l }) => useConversation(agentConversation, 'a1', 's1', l), { initialProps: { l: [live('l1', 'uno')] } });
     await waitFor(() => expect(result.current.loading).toBe(false));
     expect(result.current.entries.map((e) => e.uuid)).toEqual(['f1', 'l1']);
     rerender({ l: [live('l1', 'uno'), live('l2', 'dos')] });
@@ -41,7 +40,7 @@ describe('useConversation', () => {
 
   it('returns any other failure as error', async () => {
     agentConversation.mockRejectedValue(new Error('disco roto'));
-    const { result } = renderHook(() => useConversation('a1', 's1', []));
+    const { result } = renderHook(() => useConversation(agentConversation, 'a1', 's1', []));
     await waitFor(() => expect(result.current.error).toBe('disco roto'));
   });
 });

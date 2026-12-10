@@ -1,0 +1,221 @@
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import type { AgentMessage, AgentWait, LiveEntry, TranscriptEntry } from '@relay/shared';
+import { AgentConversation } from './AgentConversation';
+import { agentFixture, approvalFixture, questionFixture } from './agentFixtures';
+
+const api = (file: TranscriptEntry[] = []) => ({
+  agentConversation: vi.fn().mockResolvedValue(file),
+  messageAgent: vi.fn().mockResolvedValue(undefined),
+  resendAgentMessage: vi.fn().mockResolvedValue(undefined),
+  answerAgentWait: vi.fn().mockResolvedValue(undefined),
+  resumeAgent: vi.fn().mockResolvedValue(undefined),
+  retireAgent: vi.fn().mockResolvedValue(undefined),
+  deleteAgentWorktree: vi.fn().mockResolvedValue(undefined),
+});
+
+const text = (uuid: string, role: 'user' | 'assistant', t: string, timestamp = '2026-12-10T10:00:00.000Z'): TranscriptEntry => ({
+  uuid, isSidechain: false, isMeta: false, role, timestamp, blocks: [{ kind: 'text', text: t }],
+});
+const live = (e: TranscriptEntry): LiveEntry => ({ ...e, origin: null });
+const message = (over: Partial<AgentMessage>): AgentMessage => ({
+  id: 'm1', agentId: 'ag1', text: 'mira el test', at: '2026-12-10T10:00:01.000Z', state: 'waiting', sendId: 'send1', ...over,
+});
+
+type Props = Parameters<typeof AgentConversation>[0];
+const setup = (over: Partial<Props> = {}) => {
+  const props: Props = { agent: agentFixture(), live: [], waits: [], messages: [], prs: [], api: api(), onBack: vi.fn(), ...over };
+  const view = render(<AgentConversation {...props} />);
+  return { ...view, props, rerender: (more: Partial<Props>) => view.rerender(<AgentConversation {...props} {...more} />) };
+};
+
+afterEach(() => vi.restoreAllMocks());
+
+describe('AgentConversation header', () => {
+  it('goes back to the office', async () => {
+    const { props } = setup();
+    await userEvent.click(screen.getByRole('button', { name: '← Oficina' }));
+    expect(props.onBack).toHaveBeenCalled();
+  });
+
+  it('shows key, title, state, PR, red CI and why it is stuck', () => {
+    const pr = { repo: 'demo/relay', number: 7, url: 'u7' };
+    const red = { kind: 'ci-failed' as const, ...pr, title: 't', author: 'me', headOid: 'x', failingChecks: ['CI / test'], headRefName: 'b', crossRepository: false };
+    setup({ agent: agentFixture({ state: 'stuck', pr, failure: { kind: 'authentication', message: 'Not logged in', at: 'x' } }), prs: [red] });
+    expect(screen.getByText('FCT-1 · Validar IBAN en proveedores')).toBeInTheDocument();
+    expect(screen.getByText('Atascado')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'PR #7' })).toHaveAttribute('href', 'u7');
+    expect(screen.getByText('CI rojo')).toBeInTheDocument();
+    expect(screen.getByText('Not logged in')).toBeInTheDocument();
+  });
+
+  it('offers Retomar and Retirar to an interrupted agent', async () => {
+    const a = api();
+    setup({ agent: agentFixture({ state: 'interrupted' }), api: a });
+    await userEvent.click(screen.getByRole('button', { name: 'Retomar' }));
+    expect(a.resumeAgent).toHaveBeenCalledWith('ag1');
+    await userEvent.click(screen.getByRole('button', { name: 'Retirar' }));
+    expect(a.retireAgent).toHaveBeenCalledWith('ag1');
+  });
+
+  it('offers no Retomar while the agent waits on you', () => {
+    const waits: AgentWait[] = [{ kind: 'question', agentId: 'ag1', question: questionFixture }];
+    setup({ agent: agentFixture({ state: 'interrupted' }), waits });
+    expect(screen.queryByRole('button', { name: 'Retomar' })).not.toBeInTheDocument();
+  });
+
+  it('offers no Retirar while the agent works', () => {
+    setup({ agent: agentFixture({ state: 'working' }) });
+    expect(screen.queryByRole('button', { name: 'Retirar' })).not.toBeInTheDocument();
+  });
+
+  it('deletes a retired agent’s folder after confirming', async () => {
+    const a = api();
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(true);
+    setup({ agent: agentFixture({ state: 'retired' }), api: a });
+    await userEvent.click(screen.getByRole('button', { name: 'Borrar carpeta…' }));
+    expect(confirm).toHaveBeenCalledWith(expect.stringContaining('/code/wt/fct-1'));
+    expect(a.deleteAgentWorktree).toHaveBeenCalledWith('ag1');
+  });
+});
+
+describe('AgentConversation list', () => {
+  it('shows an action as one line and mounts its output only when opened', async () => {
+    const output = Array.from({ length: 5000 }, (_, i) => `salida ${i}`).join('\n');
+    const file: TranscriptEntry[] = [];
+    for (let i = 0; i < 1000; i++) {
+      file.push({ uuid: `a${i}`, isSidechain: false, isMeta: false, role: 'assistant', timestamp: '2026-12-10T10:00:00.000Z', blocks: [{ kind: 'tool_use', id: `t${i}`, name: 'Bash', input: { command: `pnpm test ${i}` } }] });
+      file.push({ uuid: `r${i}`, isSidechain: false, isMeta: false, role: 'user', timestamp: '2026-12-10T10:00:00.000Z', blocks: [{ kind: 'tool_result', toolUseId: `t${i}`, text: i === 0 ? output : 'ok', isError: false }] });
+    }
+    setup({ api: api(file) });
+    const line = await screen.findByText('$ pnpm test 0 · salida 4999');
+    expect(screen.queryByText(/salida 2500/)).toBeNull();
+    await userEvent.click(line);
+    expect(await screen.findByText(/salida 2500/)).toBeInTheDocument();
+  });
+
+  it('shows a waiting message once, on its live entry, as reaching the agent when it finishes', async () => {
+    setup({ live: [live(text('send1', 'user', 'mira el test'))], messages: [message({})] });
+    expect(await screen.findByText('mira el test')).toBeInTheDocument();
+    expect(screen.getByText('le llega cuando termine')).toBeInTheDocument();
+  });
+
+  it('shows a waiting message with no entry yet on its own', async () => {
+    setup({ messages: [message({})] });
+    expect(await screen.findByText('mira el test')).toBeInTheDocument();
+    expect(screen.getByText('le llega cuando termine')).toBeInTheDocument();
+  });
+
+  it('adds nothing for a delivered message', async () => {
+    setup({ api: api([text('f1', 'user', 'mira el test')]), messages: [message({ state: 'delivered' })] });
+    expect(await screen.findAllByText('mira el test')).toHaveLength(1);
+    expect(screen.queryByText('le llega cuando termine')).not.toBeInTheDocument();
+  });
+
+  it('resends a lost message', async () => {
+    const a = api();
+    setup({ api: a, messages: [message({ state: 'lost' })] });
+    expect(await screen.findByText('No le llegó')).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Reenviar' }));
+    expect(a.resendAgentMessage).toHaveBeenCalledWith('m1');
+  });
+
+  it('places a lost message by when it was written', async () => {
+    const file = [text('f1', 'assistant', 'antes', '2026-12-10T10:00:00.000Z'), text('f2', 'assistant', 'después', '2026-12-10T10:00:02.000Z')];
+    setup({ api: api(file), messages: [message({ state: 'lost' })] });
+    await screen.findByText('después');
+    const rows = screen.getAllByRole('listitem').map((li) => li.textContent);
+    expect(rows.findIndex((r) => r?.includes('mira el test'))).toBe(1);
+  });
+
+  it('offers no Reenviar for a retired agent', async () => {
+    setup({ agent: agentFixture({ state: 'retired' }), messages: [message({ state: 'lost' })] });
+    expect(await screen.findByText('No le llegó')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Reenviar' })).not.toBeInTheDocument();
+  });
+
+  it('answers the agent’s waits here, and drops one answered elsewhere', async () => {
+    const a = api();
+    const waits: AgentWait[] = [
+      { kind: 'question', agentId: 'ag1', question: questionFixture },
+      { kind: 'approval', agentId: 'ag1', approval: approvalFixture },
+      { kind: 'question', agentId: 'other', question: { ...questionFixture, id: 'q2', questions: questionFixture.questions.map((q) => ({ ...q, question: '¿C o D?' })) } },
+    ];
+    const view = setup({ api: a, waits });
+    expect(screen.queryByText('¿C o D?')).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'B' }));
+    expect(a.answerAgentWait).toHaveBeenCalledWith('q1', { kind: 'question', answers: { '¿A o B?': 'B' } });
+    await userEvent.click(screen.getByRole('button', { name: 'Permitir una vez' }));
+    expect(a.answerAgentWait).toHaveBeenCalledWith('p1', { kind: 'approval', decision: { kind: 'allow-once' } });
+    view.rerender({ waits: waits.slice(1) });
+    expect(screen.queryByText('¿A o B?')).not.toBeInTheDocument();
+  });
+});
+
+describe('AgentConversation box', () => {
+  it('sends what you write and empties the box', async () => {
+    const a = api();
+    setup({ api: a });
+    const box = screen.getByPlaceholderText('Escribe al agente…');
+    await userEvent.type(box, 'añade un test');
+    await userEvent.click(screen.getByRole('button', { name: 'Enviar' }));
+    expect(a.messageAgent).toHaveBeenCalledWith('ag1', 'añade un test');
+    await waitFor(() => expect(box).toHaveValue(''));
+  });
+
+  it('says why a message was not sent', async () => {
+    const a = api();
+    a.messageAgent.mockRejectedValue(new Error('El agente está retirado'));
+    setup({ api: a });
+    await userEvent.type(screen.getByPlaceholderText('Escribe al agente…'), 'hola');
+    await userEvent.click(screen.getByRole('button', { name: 'Enviar' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('El agente está retirado');
+  });
+
+  it('has no box for a retired agent', () => {
+    setup({ agent: agentFixture({ state: 'retired' }) });
+    expect(screen.queryByPlaceholderText('Escribe al agente…')).not.toBeInTheDocument();
+  });
+
+  it('says an agent without a session has no conversation, and has no box', () => {
+    const a = api();
+    setup({ agent: agentFixture({ sessionId: null }), api: a });
+    expect(screen.getByText('Este agente no llegó a tener sesión, así que no tiene conversación.')).toBeInTheDocument();
+    expect(screen.queryByPlaceholderText('Escribe al agente…')).not.toBeInTheDocument();
+    expect(a.agentConversation).not.toHaveBeenCalled();
+  });
+});
+
+describe('AgentConversation scroll', () => {
+  const geometry = (height: { value: number }) => {
+    vi.spyOn(HTMLElement.prototype, 'scrollHeight', 'get').mockImplementation(() => height.value);
+    vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(200);
+  };
+
+  it('starts at the end and follows new entries while you are near it', async () => {
+    const height = { value: 1000 };
+    geometry(height);
+    const view = setup({ live: [live(text('l1', 'assistant', 'uno'))] });
+    const list = await screen.findByRole('list');
+    await waitFor(() => expect(list.scrollTop).toBe(1000));
+    list.scrollTop = 750;
+    fireEvent.scroll(list);
+    height.value = 1200;
+    view.rerender({ live: [live(text('l1', 'assistant', 'uno')), live(text('l2', 'assistant', 'dos'))] });
+    expect(list.scrollTop).toBe(1200);
+  });
+
+  it('leaves you where you are when you read further up', async () => {
+    const height = { value: 1000 };
+    geometry(height);
+    const view = setup({ live: [live(text('l1', 'assistant', 'uno'))] });
+    const list = await screen.findByRole('list');
+    await waitFor(() => expect(list.scrollTop).toBe(1000));
+    list.scrollTop = 100;
+    fireEvent.scroll(list);
+    height.value = 1200;
+    view.rerender({ live: [live(text('l1', 'assistant', 'uno')), live(text('l2', 'assistant', 'dos'))] });
+    expect(list.scrollTop).toBe(100);
+  });
+});

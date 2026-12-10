@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import type { LiveEntry, TranscriptEntry } from '@relay/shared';
+import type { LiveEntry, RelayApi, TranscriptEntry } from '@relay/shared';
 import { mergeEntries, type ViewEntry } from './conversationItems';
 
 export interface Conversation {
@@ -9,11 +9,16 @@ export interface Conversation {
 }
 
 /** An agent's conversation: its session file, loaded once per agent, followed by the live entries the file lacks. */
-export function useConversation(agentId: string, sessionId: string | null, live: LiveEntry[]): Conversation {
+export function useConversation(
+  load: RelayApi['agentConversation'],
+  agentId: string,
+  sessionId: string | null,
+  live: LiveEntry[],
+): Conversation {
   const [file, setFile] = useState<{ agentId: string; entries: TranscriptEntry[]; error: string | null } | null>(null);
   useEffect(() => {
     let current = true;
-    window.relay.agentConversation(agentId).then(
+    load(agentId).then(
       (entries) => current && setFile({ agentId, entries, error: null }),
       (e: unknown) => {
         if (!current) return;
