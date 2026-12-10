@@ -307,13 +307,13 @@ export class SessionRunner extends EventEmitter<RunnerEvents> {
    */
   private settleTurn(settledSendIds: string[], queuedTurns: number | null, aborted: boolean): void {
     const interrupted = aborted || this.aborting !== null;
+    // stopped, not answered: they are shown as lost rather than done, and never emitted as done first
+    const stopped = this.aborting ? [...this.aborting] : [];
+    for (const m of this.sent) if (stopped.includes(m.id)) m.state = 'dropped';
     for (const id of settledSendIds) this.settle(id);
     if (this.aborting) {
       // the interrupted turn ends: it settles what it was running, not what was sent after the interrupt
-      const stopped = [...this.aborting];
       for (const id of stopped) this.settle(id);
-      // stopped, not answered: they are shown as lost rather than done
-      for (const m of this.sent) if (stopped.includes(m.id)) m.state = 'dropped';
       this.emit('queue', this.queue);
       this.aborting = null;
     } else if (settledSendIds.length === 0 && (queuedTurns === null || queuedTurns === 0)) {
@@ -352,8 +352,9 @@ export class SessionRunner extends EventEmitter<RunnerEvents> {
   private fail(reason: string, apiError?: string): void {
     const dropped = this.outstanding.size;
     const unanswered = [...this.outstanding];
-    for (const id of unanswered) this.settle(id);
+    // marked dropped before settling, so the queue is never emitted with them done
     for (const m of this.sent) if (unanswered.includes(m.id)) m.state = 'dropped';
+    for (const id of unanswered) this.settle(id);
     if (unanswered.length > 0) this.emit('queue', this.queue);
     this.failing = true;
     this.approvals.cancelSession(this.sessionId, reason);

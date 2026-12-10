@@ -37,3 +37,16 @@ export function agentOnPr(agents: readonly Agent[], repo: string, number: number
 export type AgentWait =
   | { kind: 'question'; agentId: string; question: PendingQuestion }
   | { kind: 'approval'; agentId: string; approval: PendingApproval };
+
+/**
+ * Something the user said to an agent. `waiting` sits behind the agent's turn in its session's queue
+ * under `sendId`; `lost` never reached it, because the run ended or the app quit first.
+ */
+export interface AgentMessage {
+  id: string;
+  agentId: string;
+  text: string;
+  at: string;
+  state: 'waiting' | 'delivered' | 'lost';
+  sendId: string | null;
+}

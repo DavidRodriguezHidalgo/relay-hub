@@ -104,4 +104,16 @@ describe('SessionStore agents', () => {
     store.deleteWait('q');
     expect(store.loadWaits()).toEqual([]);
   });
+
+  it('keeps agent messages', () => {
+    const store = new SessionStore(':memory:');
+    const m: import('@relay/shared').AgentMessage = {
+      id: 'm1', agentId: 'a1', text: 'Usa el reloj', at: '2026-12-10T10:00:00.000Z', state: 'waiting', sendId: 's1',
+    };
+    store.saveAgentMessage(m);
+    store.saveAgentMessage({ ...m, state: 'delivered' });
+    expect(store.loadAgentMessages()).toEqual([{ ...m, state: 'delivered' }]);
+    store.deleteAgentMessage('m1');
+    expect(store.loadAgentMessages()).toEqual([]);
+  });
 });

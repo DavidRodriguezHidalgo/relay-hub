@@ -1,5 +1,5 @@
 import { DatabaseSync } from 'node:sqlite';
-import type { Agent, AgentWait, SessionSummary } from '@relay/shared';
+import type { Agent, AgentMessage, AgentWait, SessionSummary } from '@relay/shared';
 
 export interface CachedSession {
   summary: SessionSummary;
@@ -33,6 +33,7 @@ export class SessionStore {
       create table if not exists pr_watches (id text primary key, created_at text not null, watch text not null, snapshot text);
       create table if not exists agents (id text primary key, agent text not null);
       create table if not exists agent_waits (id text primary key, agent_id text not null, wait text not null);
+      create table if not exists agent_messages (id text primary key, agent_id text not null, message text not null);
       create table if not exists allowed_patterns (session_id text not null, pattern_key text not null, primary key (session_id, pattern_key));
     `);
   }
@@ -118,6 +119,25 @@ export class SessionStore {
 
   deleteWait(id: string): void {
     this.db.prepare('delete from agent_waits where id = ?').run(id);
+  }
+
+  /** Oldest first. */
+  loadAgentMessages(): AgentMessage[] {
+    const rows = this.db.prepare('select message from agent_messages').all() as { message: string }[];
+    return rows.map((r) => JSON.parse(r.message) as AgentMessage).sort((a, b) => a.at.localeCompare(b.at));
+  }
+
+  saveAgentMessage(m: AgentMessage): void {
+    this.db
+      .prepare(
+        'insert into agent_messages (id, agent_id, message) values (?, ?, ?) ' +
+          'on conflict(id) do update set agent_id = excluded.agent_id, message = excluded.message',
+      )
+      .run(m.id, m.agentId, JSON.stringify(m));
+  }
+
+  deleteAgentMessage(id: string): void {
+    this.db.prepare('delete from agent_messages where id = ?').run(id);
   }
 
   /** Kinds of call a session's owner has said may run without asking again. */
