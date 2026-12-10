@@ -232,7 +232,7 @@ describe('messages to an agent', () => {
     ]);
   });
 
-  it('resending a lost message sends it again and drops the old one', async () => {
+  it('resending a lost message sends it again and keeps the old one marked resent', async () => {
     await start();
     const agent = await launch();
     const old = await engine!.messageAgent(agent.id, 'Usa el reloj');
@@ -244,7 +244,7 @@ describe('messages to an agent', () => {
     expect(client.received[0]!.text).toBe('Usa el reloj');
     expect(again).toMatchObject({ agentId: agent.id, text: 'Usa el reloj', state: 'delivered' });
     expect(again.id).not.toBe(old.id);
-    expect(engine!.agentMessages()).toEqual([again]);
+    expect(engine!.agentMessages()).toEqual([{ ...old, state: 'resent' }, again]);
   });
 
   it('refuses a retired agent, one with no session, a blank message and resending one that arrived', async () => {

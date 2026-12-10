@@ -3,7 +3,7 @@ import { access, realpath, stat } from 'node:fs/promises';
 import { basename, isAbsolute, join, resolve } from 'node:path';
 import { existsSync, readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
-import { type ApprovalDecision, type DeskPr, type PrDeskState, type SessionState, type DeliveryMode, type MessageOrigin, type RunnerEvent, type RunState, type SessionSummary, type TranscriptEntry, type UpdateCheck, type ModelChoice, type AccountUsage, type SessionFailure, type NewSessionModel, type RelaySettings, type MeetingReminder, type MeetingsState, type ConnectionsState, type Agent, type AgentMessage, type AgentWait, type QueuedMessage, type IssuesState } from '@relay/shared';
+import { type ApprovalDecision, type DeskPr, type PrDeskState, type SessionState, type DeliveryMode, type MessageOrigin, type RunnerEvent, type RunState, type SessionSummary, type TranscriptEntry, type UpdateCheck, type ModelChoice, type AccountUsage, type SessionFailure, type NewSessionModel, type RelaySettings, type MeetingReminder, type MeetingsState, type ConnectionsState, type Agent, type AgentMessage, type AgentWait, type QueuedMessage, type IssuesState, type LiveEntry } from '@relay/shared';
 import { MeetingWatcher, type ReadCalendar } from './meetings/meeting-watcher';
 import { ApprovalQueue } from './approvals/approval-queue';
 import { QuestionQueue } from './questions/question-queue';
@@ -496,13 +496,12 @@ export class RelayEngine {
     return this.putAgentMessage({ ...message, state: 'delivered', sendId });
   }
 
-  /** Sends a lost message again as a new one, and forgets the lost one. */
+  /** Sends a lost message again as a new one, and marks the lost one resent. */
   async resendAgentMessage(messageId: string): Promise<AgentMessage> {
     const lost = this.store.loadAgentMessages().find((m) => m.id === messageId);
     if (lost?.state !== 'lost') throw new Error('Solo se reenvía un mensaje que no le llegó');
     const message = await this.messageAgent(lost.agentId, lost.text);
-    this.store.deleteAgentMessage(lost.id);
-    this.emitAgentMessages();
+    this.putAgentMessage({ ...lost, state: 'resent' });
     return message;
   }
 
@@ -840,6 +839,10 @@ export class RelayEngine {
       // always asked for, so a new session never inherits whatever a past /model command saved
       model,
     });
+    // what the runner says before it has an id, the first prompt among it, is published once it is wired
+    const early: LiveEntry[] = [];
+    const hold = (entry: LiveEntry) => early.push(entry);
+    runner.on('entry', hold);
     let sessionId: string;
     try {
       sessionId = await new Promise<string>((resolveId, reject) => {
@@ -855,6 +858,8 @@ export class RelayEngine {
           runner.rekey(id);
           req.onSessionId?.(id);
           this.wire(runner, { id, title: req.prompt.trim().slice(0, NEW_TITLE_MAX), branch: req.branch ?? null });
+          runner.off('entry', hold);
+          for (const entry of early) this.publish({ type: 'entry', sessionId: id, entry });
           done(null, id);
         };
         const onState = (state: SessionState, error: string | null) => {
@@ -1006,7 +1011,7 @@ export class RelayEngine {
           isMeta: false,
           blocks: [],
           origin: null,
-          notice: 'You stopped this turn.',
+          notice: 'Se paró este turno.',
         },
       });
     });

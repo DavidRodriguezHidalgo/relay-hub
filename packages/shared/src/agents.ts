@@ -40,13 +40,14 @@ export type AgentWait =
 
 /**
  * Something the user said to an agent. `waiting` sits behind the agent's turn in its session's queue
- * under `sendId`; `lost` never reached it, because the run ended or the app quit first.
+ * under `sendId`; `lost` never reached it, because the run ended or the app quit first; `resent` is a lost
+ * one sent again as a new message.
  */
 export interface AgentMessage {
   id: string;
   agentId: string;
   text: string;
   at: string;
-  state: 'waiting' | 'delivered' | 'lost';
+  state: 'waiting' | 'delivered' | 'lost' | 'resent';
   sendId: string | null;
 }

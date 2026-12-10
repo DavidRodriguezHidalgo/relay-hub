@@ -98,7 +98,9 @@ export function AgentConversation({ agent, live, waits, messages, prs, api, onBa
           </p>
         )}
       </header>
-      {agent.sessionId === null ? (
+      {state === 'starting' ? (
+        <p className="conversation__empty">Arrancando…</p>
+      ) : agent.sessionId === null ? (
         <p className="conversation__empty">Este agente no llegó a tener sesión, así que no tiene conversación.</p>
       ) : (
         <Session agent={agent} sessionId={agent.sessionId} live={live} waits={mine} messages={messages} api={api} />
@@ -113,13 +115,17 @@ const rowAt = (r: Row) => Date.parse(r.kind === 'item' ? r.item.at : r.message.a
 
 /**
  * The conversation's items with your messages the engine still holds, waiting or lost: each marks the entry
- * it already has, or stands alone, placed by when you wrote it, while it has none.
+ * it already has, or stands alone, placed by when you wrote it, while it has none. A resent message's entry
+ * is dropped, since its new send carries the text.
  */
 function rowsOf(items: ConversationItem[], messages: AgentMessage[]): Row[] {
   // the runner's live entry for a send carries the send id as its uuid
   const sentAs = (m: AgentMessage, i: ConversationItem) => m.sendId !== null && i.kind === 'text' && i.id.startsWith(`${m.sendId}:`);
-  const held = messages.filter((m) => m.state !== 'delivered');
-  const rows: Row[] = items.map((item) => ({ kind: 'item', item, held: held.find((m) => sentAs(m, item)) }));
+  const held = messages.filter((m) => m.state === 'waiting' || m.state === 'lost');
+  const resent = messages.filter((m) => m.state === 'resent');
+  const rows: Row[] = items
+    .filter((item) => !resent.some((m) => sentAs(m, item)))
+    .map((item) => ({ kind: 'item', item, held: held.find((m) => sentAs(m, item)) }));
   const alone = held
     .filter((m) => !items.some((i) => sentAs(m, i)))
     .sort((a, b) => Date.parse(a.at) - Date.parse(b.at));

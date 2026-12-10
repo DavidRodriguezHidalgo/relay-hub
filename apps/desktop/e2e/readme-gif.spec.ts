@@ -1,5 +1,5 @@
 import { _electron as electron, test, type Page } from '@playwright/test';
-import { IPC, type Agent, type AgentWait, type AccountUsage, type CalendarEvent, type ModelChoice, type NewSessionModel } from '@relay/shared';
+import { IPC, type Agent, type AgentMessage, type AgentWait, type AccountUsage, type CalendarEvent, type ModelChoice, type NewSessionModel, type TranscriptEntry } from '@relay/shared';
 import { execFileSync } from 'node:child_process';
 import { mkdir, rm, writeFile } from 'node:fs/promises';
 import { delimiter, join, resolve } from 'node:path';
@@ -76,6 +76,26 @@ const waits: AgentWait[] = [
   },
 ];
 
+const entry = (uuid: string, role: TranscriptEntry['role'], blocks: TranscriptEntry['blocks']): TranscriptEntry => ({
+  uuid, role, blocks, timestamp: minutesFromNow(-10), isSidechain: false, isMeta: false,
+});
+
+// what each demo agent's conversation holds; none of it comes from a real session
+const conversations: Record<string, TranscriptEntry[]> = Object.fromEntries(
+  agents.map((a) => [
+    a.id,
+    [
+      entry(`${a.id}-1`, 'user', [{ kind: 'text', text: `Trabaja en ${a.key}: ${a.title}` }]),
+      entry(`${a.id}-2`, 'assistant', [
+        { kind: 'text', text: 'Miro primero cómo está hecho ahora.' },
+        { kind: 'tool_use', id: `${a.id}-t1`, name: 'Grep', input: { pattern: 'orders' } },
+      ]),
+      entry(`${a.id}-3`, 'user', [{ kind: 'tool_result', toolUseId: `${a.id}-t1`, text: 'src/orders/list.ts\nsrc/orders/page.ts', isError: false }]),
+      entry(`${a.id}-4`, 'assistant', [{ kind: 'text', text: 'Lo tengo localizado; sigo con el cambio.' }]),
+    ],
+  ]),
+);
+
 // titles the stub acli gives the issues a demo agent can be launched on
 const titles: Record<string, string> = { 'DEMO-5': 'Modo oscuro en el panel de ajustes', 'DEMO-6': 'Traducir los correos de bienvenida' };
 
@@ -113,15 +133,20 @@ const calendar: { access: 'granted'; events: CalendarEvent[] } = {
   ],
 };
 
-/** Floor → an agent → its question answered → a new agent on an issue → Ajustes › Conexiones. */
+/** Floor → an agent's conversation, its question answered there → a new agent on an issue → Ajustes › Conexiones. */
 async function walkThrough(page: Page): Promise<void> {
   const desk = page.getByRole('region', { name: 'Tu mesa' });
   const zone = page.getByRole('region', { name: 'Zona de agentes' });
   await page.waitForTimeout(2500);
   await zone.getByRole('button', { name: /DEMO-2/ }).click();
+  const conversation = page.getByRole('region', { name: 'Conversación de DEMO-2' });
+  await conversation.getByText('Lo tengo localizado; sigo con el cambio.').waitFor();
   await page.waitForTimeout(2000);
-  await desk.getByRole('button', { name: '50' }).click();
+  await conversation.getByRole('button', { name: '50' }).click();
   await page.waitForTimeout(2000);
+  await conversation.getByRole('button', { name: '← Oficina' }).click();
+  await desk.waitFor();
+  await page.waitForTimeout(1000);
   await zone.getByRole('button', { name: /Lanzar agente/ }).click();
   await page.getByText('Modo oscuro en el panel de ajustes').waitFor();
   await page.waitForTimeout(1500);
@@ -168,7 +193,7 @@ test('records the office walkthrough for the README', async () => {
   // and answering or launching only changes that demo state.
   await app.evaluate(
     ({ BrowserWindow, ipcMain }, demo) => {
-      let state = { agents: demo.agents, waits: demo.waits, messages: [] as never[] };
+      let state = { agents: demo.agents, waits: demo.waits, messages: [] as AgentMessage[] };
       const push = () => BrowserWindow.getAllWindows()[0]?.webContents.send(demo.ipc.agentsChanged, state);
       const answer = (channel: string, fn: (...args: never[]) => unknown) => {
         ipcMain.removeHandler(channel);
@@ -177,6 +202,20 @@ test('records the office walkthrough for the README', async () => {
       answer(demo.ipc.agents, () => state.agents);
       answer(demo.ipc.agentWaits, () => state.waits);
       answer(demo.ipc.agentMessages, () => state.messages);
+      answer(demo.ipc.agentConversation, (agentId: string) => demo.conversations[agentId] ?? []);
+      answer(demo.ipc.messageAgent, (agentId: string, text: string) => {
+        const message: AgentMessage = { id: `m${state.messages.length + 1}`, agentId, text, at: new Date().toISOString(), state: 'delivered', sendId: null };
+        state = { ...state, messages: [...state.messages, message] };
+        push();
+        return message;
+      });
+      answer(demo.ipc.resendAgentMessage, (id: string) => {
+        const lost = state.messages.find((m) => m.id === id)!;
+        const message: AgentMessage = { ...lost, id: `m${state.messages.length + 1}`, at: new Date().toISOString(), state: 'delivered' };
+        state = { ...state, messages: [...state.messages.map((m) => (m.id === id ? { ...m, state: 'resent' as const } : m)), message] };
+        push();
+        return message;
+      });
       answer(demo.ipc.accountUsage, () => demo.usage);
       answer(demo.ipc.availableModels, () => demo.models);
       answer(demo.ipc.newSessionModel, () => demo.newSessionModel);
@@ -206,7 +245,7 @@ test('records the office walkthrough for the README', async () => {
         return launched;
       });
     },
-    { agents, waits, usage, titles, models, newSessionModel, ipc: IPC },
+    { agents, waits, usage, titles, models, newSessionModel, conversations, ipc: IPC },
   );
   await page.reload();
   const floor = page.locator('.floor');

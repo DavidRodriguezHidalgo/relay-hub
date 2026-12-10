@@ -130,6 +130,24 @@ describe('AgentConversation list', () => {
     expect(a.resendAgentMessage).toHaveBeenCalledWith('m1');
   });
 
+  it('shows a resent message once, as the new send, not as its lost copy', async () => {
+    setup({
+      live: [live(text('send1', 'user', 'mira el test')), live(text('send2', 'user', 'mira el test'))],
+      messages: [message({ state: 'resent' }), message({ id: 'm2', state: 'waiting', sendId: 'send2' })],
+    });
+    expect(await screen.findAllByText('mira el test')).toHaveLength(1);
+    expect(screen.getByText('le llega cuando termine')).toBeInTheDocument();
+    expect(screen.queryByText('No le llegó')).not.toBeInTheDocument();
+  });
+
+  it('says a starting agent is starting, and has no box', () => {
+    const a = api();
+    setup({ agent: agentFixture({ state: 'starting', sessionId: null }), api: a });
+    expect(screen.getByText('Arrancando…')).toBeInTheDocument();
+    expect(screen.queryByText('Este agente no llegó a tener sesión, así que no tiene conversación.')).not.toBeInTheDocument();
+    expect(screen.queryByPlaceholderText('Escribe al agente…')).not.toBeInTheDocument();
+  });
+
   it('places a lost message by when it was written', async () => {
     const file = [text('f1', 'assistant', 'antes', '2026-12-10T10:00:00.000Z'), text('f2', 'assistant', 'después', '2026-12-10T10:00:02.000Z')];
     setup({ api: api(file), messages: [message({ state: 'lost' })] });

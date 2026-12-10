@@ -156,7 +156,8 @@ click the line for the full output or the change. The header has its state, its 
 when its CI is red, why it is stuck, and the buttons for what you can do with it. While it works,
 the conversation follows it live, and it does not move you while you read further up.
 
-**Writing to it.** The box at the bottom works whatever the agent is doing. A done, merged,
+**Writing to it.** The box at the bottom appears once the agent has started; until then the
+screen reads «Arrancando…». A done, merged,
 interrupted or stuck agent, or one that needs you, gets your message at once and goes back to
 work, in the same conversation and on the same branch. A working agent gets it when its turn ends;
 until then the message reads «le llega cuando termine». A message the session ended before
