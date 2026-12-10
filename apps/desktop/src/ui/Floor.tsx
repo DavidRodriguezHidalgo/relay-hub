@@ -63,7 +63,7 @@ export function Floor({ meetings, prs, approvals, sessions, onDecide, agents, wa
         {picking ? (
           <IssuePicker
             load={agentApi.issues}
-            activeKeys={agents.filter((a) => a.state !== 'retired').map((a) => a.issueKey)}
+            activeKeys={agents.filter((a) => a.state !== 'retired').map((a) => a.key)}
             onLaunch={async (key, note) => onSelectAgent((await agentApi.launchAgent(key, note)).id)}
             onClose={() => setPicking(false)}
           />

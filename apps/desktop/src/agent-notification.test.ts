@@ -4,7 +4,7 @@ import type { AgentEvent } from '@relay/engine';
 import { agentNotification } from './agent-notification';
 
 const agent = (patch: Partial<Agent> = {}): Agent => ({
-  id: 'a1', issueKey: 'FCT-1', issueTitle: 'Fix it', note: null, sessionId: 's1', cwd: null, branch: 'b', state: 'working',
+  id: 'a1', key: 'FCT-1', title: 'Fix it', task: { kind: 'issue' }, note: null, sessionId: 's1', cwd: null, branch: 'b', state: 'working',
   summary: null, pr: null, failure: null, createdAt: '2026-12-09T10:00:00.000Z', updatedAt: '2026-12-09T10:00:00.000Z', ...patch,
 });
 const event = (kind: AgentEvent['kind'], patch: Partial<Agent> = {}): AgentEvent => ({ kind, agent: agent(patch) });

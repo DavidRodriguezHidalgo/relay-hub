@@ -16,12 +16,13 @@ const gif = resolve(__dirname, '../../../docs/media/office.gif');
 
 const minutesFromNow = (m: number) => new Date(Date.now() + m * 60_000).toISOString();
 
-function agent(over: Partial<Agent> & Pick<Agent, 'id' | 'issueKey' | 'issueTitle' | 'state'>): Agent {
+function agent(over: Partial<Agent> & Pick<Agent, 'id' | 'key' | 'title' | 'state'>): Agent {
   return {
+    task: { kind: 'issue' },
     note: null,
     sessionId: `s-${over.id}`,
-    cwd: `${root}/home/code/shop-worktrees/${over.issueKey}`,
-    branch: over.issueKey.toLowerCase(),
+    cwd: `${root}/home/code/shop-worktrees/${over.key}`,
+    branch: over.key.toLowerCase(),
     summary: null,
     pr: null,
     failure: null,
@@ -32,12 +33,12 @@ function agent(over: Partial<Agent> & Pick<Agent, 'id' | 'issueKey' | 'issueTitl
 }
 
 const agents: Agent[] = [
-  agent({ id: 'a2', issueKey: 'DEMO-2', issueTitle: 'Paginar la lista de pedidos', state: 'needs-you' }),
-  agent({ id: 'a3', issueKey: 'DEMO-3', issueTitle: 'Exportar facturas a CSV', state: 'working' }),
+  agent({ id: 'a2', key: 'DEMO-2', title: 'Paginar la lista de pedidos', state: 'needs-you' }),
+  agent({ id: 'a3', key: 'DEMO-3', title: 'Exportar facturas a CSV', state: 'working' }),
   agent({
     id: 'a4',
-    issueKey: 'DEMO-4',
-    issueTitle: 'Validar el email al registrarse',
+    key: 'DEMO-4',
+    title: 'Validar el email al registrarse',
     state: 'done',
     summary: 'El registro rechaza los emails mal formados y lo explica junto al campo. Tests añadidos.',
     pr: { repo: 'demo/relay', number: 9, url: 'https://github.com/demo/relay/pull/9' },
@@ -45,8 +46,8 @@ const agents: Agent[] = [
   // the stub gh reports this PR with red CI
   agent({
     id: 'a12',
-    issueKey: 'DEMO-12',
-    issueTitle: 'Fix flaky login',
+    key: 'DEMO-12',
+    title: 'Fix flaky login',
     state: 'done',
     pr: { repo: 'demo/relay', number: 7, url: 'https://github.com/demo/relay/pull/7' },
   }),
@@ -190,8 +191,8 @@ test('records the office walkthrough for the README', async () => {
         const launched = {
           ...demo.agents[1]!,
           id: `a-${issueKey}`,
-          issueKey,
-          issueTitle: demo.titles[issueKey] ?? issueKey,
+          key: issueKey,
+          title: demo.titles[issueKey] ?? issueKey,
           note,
           state: 'starting' as const,
           sessionId: null,

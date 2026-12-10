@@ -386,11 +386,11 @@ export class RelayEngine {
     const repo = this.store.getMeta(AGENT_REPO_KEY);
     if (!repo) throw new Error('Elige en Ajustes el repo donde trabajan los agentes');
     // recorded before any await, so a second launch of the same issue is refused
-    const created = this.desk.create({ key: issueKey, summary: issueKey }, note, '');
+    const created = this.desk.create({ key: issueKey, title: issueKey, task: { kind: 'issue' } }, note, '');
     const { id, branch } = this.desk.update(created.id, { branch: agentBranch(issueKey, created.id) });
     try {
       const issue = await this.jira.issue(issueKey);
-      this.desk.update(id, { issueTitle: issue.summary });
+      this.desk.update(id, { title: issue.summary });
       const cwd = await this.worktrees.createWorktree((await this.worktrees.repoRoot(repo)) ?? repo, branch);
       this.desk.update(id, { cwd });
       await this.createSession({

@@ -426,7 +426,7 @@ describe('Settings › Agentes', () => {
 });
 
 describe('Settings › Agentes › retired folders', () => {
-  const retired = agentFixture({ id: 'r1', issueKey: 'FCT-7', issueTitle: 'Export CSV', state: 'retired', cwd: '/code/wt/fct-7' });
+  const retired = agentFixture({ id: 'r1', key: 'FCT-7', title: 'Export CSV', state: 'retired', cwd: '/code/wt/fct-7' });
 
   it('lists a retired agent with its folder and deletes nothing when the confirm is cancelled', async () => {
     const onDeleteAgentWorktree = vi.fn().mockResolvedValue(undefined);

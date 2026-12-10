@@ -138,7 +138,7 @@ describe('agent lifecycle', () => {
     await start();
     engine!.setAgentRepo(repo);
     const agent = await launch();
-    expect(agent).toMatchObject({ issueKey: 'FCT-1', issueTitle: 'Arreglar el PO', state: 'working', sessionId: 's-agent' });
+    expect(agent).toMatchObject({ key: 'FCT-1', title: 'Arreglar el PO', state: 'working', sessionId: 's-agent' });
     expect(agent.branch).toBe(`agent/fct-1-${agent.id.slice(0, 6)}`);
     expect(agent.cwd).toBe(join(`${repo}-worktrees`, agent.branch.replaceAll('/', '-')));
     expect(client.lastOpts).toMatchObject({ sessionId: null, cwd: agent.cwd });

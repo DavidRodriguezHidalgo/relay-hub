@@ -33,6 +33,6 @@ export { usageLevel, pressingWindow, usageSentence, resetWording, USAGE_NOTABLE,
 export type { CalendarEvent, Meeting, CalendarAccess, MeetingsState, MeetingReminder } from './meetings';
 export { clockTime, minutesUntil } from './meetings';
 export type { ConnectionCheck, ConnectionsState } from './connections';
-export type { Agent, AgentState, AgentWait } from './agents';
+export type { Agent, AgentState, AgentTask, AgentWait } from './agents';
 export type { IssuesState, JiraIssue, JiraIssueDetail } from './jira';
 export type { DeskPr, PrDeskState } from './prs';

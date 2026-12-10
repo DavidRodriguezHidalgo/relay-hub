@@ -31,9 +31,9 @@ export function AgentSeat({ agent, api, waits, prs }: Props) {
   // an agent waiting on you resumes when you answer; one without a session cannot be resumed
   const resumable = RESUME_STATES.includes(state) && agent.sessionId !== null;
   return (
-    <div className={`agent-seat floor__seat--${state}`} role="group" aria-label={`Agente ${agent.issueKey}`}>
+    <div className={`agent-seat floor__seat--${state}`} role="group" aria-label={`Agente ${agent.key}`}>
       <p className="meeting-room__title">
-        {agent.issueKey} · {agent.issueTitle}
+        {agent.key} · {agent.title}
       </p>
       <p className="floor__seat-state">{AGENT_STATE[state].label}</p>
       {agent.note && <p className="meeting-room__note">«{agent.note}»</p>}

@@ -71,14 +71,27 @@ describe('SessionStore', () => {
 });
 
 describe('SessionStore agents', () => {
-  const agent = { id: 'a1', issueKey: 'FCT-1', createdAt: '2026-12-09T10:00:00.000Z' } as unknown as import('@relay/shared').Agent;
+  const agent = { id: 'a1', key: 'FCT-1', createdAt: '2026-12-09T10:00:00.000Z' } as unknown as import('@relay/shared').Agent;
 
   it('round-trips agents oldest first and replaces by id', () => {
     const store = new SessionStore(':memory:');
     store.saveAgent({ ...agent, id: 'a2', createdAt: '2026-12-09T11:00:00.000Z' });
     store.saveAgent(agent);
-    store.saveAgent({ ...agent, issueKey: 'FCT-9' });
-    expect(store.loadAgents().map((a) => [a.id, a.issueKey])).toEqual([['a1', 'FCT-9'], ['a2', 'FCT-1']]);
+    store.saveAgent({ ...agent, key: 'FCT-9' });
+    expect(store.loadAgents().map((a) => [a.id, a.key])).toEqual([['a1', 'FCT-9'], ['a2', 'FCT-1']]);
+  });
+
+  it('reads an agent saved before tasks as an issue agent', () => {
+    const store = new SessionStore(':memory:');
+    const raw = { id: 'a1', issueKey: 'FCT-1', issueTitle: 'T', createdAt: '2026-12-09T10:00:00.000Z' };
+    (store as unknown as { db: { prepare(sql: string): { run(...a: unknown[]): void } } }).db
+      .prepare('insert into agents (id, agent) values (?, ?)')
+      .run('a1', JSON.stringify(raw));
+    const [loaded] = store.loadAgents();
+    expect(loaded).toMatchObject({ key: 'FCT-1', title: 'T', task: { kind: 'issue' } });
+    expect(loaded).not.toHaveProperty('issueKey');
+    expect(loaded).not.toHaveProperty('issueTitle');
+    store.close();
   });
 
   it('round-trips and deletes waits', () => {

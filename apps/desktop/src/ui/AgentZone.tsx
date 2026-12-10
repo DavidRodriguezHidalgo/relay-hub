@@ -22,14 +22,14 @@ export function AgentZone({ agents, focusedId, prs, onLaunch, onSelect }: Props)
             type="button"
             className={`floor__seat floor__seat--${a.state}`}
             aria-pressed={a.id === focusedId}
-            title={a.issueTitle}
+            title={a.title}
             onClick={() => onSelect(a.id)}
           >
             <span className="floor__seat-icon" aria-hidden="true">
               {AGENT_STATE[a.state].icon}
             </span>
-            <span className="floor__seat-key">{a.issueKey}</span>
-            <span className="floor__seat-title">{a.issueTitle}</span>
+            <span className="floor__seat-key">{a.key}</span>
+            <span className="floor__seat-title">{a.title}</span>
             <span className="floor__seat-state">{AGENT_STATE[a.state].label}</span>
             {agentCiFailed(a, prs) && <span className="floor__seat-ci">CI rojo</span>}
           </button>
