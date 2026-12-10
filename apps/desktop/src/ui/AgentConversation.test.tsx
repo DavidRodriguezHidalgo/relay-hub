@@ -121,6 +121,15 @@ describe('AgentConversation list', () => {
     expect(a.resendAgentMessage).toHaveBeenCalledWith('m1');
   });
 
+  it('marks a lost message on its live entry, once', async () => {
+    const a = api();
+    setup({ api: a, live: [live(text('send1', 'user', 'mira el test'))], messages: [message({ state: 'lost' })] });
+    expect(await screen.findAllByText('mira el test')).toHaveLength(1);
+    expect(screen.getByText('No le llegó')).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Reenviar' }));
+    expect(a.resendAgentMessage).toHaveBeenCalledWith('m1');
+  });
+
   it('places a lost message by when it was written', async () => {
     const file = [text('f1', 'assistant', 'antes', '2026-12-10T10:00:00.000Z'), text('f2', 'assistant', 'después', '2026-12-10T10:00:02.000Z')];
     setup({ api: api(file), messages: [message({ state: 'lost' })] });

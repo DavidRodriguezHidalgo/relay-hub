@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState } from 'react';
+import { useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import type { Agent, AgentMessage, AgentWait, DeskPr, LiveEntry, RelayApi } from '@relay/shared';
 import { AGENT_STATE, RESUME_STATES, RETIRE_STATES, agentCiFailed, deleteFolderQuestion } from './agentStates';
 import { conversationItems, type ConversationItem } from './conversationItems';
@@ -107,21 +107,21 @@ export function AgentConversation({ agent, live, waits, messages, prs, api, onBa
   );
 }
 
-type Row = { kind: 'item'; item: ConversationItem; waiting: boolean } | { kind: 'message'; message: AgentMessage };
+type Row = { kind: 'item'; item: ConversationItem; held: AgentMessage | undefined } | { kind: 'message'; message: AgentMessage };
 
 const rowAt = (r: Row) => Date.parse(r.kind === 'item' ? r.item.at : r.message.at);
 
 /**
- * The conversation's items with your messages the engine still holds: a waiting one marks the entry it
- * already has, or stands alone until it has one; a lost one stands alone, placed by when you wrote it.
+ * The conversation's items with your messages the engine still holds, waiting or lost: each marks the entry
+ * it already has, or stands alone, placed by when you wrote it, while it has none.
  */
 function rowsOf(items: ConversationItem[], messages: AgentMessage[]): Row[] {
   // the runner's live entry for a send carries the send id as its uuid
   const sentAs = (m: AgentMessage, i: ConversationItem) => m.sendId !== null && i.kind === 'text' && i.id.startsWith(`${m.sendId}:`);
-  const waiting = messages.filter((m) => m.state === 'waiting');
-  const rows: Row[] = items.map((item) => ({ kind: 'item', item, waiting: waiting.some((m) => sentAs(m, item)) }));
-  const alone = messages
-    .filter((m) => m.state === 'lost' || (m.state === 'waiting' && !items.some((i) => sentAs(m, i))))
+  const held = messages.filter((m) => m.state !== 'delivered');
+  const rows: Row[] = items.map((item) => ({ kind: 'item', item, held: held.find((m) => sentAs(m, item)) }));
+  const alone = held
+    .filter((m) => !items.some((i) => sentAs(m, i)))
     .sort((a, b) => Date.parse(a.at) - Date.parse(b.at));
   for (const message of alone) {
     const at = Date.parse(message.at);
@@ -168,17 +168,12 @@ function Session({ agent, sessionId, live, waits, messages, api }: SessionProps)
           r.kind === 'message' ? (
             <li key={`m:${r.message.id}`} className="conversation__text conversation__text--user">
               <p className="conversation__body">{r.message.text}</p>
-              {r.message.state === 'waiting' ? (
-                <p className="conversation__mark">le llega cuando termine</p>
-              ) : (
-                <p className="conversation__mark conversation__mark--lost">
-                  No le llegó
-                  {!retired && <Resend id={r.message.id} resend={api.resendAgentMessage} />}
-                </p>
-              )}
+              <Mark message={r.message} retired={retired} resend={api.resendAgentMessage} />
             </li>
           ) : (
-            <Item key={r.item.id} item={r.item} waiting={r.waiting} />
+            <Item key={r.item.id} item={r.item}>
+              {r.held && <Mark message={r.held} retired={retired} resend={api.resendAgentMessage} />}
+            </Item>
           ),
         )}
         {waits.length > 0 && (
@@ -192,13 +187,24 @@ function Session({ agent, sessionId, live, waits, messages, api }: SessionProps)
   );
 }
 
-function Item({ item, waiting }: { item: ConversationItem; waiting: boolean }) {
+/** How far a message you wrote got: waiting for the agent's turn, or lost with a way to send it again. */
+function Mark({ message, retired, resend }: { message: AgentMessage; retired: boolean; resend: RelayApi['resendAgentMessage'] }) {
+  if (message.state === 'waiting') return <p className="conversation__mark">le llega cuando termine</p>;
+  return (
+    <p className="conversation__mark conversation__mark--lost">
+      No le llegó
+      {!retired && <Resend id={message.id} resend={resend} />}
+    </p>
+  );
+}
+
+function Item({ item, children }: { item: ConversationItem; children?: ReactNode }) {
   if (item.kind === 'notice') return <li className="conversation__notice">{item.text}</li>;
   if (item.kind === 'action') return <Action item={item} />;
   return (
     <li className={`conversation__text conversation__text--${item.role}`}>
       <p className="conversation__body">{item.text}</p>
-      {waiting && <p className="conversation__mark">le llega cuando termine</p>}
+      {children}
     </li>
   );
 }
