@@ -20,7 +20,7 @@ interface Props {
   onSelectAgent: (id: string) => void;
   agentApi: Pick<
     RelayApi,
-    'issues' | 'launchAgent' | 'feedback' | 'resumeAgent' | 'answerAgentWait' | 'retireAgent' | 'deleteAgentWorktree'
+    'issues' | 'launchAgent' | 'launchPrAgent' | 'launchBriefAgent' | 'feedback' | 'resumeAgent' | 'answerAgentWait' | 'retireAgent' | 'deleteAgentWorktree'
   >;
 }
 
@@ -47,7 +47,12 @@ export function Floor({ meetings, prs, approvals, sessions, onDecide, agents, wa
         {sessionApprovals.length === 0 && waits.length === 0 && deskPrs.length === 0 && !prs?.error && <p className="meeting-room__note">Nada pendiente</p>}
         {waits.length > 0 && <DeskWaits waits={waits} agents={agents} answer={agentApi.answerAgentWait} onSelect={select} />}
         <ApprovalsDrawer approvals={sessionApprovals} sessions={sessions} onDecide={onDecide} />
-        <DeskPrs state={prs} />
+        <DeskPrs
+          state={prs}
+          agents={agents}
+          onFix={async (pr) => select((await agentApi.launchPrAgent(pr.repo, pr.number)).id)}
+          onSelectAgent={select}
+        />
       </section>
       <section className="floor__room floor__room--wide" aria-label="Zona de agentes">
         <h2 className="floor__heading">
@@ -65,6 +70,7 @@ export function Floor({ meetings, prs, approvals, sessions, onDecide, agents, wa
             load={agentApi.issues}
             activeKeys={agents.filter((a) => a.state !== 'retired').map((a) => a.key)}
             onLaunch={async (key, note) => onSelectAgent((await agentApi.launchAgent(key, note)).id)}
+            onLaunchBrief={async (text) => onSelectAgent((await agentApi.launchBriefAgent(text)).id)}
             onClose={() => setPicking(false)}
           />
         ) : (

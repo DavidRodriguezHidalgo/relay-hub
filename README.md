@@ -18,16 +18,18 @@ quiet while there is time, then lights up with a countdown when the meeting is a
 Timed events you have not declined count; all-day events do not. The calendar is read every
 minute, so a moved meeting shows up as soon as your Mac has synced it.
 
-**Tu mesa** (your desk) holds everything waiting on you: pull requests of yours with red CI,
-reviews someone asked you for, and the questions and permission requests of your agents. You
-answer a question or a permission right there; a PR opens on GitHub. Two limits: a review asked
+**Tu mesa** (your desk) holds everything waiting on you: all your open pull requests with their CI state (red, running
+or green), reviews someone asked you for, and the questions and permission requests of your
+agents. You answer a question or a permission right there; a PR opens on GitHub. A red PR has
+an **Arreglar con agente** button that starts an agent on its branch to fix the CI (or **Ver
+agente** when one is already on it); a PR from a fork cannot be fixed this way. Two limits: a review asked
 of one of your teams, rather than of you, is not listed; and a red check counts only if the
 repository requires it to merge, or any red check counts when none of its checks is a required one.
 
 **Zona de agentes** (the agents' area) has a seat per agent, with its Jira issue and what it is
 doing: starting, working, needs you, done, stuck, interrupted or merged. Click a seat to see the
 agent's summary, its PR and what you can do with it. The **＋** seat lists your open Jira issues
-to launch a new one. See [How agents work](#how-agents-work).
+to launch a new one, or lets you write a brief and launch an agent without an issue. See [How agents work](#how-agents-work).
 
 Relay also lives in the menu bar, with the time and title of your next meeting beside its icon.
 Closing the window does not quit it, so reminders still arrive.

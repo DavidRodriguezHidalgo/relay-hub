@@ -46,6 +46,7 @@ test('Tu mesa shows the PR with red CI', async () => {
   await expect(desk.getByText('CI rojo')).toBeVisible({ timeout: 15_000 });
   await expect(desk.getByRole('link', { name: /demo\/relay#7 DEMO-12 Fix flaky login/ })).toBeVisible();
   await expect(desk.getByText(/CI \/ test/)).toBeVisible();
+  await expect(desk.getByRole('button', { name: 'Arreglar con agente' })).toBeVisible();
   await app.close();
 });
 
