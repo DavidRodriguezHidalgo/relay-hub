@@ -72,15 +72,37 @@ describe('DeskPrs', () => {
 
   it('shows the agent already on a red PR', async () => {
     const onSelectAgent = vi.fn();
-    const agent = agentFixture({ task: { kind: 'pr', repo: 'demo/relay', number: 7, headRefName: 'feat/x' } });
+    const agent = agentFixture({ task: { kind: 'pr', repo: 'demo/relay', number: 7, headRefName: 'feat/x' }, pr: { repo: 'demo/relay', number: 7, url: red.url } });
     render(<DeskPrs state={state({ prs: [red] })} agents={[agent]} onFix={vi.fn()} onSelectAgent={onSelectAgent} />);
     expect(screen.queryByRole('button', { name: 'Arreglar con agente' })).toBeNull();
     await userEvent.click(screen.getByRole('button', { name: 'Ver agente' }));
     expect(onSelectAgent).toHaveBeenCalledWith('ag1');
   });
 
+  it('shows the issue agent that opened a red PR', async () => {
+    const onSelectAgent = vi.fn();
+    const agent = agentFixture({ pr: { repo: 'Demo/Relay', number: 7, url: red.url } });
+    render(<DeskPrs state={state({ prs: [red] })} agents={[agent]} onFix={vi.fn()} onSelectAgent={onSelectAgent} />);
+    expect(screen.queryByRole('button', { name: 'Arreglar con agente' })).toBeNull();
+    await userEvent.click(screen.getByRole('button', { name: 'Ver agente' }));
+    expect(onSelectAgent).toHaveBeenCalledWith('ag1');
+  });
+
+  it('shows the agent on a PR whatever its CI state', () => {
+    const agent = agentFixture({ pr: { repo: 'demo/relay', number: 10, url: passing.url } });
+    render(<DeskPrs state={state({ prs: [passing] })} agents={[agent]} onFix={vi.fn()} onSelectAgent={vi.fn()} />);
+    expect(screen.getByRole('button', { name: 'Ver agente' })).toBeInTheDocument();
+  });
+
+  it('shows the agent on a fork PR instead of the fork note', () => {
+    const agent = agentFixture({ pr: { repo: 'demo/relay', number: 7, url: red.url } });
+    render(<DeskPrs state={state({ prs: [{ ...red, crossRepository: true }] })} agents={[agent]} onFix={vi.fn()} onSelectAgent={vi.fn()} />);
+    expect(screen.getByRole('button', { name: 'Ver agente' })).toBeInTheDocument();
+    expect(screen.queryByText('PR desde un fork')).toBeNull();
+  });
+
   it('offers the fix again once the agent is retired', () => {
-    const agent = agentFixture({ state: 'retired', task: { kind: 'pr', repo: 'demo/relay', number: 7, headRefName: 'feat/x' } });
+    const agent = agentFixture({ state: 'retired', task: { kind: 'pr', repo: 'demo/relay', number: 7, headRefName: 'feat/x' }, pr: { repo: 'demo/relay', number: 7, url: red.url } });
     render(<DeskPrs state={state({ prs: [red] })} agents={[agent]} onFix={vi.fn()} onSelectAgent={vi.fn()} />);
     expect(screen.getByRole('button', { name: 'Arreglar con agente' })).toBeInTheDocument();
   });

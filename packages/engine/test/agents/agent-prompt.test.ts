@@ -38,6 +38,10 @@ describe('briefPrompt', () => {
     for (const s of ['Mira este error de Sentry', 'informe', 'AskUserQuestion']) expect(p).toContain(s);
     expect(p).toMatch(/[Nn]o hagas commits/);
   });
+
+  it('says what to do once asked for the fix: commit, push its branch and open a draft PR', () => {
+    expect(briefPrompt('x')).toMatch(/Cuando te pida el arreglo.*commit.*empuja tu rama.*`gh pr create --draft`/s);
+  });
 });
 
 describe('agentBranch', () => {

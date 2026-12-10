@@ -56,6 +56,7 @@ export function briefPrompt(text: string): string {
     '',
     'Investígalo y entrégame un informe: la causa, dónde pasa y cómo se arreglaría.',
     'No hagas commits, ni push, ni abras un PR hasta que te lo pida.',
+    'Cuando te pida el arreglo, haz commit, empuja tu rama y abre un PR en borrador con `gh pr create --draft`.',
     'Si no sabes cómo seguir, pregúntame con la herramienta de preguntas (AskUserQuestion) en lugar de suponer.',
   ].join('\n');
 }

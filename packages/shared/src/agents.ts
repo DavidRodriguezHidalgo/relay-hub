@@ -27,6 +27,12 @@ export interface Agent {
   updatedAt: string;
 }
 
+/** The live agent on pull request `repo#number`, whatever it was started on; repo names compare case-insensitively. */
+export function agentOnPr(agents: readonly Agent[], repo: string, number: number): Agent | null {
+  const r = repo.toLowerCase();
+  return agents.find((a) => a.state !== 'retired' && a.pr?.number === number && a.pr.repo.toLowerCase() === r) ?? null;
+}
+
 /** What an agent is blocked on; the wait is keyed by the question or approval id. */
 export type AgentWait =
   | { kind: 'question'; agentId: string; question: PendingQuestion }

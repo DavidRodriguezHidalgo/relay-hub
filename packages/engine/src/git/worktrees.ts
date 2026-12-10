@@ -64,13 +64,13 @@ async function addWorktree(root: string, dir: string, args: string[], branch: st
   }
 }
 
-/** `owner/name` of a GitHub remote URL (https, scp-style or ssh://), null for anything else. */
+/** `owner/name` of a remote URL (https, scp-style or ssh://) on any host, null for anything else. */
 export function repoFromRemoteUrl(url: string): string | null {
   const m = /^(?:https:\/\/[^/]+\/|ssh:\/\/[^/]+\/|[^/@\s]+@[^:/\s]+:)([^/\s]+)\/([^/\s]+?)(?:\.git)?\/?$/.exec(url.trim());
   return m ? `${m[1]}/${m[2]}` : null;
 }
 
-/** `owner/name` of the repo behind origin; null without an origin or when it is not a GitHub-style URL. */
+/** `owner/name` of the repo behind origin; null without an origin or when its URL is not `owner/name` on a host. */
 export async function originRepo(root: string): Promise<string | null> {
   const url = await git(root, ['remote', 'get-url', 'origin']).catch(() => null);
   return url === null ? null : repoFromRemoteUrl(url);

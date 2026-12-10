@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { agentOnPr } from '@relay/shared';
 import type { Agent, DeskPr, PrDeskState } from '@relay/shared';
 
 const BADGES: Record<DeskPr['kind'], string> = {
@@ -40,7 +41,7 @@ export function DeskPrs({ state, agents, onFix, onSelectAgent }: Props) {
   return (
     <div className="desk-prs">
       {state.prs.map((p) => {
-        const agent = agents.find((a) => a.state !== 'retired' && a.task.kind === 'pr' && a.task.repo === p.repo && a.task.number === p.number);
+        const agent = p.kind === 'review-requested' ? null : agentOnPr(agents, p.repo, p.number);
         return (
           <div key={p.url} className={`desk-prs__item desk-prs__item--${p.kind}`}>
             <span className="desk-prs__badge">{BADGES[p.kind]}</span>
@@ -51,18 +52,17 @@ export function DeskPrs({ state, agents, onFix, onSelectAgent }: Props) {
             {p.kind === 'ci-failed' && p.failingChecks.length > 0 && (
               <span className="meeting-room__note">Falla: {p.failingChecks.join(', ')}</span>
             )}
-            {p.kind === 'ci-failed' &&
-              (agent ? (
-                <button type="button" onClick={() => onSelectAgent(agent.id)}>
-                  Ver agente
-                </button>
-              ) : p.crossRepository ? (
-                <span className="meeting-room__note">PR desde un fork</span>
-              ) : (
-                <button type="button" disabled={fixing === p.url} onClick={() => void fix(p)}>
-                  Arreglar con agente
-                </button>
-              ))}
+            {agent ? (
+              <button type="button" onClick={() => onSelectAgent(agent.id)}>
+                Ver agente
+              </button>
+            ) : p.kind !== 'ci-failed' ? null : p.crossRepository ? (
+              <span className="meeting-room__note">PR desde un fork</span>
+            ) : (
+              <button type="button" disabled={fixing === p.url} onClick={() => void fix(p)}>
+                Arreglar con agente
+              </button>
+            )}
             {errors[p.url] && (
               <p role="alert" className="error">
                 {errors[p.url]}

@@ -29,7 +29,7 @@ import { accountUsageFrom } from './usage/account-usage';
 import { describeFailure } from './failures/classify';
 import { claudeDefaultModel, claudeSettingsPath } from './models/default-model';
 import { newSessionModel as resolveNewSessionModel } from './models/new-session-model';
-import { modelInEffect } from '@relay/shared';
+import { agentOnPr, modelInEffect } from '@relay/shared';
 
 /** A transcript written more recently than this is assumed to have another writer. */
 const BUSY_WINDOW_MS = 15_000;
@@ -408,6 +408,7 @@ export class RelayEngine {
     if (origin?.toLowerCase() !== repo.toLowerCase()) {
       throw new Error(`Este PR es de ${repo}; los agentes trabajan en ${origin ?? 'un repo sin origin en GitHub'}`);
     }
+    if (agentOnPr(this.desk.list(), repo, number)) throw new Error(`${repo}#${number} ya tiene un agente`);
     const task = { kind: 'pr' as const, repo, number, headRefName: pr.headRefName };
     const created = this.desk.create({ key: `${repo}#${number}`, title: pr.title, task }, null, '');
     const agent = this.desk.update(created.id, {

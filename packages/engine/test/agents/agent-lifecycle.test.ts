@@ -62,7 +62,7 @@ describe('agent lifecycle', () => {
     await rm(root, { recursive: true, force: true });
   });
 
-  async function start(opts: { agentPrPollMs?: number; fresh?: boolean } = {}) {
+  async function start(opts: { agentPrPollMs?: number; fresh?: boolean; origin?: string } = {}) {
     if (opts.fresh !== false) {
       root = await realpath(await mkdtemp(join(tmpdir(), 'relay-agents-')));
       repo = join(root, 'repo');
@@ -90,7 +90,7 @@ describe('agent lifecycle', () => {
           await mkdir(dir, { recursive: true });
           return dir;
         },
-        originRepo: async () => 'org/repo',
+        originRepo: async () => opts.origin ?? 'org/repo',
         removeWorktree,
       },
       agentPrPollMs: opts.agentPrPollMs,
@@ -570,6 +570,26 @@ describe('agent lifecycle', () => {
     const before = engine!.agents();
     await expect(engine!.launchPrAgent('org/repo', 7)).rejects.toThrow('org/repo#7 ya tiene un agente');
     expect(engine!.agents()).toEqual(before);
+  });
+
+  it('refuses a PR agent on the PR an issue agent opened', async () => {
+    await start();
+    engine!.setAgentRepo(repo);
+    await launch();
+    gh.found = PR;
+    client.assistant('m1', 'PR abierto.');
+    client.result();
+    await until(() => engine!.agents()[0]!.pr !== null, 'the issue agent to have its PR');
+    const before = engine!.agents();
+    await expect(engine!.launchPrAgent('Org/Repo', 7)).rejects.toThrow('Org/Repo#7 ya tiene un agente');
+    expect(engine!.agents()).toEqual(before);
+  });
+
+  it('launches a PR agent when origin differs only in case', async () => {
+    await start({ origin: 'Org/Repo' });
+    engine!.setAgentRepo(repo);
+    const agent = await launchWith(() => engine!.launchPrAgent('org/repo', 7));
+    expect(agent).toMatchObject({ key: 'org/repo#7', state: 'working' });
   });
 
   it('marks a PR agent done when its turn ends without a question', async () => {

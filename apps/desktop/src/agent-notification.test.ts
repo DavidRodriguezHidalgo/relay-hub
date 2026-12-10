@@ -45,4 +45,9 @@ describe('agentNotification', () => {
     const failure = { kind: 'crash' as const, message: 'Se cayó', at: '' };
     expect(agentNotification(event('stuck', { failure }), [])).toEqual({ title: 'FCT-1 se ha atascado', body: 'Se cayó' });
   });
+
+  it('names a brief agent by its title', () => {
+    const e = event('needs-you', { key: 'Encargo', title: 'Mira el error de Sentry', task: { kind: 'brief', text: 'Mira el error de Sentry' } });
+    expect(agentNotification(e, []).title).toBe('Mira el error de Sentry te necesita');
+  });
 });
