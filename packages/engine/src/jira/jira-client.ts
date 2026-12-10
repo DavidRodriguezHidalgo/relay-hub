@@ -9,9 +9,22 @@ const ASSIGNED_JQL = 'assignee = currentUser() AND statusCategory != Done ORDER 
 /** Runs `acli` with the given arguments and returns its stdout. */
 export type RunAcli = (args: string[]) => Promise<string>;
 
+const TIMEOUT_MS = 20_000;
+
+/** What went wrong when running acli: a timeout, the error it wrote, or the process error. */
+export function acliFailure(err: Error & { killed?: boolean; stderr?: string }): string {
+  if (err.killed) return `acli no respondió en ${TIMEOUT_MS / 1000} s`;
+  const written = (err.stderr ?? '').trim().replace(/^✗\s*Error:\s*/, '');
+  return written || err.message;
+}
+
 const defaultRun: RunAcli = async (args) => {
-  const { stdout } = await exec('acli', args, { timeout: 20_000, maxBuffer: 10 * 1024 * 1024 });
-  return stdout;
+  try {
+    const { stdout } = await exec('acli', args, { timeout: TIMEOUT_MS, maxBuffer: 10 * 1024 * 1024 });
+    return stdout;
+  } catch (err) {
+    throw err instanceof Error ? new Error(acliFailure(err)) : err;
+  }
 };
 
 type AdfNode = { type?: string; text?: string; content?: AdfNode[] };
