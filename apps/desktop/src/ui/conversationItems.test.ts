@@ -1,0 +1,91 @@
+import { describe, expect, it } from 'vitest';
+import type { LiveEntry, TranscriptBlock, TranscriptEntry } from '@relay/shared';
+import { actionLine, conversationItems, mergeEntries } from './conversationItems';
+
+let n = 0;
+const entry = (role: 'user' | 'assistant', blocks: TranscriptBlock[], over: Partial<TranscriptEntry> = {}): TranscriptEntry => ({
+  uuid: `u${++n}`,
+  role,
+  timestamp: '2026-01-01T10:00:00Z',
+  isSidechain: false,
+  isMeta: false,
+  blocks,
+  ...over,
+});
+
+describe('conversationItems', () => {
+  it('pairs each action with its result in one item', () => {
+    const items = conversationItems([
+      entry('assistant', [{ kind: 'tool_use', id: 't1', name: 'Bash', input: { command: 'pnpm test login' } }]),
+      entry('user', [{ kind: 'tool_result', toolUseId: 't1', text: ' FAIL x\n Tests  1 failed\n', isError: false }]),
+    ]);
+    expect(items).toEqual([
+      expect.objectContaining({ kind: 'action', line: '$ pnpm test login', result: 'Tests  1 failed', detail: ' FAIL x\n Tests  1 failed\n' }),
+    ]);
+  });
+
+  it('uses the first line of an error result', () => {
+    const [a] = conversationItems([
+      entry('assistant', [{ kind: 'tool_use', id: 't1', name: 'Read', input: { file_path: '/a' } }]),
+      entry('user', [{ kind: 'tool_result', toolUseId: 't1', text: 'No such file\nmore', isError: true }]),
+    ]);
+    expect(a).toMatchObject({ isError: true, result: 'No such file' });
+  });
+
+  it('an action still running has no result', () => {
+    const [a] = conversationItems([entry('assistant', [{ kind: 'tool_use', id: 't1', name: 'Bash', input: { command: 'ls' } }])]);
+    expect(a).toMatchObject({ result: null, isError: false, detail: '' });
+  });
+
+  it('drops thinking, meta and sidechain entries', () => {
+    const items = conversationItems([
+      entry('assistant', [{ kind: 'thinking' }]),
+      entry('user', [{ kind: 'text', text: 'meta' }], { isMeta: true }),
+      entry('assistant', [{ kind: 'text', text: 'side' }], { isSidechain: true }),
+      entry('assistant', [{ kind: 'text', text: 'hola' }]),
+    ]);
+    expect(items).toEqual([expect.objectContaining({ kind: 'text', role: 'assistant', text: 'hola' })]);
+  });
+
+  it('shows a notice and a user entry that only carries results as nothing of its own', () => {
+    const items = conversationItems([
+      { ...entry('assistant', []), notice: 'Detenido' },
+      entry('user', [{ kind: 'tool_result', toolUseId: 'x', text: 'r', isError: false }]),
+    ]);
+    expect(items).toEqual([expect.objectContaining({ kind: 'notice', text: 'Detenido' })]);
+  });
+});
+
+describe('actionLine', () => {
+  it('describes each tool', () => {
+    expect(actionLine('Edit', { file_path: 'a.ts', new_string: 'x\ny', old_string: 'z' })).toBe('Editado a.ts · +2 −1');
+    expect(actionLine('Write', { file_path: 'a.ts' })).toBe('Escrito a.ts');
+    expect(actionLine('Read', { file_path: 'a.ts' })).toBe('Leído a.ts');
+    expect(actionLine('Grep', { pattern: 'foo' })).toBe('Buscado «foo»');
+    expect(actionLine('Glob', { pattern: '*.ts' })).toBe('Buscado «*.ts»');
+    expect(actionLine('AskUserQuestion', { questions: [{ question: '¿Cuál?', header: 'h', options: [], multiSelect: false }] })).toBe('Preguntó: ¿Cuál?');
+    expect(actionLine('TodoWrite', {})).toBe('TodoWrite');
+  });
+
+  it('cuts a line over 120 characters with an ellipsis', () => {
+    const line = actionLine('Bash', { command: 'x'.repeat(200) });
+    expect(line).toHaveLength(121);
+    expect(line.endsWith('…')).toBe(true);
+  });
+});
+
+describe('mergeEntries', () => {
+  const live = (e: TranscriptEntry): LiveEntry => ({ ...e, origin: null });
+
+  it('drops live entries the file already has', () => {
+    const e = entry('assistant', [{ kind: 'text', text: 'a' }]);
+    expect(mergeEntries([e], [live(e)])).toEqual([e]);
+  });
+
+  it('a sent message shows once when the file catches up', () => {
+    const sent = live(entry('user', [{ kind: 'text', text: 'Usa el reloj' }]));
+    const filed = entry('user', [{ kind: 'text', text: 'Usa el reloj' }], { timestamp: '2026-01-01T10:00:02Z' });
+    expect(mergeEntries([filed], [sent])).toEqual([filed]);
+    expect(mergeEntries([], [sent])).toEqual([sent]);
+  });
+});
