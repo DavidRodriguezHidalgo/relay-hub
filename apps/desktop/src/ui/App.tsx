@@ -20,6 +20,7 @@ import { useMeetings } from './useMeetings';
 import { usePrs } from './usePrs';
 import { useAgents } from './useAgents';
 import { Floor } from './Floor';
+import { AgentConversation } from './AgentConversation';
 
 /** Usage barely moves minute to minute, and the engine caches anyway; this is a slow background check. */
 const USAGE_POLL_MS = 5 * 60 * 1_000;
@@ -190,8 +191,9 @@ export function App() {
   const run = useRunState();
   const meetings = useMeetings();
   const prs = usePrs();
-  const { agents, waits } = useAgents();
+  const { agents, waits, messages } = useAgents();
   const [focusedAgent, setFocusedAgent] = useState<string | null>(null);
+  const focused = agents.find((a) => a.id === focusedAgent) ?? null;
   const [agentRepo, setAgentRepo] = useState<string | null>(null);
   // a notification click names an agent; one made before this window listened is kept by main
   useEffect(() => {
@@ -325,18 +327,31 @@ export function App() {
           onClose={() => setSettingsOpen(false)}
         />
       )}
-      <Floor
-        meetings={meetings}
-        prs={prs}
-        approvals={run.approvals}
-        sessions={sessions}
-        onDecide={(id, d) => void window.relay.decide(id, d)}
-        agents={agents}
-        waits={waits}
-        focusedId={focusedAgent}
-        onSelectAgent={setFocusedAgent}
-        agentApi={window.relay}
-      />
+      {focused ? (
+        <AgentConversation
+          key={focused.id}
+          agent={focused}
+          live={(focused.sessionId && run.liveEntries[focused.sessionId]) || []}
+          waits={waits.filter((w) => w.agentId === focused.id)}
+          messages={messages.filter((m) => m.agentId === focused.id)}
+          prs={prs?.prs ?? []}
+          api={window.relay}
+          onBack={() => setFocusedAgent(null)}
+        />
+      ) : (
+        <Floor
+          meetings={meetings}
+          prs={prs}
+          approvals={run.approvals}
+          sessions={sessions}
+          onDecide={(id, d) => void window.relay.decide(id, d)}
+          agents={agents}
+          waits={waits}
+          focusedId={focusedAgent}
+          onSelectAgent={setFocusedAgent}
+          agentApi={window.relay}
+        />
+      )}
     </div>
   );
 }

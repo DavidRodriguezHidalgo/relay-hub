@@ -3,7 +3,7 @@ import { access, realpath, stat } from 'node:fs/promises';
 import { basename, isAbsolute, join, resolve } from 'node:path';
 import { existsSync, readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
-import { type ApprovalDecision, type DeskPr, type PrDeskState, type SessionState, type DeliveryMode, type MessageOrigin, type RunnerEvent, type RunState, type SessionSummary, type TranscriptEntry, type UpdateCheck, type ModelChoice, type AccountUsage, type SessionFailure, type NewSessionModel, type RelaySettings, type MeetingReminder, type MeetingsState, type ConnectionsState, type Agent, type AgentWait, type IssuesState } from '@relay/shared';
+import { type ApprovalDecision, type DeskPr, type PrDeskState, type SessionState, type DeliveryMode, type MessageOrigin, type RunnerEvent, type RunState, type SessionSummary, type TranscriptEntry, type UpdateCheck, type ModelChoice, type AccountUsage, type SessionFailure, type NewSessionModel, type RelaySettings, type MeetingReminder, type MeetingsState, type ConnectionsState, type Agent, type AgentMessage, type AgentWait, type QueuedMessage, type IssuesState, type LiveEntry } from '@relay/shared';
 import { MeetingWatcher, type ReadCalendar } from './meetings/meeting-watcher';
 import { ApprovalQueue } from './approvals/approval-queue';
 import { QuestionQueue } from './questions/question-queue';
@@ -72,10 +72,10 @@ const AGENT_RESUME_TEXT: Partial<Record<Agent['state'], string>> = {
   interrupted: 'Se cerró la app mientras trabajabas. Continúa donde lo dejaste.',
   stuck: 'Te quedaste atascado; sigue con la tarea donde la dejaste.',
 };
-const AGENT_FEEDBACK_STATES: Agent['state'][] = ['done', 'needs-you', 'merged'];
 const AGENT_RESUME_STATES: Agent['state'][] = ['interrupted', 'stuck'];
 const AGENT_PR_POLL_STATES: Agent['state'][] = ['done', 'needs-you'];
 const AGENT_RETIRED_ERROR = 'Este agente está retirado';
+const AGENT_NO_SESSION_ERROR = 'Este agente no llegó a tener sesión; retíralo y lánzalo de nuevo';
 
 /** Something about an agent worth telling the user. */
 export type AgentEvent = { kind: 'needs-you' | 'done' | 'stuck'; agent: Agent };
@@ -178,6 +178,7 @@ export class RelayEngine {
   private runCommand: RunCommand = execRunCommand;
   private calendarCheckWaitMs = DEFAULT_CALENDAR_CHECK_WAIT_MS;
   private readonly agentEventListeners = new Set<(e: AgentEvent) => void>();
+  private readonly agentMessageListeners = new Set<(messages: AgentMessage[]) => void>();
   private agentPrTimer: NodeJS.Timeout | null = null;
 
   private constructor(
@@ -241,6 +242,11 @@ export class RelayEngine {
     }
     // nothing runs yet, so whatever was in flight when the app last quit was cut off
     engine.desk.interruptAll();
+    // a resent message only hides its old copy among this run's live entries
+    for (const m of store.loadAgentMessages()) {
+      if (m.state === 'waiting') store.saveAgentMessage({ ...m, state: 'lost' });
+      else if (m.state === 'resent') store.deleteAgentMessage(m.id);
+    }
     if (opts.jira) engine.jira = opts.jira;
     if (opts.runCommand) engine.runCommand = opts.runCommand;
     if (opts.calendarCheckWaitMs !== undefined) engine.calendarCheckWaitMs = opts.calendarCheckWaitMs;
@@ -476,14 +482,49 @@ export class RelayEngine {
     }
   }
 
-  /** Sends the user's words as they are to an agent that has finished or is waiting on them. */
-  async feedback(agentId: string, text: string): Promise<void> {
+  /** Every message sent to an agent, oldest first. */
+  agentMessages(): AgentMessage[] {
+    return this.store.loadAgentMessages();
+  }
+
+  onAgentMessages(listener: (messages: AgentMessage[]) => void): () => void {
+    this.agentMessageListeners.add(listener);
+    return () => this.agentMessageListeners.delete(listener);
+  }
+
+  /**
+   * Sends the user's words to an agent. A run that is mid-turn, or stopped on a question or
+   * permission, gets it queued behind its turn; any other agent gets it now and goes back to work.
+   */
+  async messageAgent(agentId: string, text: string): Promise<AgentMessage> {
     const agent = this.agentOrThrow(agentId);
     if (agent.state === 'retired') throw new Error(AGENT_RETIRED_ERROR);
-    if (!AGENT_FEEDBACK_STATES.includes(agent.state)) {
-      throw new Error('Solo se le da feedback a un agente terminado, que te necesita o con el PR fusionado');
+    if (!agent.sessionId) throw new Error(AGENT_NO_SESSION_ERROR);
+    const prompt = text.trim();
+    if (!prompt) throw new Error('Escribe el mensaje');
+    const message = { id: randomUUID(), agentId, text: prompt, at: this.now().toISOString() };
+    const runner = this.runners.get(agent.sessionId);
+    if (runner && (runner.state === 'running' || runner.state === 'waiting-approval')) {
+      const sendId = await this.send({ sessionId: agent.sessionId, prompt, mode: 'queue', origin: 'user' });
+      return this.putAgentMessage({ ...message, state: 'waiting', sendId });
     }
-    await this.sendToAgent(agent, text);
+    const sendId = await this.sendToAgent(agent, prompt);
+    return this.putAgentMessage({ ...message, state: 'delivered', sendId });
+  }
+
+  /** Sends a lost message again as a new one, and marks the lost one resent. */
+  async resendAgentMessage(messageId: string): Promise<AgentMessage> {
+    const lost = this.store.loadAgentMessages().find((m) => m.id === messageId);
+    if (lost?.state !== 'lost') throw new Error('Solo se reenvía un mensaje que no le llegó');
+    const message = await this.messageAgent(lost.agentId, lost.text);
+    this.putAgentMessage({ ...lost, state: 'resent' });
+    return message;
+  }
+
+  /** What the agent's session holds on disk; nothing for an agent that never had one. */
+  agentConversation(agentId: string): Promise<TranscriptEntry[]> {
+    const agent = this.agentOrThrow(agentId);
+    return agent.sessionId ? this.getTranscript(agent.sessionId) : Promise.resolve([]);
   }
 
   /** Continues an interrupted or stuck agent in its own session; its waits are answered instead. */
@@ -548,13 +589,46 @@ export class RelayEngine {
     return agent;
   }
 
-  /** Sends to the agent's session; `answers` is the wait it settles, removed only once the session has it. */
-  private async sendToAgent(agent: Agent, text: string, answers?: string): Promise<void> {
-    if (!agent.sessionId) throw new Error('Este agente no llegó a tener sesión; retíralo y lánzalo de nuevo');
-    await this.send({ sessionId: agent.sessionId, prompt: text, mode: 'steer', origin: 'user' });
+  /**
+   * Sends to the agent's session and returns the send id; `answers` is the wait it settles, removed
+   * only once the session has it.
+   */
+  private async sendToAgent(agent: Agent, text: string, answers?: string): Promise<string> {
+    if (!agent.sessionId) throw new Error(AGENT_NO_SESSION_ERROR);
+    const sendId = await this.send({ sessionId: agent.sessionId, prompt: text, mode: 'steer', origin: 'user' });
     if (answers) this.desk.removeWait(answers);
     const waiting = this.desk.waits().some((w) => w.agentId === agent.id);
     this.desk.update(agent.id, { state: waiting ? 'needs-you' : 'working', failure: null });
+    return sendId;
+  }
+
+  /** A delivered message is in the session's transcript, so Relay stops keeping it. */
+  private putAgentMessage(m: AgentMessage): AgentMessage {
+    if (m.state === 'delivered') this.store.deleteAgentMessage(m.id);
+    else this.store.saveAgentMessage(m);
+    this.emitAgentMessages();
+    return m;
+  }
+
+  private emitAgentMessages(): void {
+    const messages = this.agentMessages();
+    for (const l of this.agentMessageListeners) l(messages);
+  }
+
+  /**
+   * A waiting message is lost once its send is dropped, and delivered once no send queued before it
+   * is still pending.
+   */
+  private agentQueueChanged(sessionId: string, queue: QueuedMessage[]): void {
+    const agent = this.desk.bySession(sessionId);
+    if (!agent) return;
+    for (const m of this.store.loadAgentMessages()) {
+      if (m.agentId !== agent.id || m.state !== 'waiting') continue;
+      const i = queue.findIndex((q) => q.id === m.sendId);
+      if (i < 0) continue;
+      if (queue[i]!.state === 'dropped') this.putAgentMessage({ ...m, state: 'lost' });
+      else if (!queue.slice(0, i).some((q) => q.state === 'pending')) this.putAgentMessage({ ...m, state: 'delivered' });
+    }
   }
 
   private emitAgentEvent(kind: AgentEvent['kind'], agent: Agent): Agent {
@@ -783,6 +857,10 @@ export class RelayEngine {
       // always asked for, so a new session never inherits whatever a past /model command saved
       model,
     });
+    // what the runner says before it has an id, the first prompt among it, is published once it is wired
+    const early: LiveEntry[] = [];
+    const hold = (entry: LiveEntry) => early.push(entry);
+    runner.on('entry', hold);
     let sessionId: string;
     try {
       sessionId = await new Promise<string>((resolveId, reject) => {
@@ -798,6 +876,8 @@ export class RelayEngine {
           runner.rekey(id);
           req.onSessionId?.(id);
           this.wire(runner, { id, title: req.prompt.trim().slice(0, NEW_TITLE_MAX), branch: req.branch ?? null });
+          runner.off('entry', hold);
+          for (const entry of early) this.publish({ type: 'entry', sessionId: id, entry });
           done(null, id);
         };
         const onState = (state: SessionState, error: string | null) => {
@@ -932,7 +1012,10 @@ export class RelayEngine {
       this.scheduleIdleClose(sessionId, state);
     });
     runner.on('entry', (entry) => this.publish({ type: 'entry', sessionId, entry }));
-    runner.on('queue', (queue) => this.publish({ type: 'queue', sessionId, queue }));
+    runner.on('queue', (queue) => {
+      this.publish({ type: 'queue', sessionId, queue });
+      this.agentQueueChanged(sessionId, queue);
+    });
     runner.on('turn-end', (end) => {
       if (!end.aborted) return;
       this.publish({
@@ -946,7 +1029,7 @@ export class RelayEngine {
           isMeta: false,
           blocks: [],
           origin: null,
-          notice: 'You stopped this turn.',
+          notice: 'Se paró este turno.',
         },
       });
     });

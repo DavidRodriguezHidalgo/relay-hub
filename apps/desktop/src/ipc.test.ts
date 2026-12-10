@@ -1,5 +1,5 @@
 // @vitest-environment node
-import { describe, expect, it, vi } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { IPC, MAIN_CHANNELS } from '@relay/shared';
@@ -7,12 +7,16 @@ import type { RelayEngine } from '@relay/engine';
 
 const handled: string[] = [];
 const removed: string[] = [];
+const handlers = new Map<string, (...args: unknown[]) => unknown>();
 vi.mock('electron', () => ({
   ipcMain: {
-    handle: (channel: string) => handled.push(channel),
+    handle: (channel: string, fn: (...args: unknown[]) => unknown) => {
+      handled.push(channel);
+      handlers.set(channel, fn);
+    },
     removeHandler: (channel: string) => removed.push(channel),
   },
-  BrowserWindow: { fromWebContents: () => null, getAllWindows: () => [] },
+  BrowserWindow: { fromWebContents: () => ({}), getAllWindows: () => [] },
 }));
 
 const { registerEngineIpc } = await import('./ipc');
@@ -28,7 +32,7 @@ const BROADCAST = new Set<string>([IPC.sessionsChanged, IPC.runnerEvent, IPC.mee
 const IN_MAIN = new Set<string>(MAIN_CHANNELS);
 
 describe('engine IPC', () => {
-  const engine = { onSessionsChanged: () => () => undefined, onEvent: () => () => undefined, onMeetings: () => () => undefined, onPrs: () => () => undefined, onAgents: () => () => undefined } as unknown as RelayEngine;
+  const engine = { onAgentMessages: () => () => undefined, onSessionsChanged: () => () => undefined, onEvent: () => () => undefined, onMeetings: () => () => undefined, onPrs: () => () => undefined, onAgents: () => () => undefined } as unknown as RelayEngine;
   const dispose = registerEngineIpc(engine);
 
   it('registers a handler for every channel the preload invokes', () => {
@@ -64,5 +68,37 @@ describe('what the window is told the process answers', () => {
     expect([...MAIN_CHANNELS]).toContain(IPC.checkoutPlan);
     expect([...MAIN_CHANNELS]).toContain(IPC.crashReports);
     expect([...MAIN_CHANNELS]).toContain(IPC.takeFocusAgent);
+  });
+});
+
+describe('the conversation channels', () => {
+  const frame = {};
+  const call = (channel: string, ...args: unknown[]) => handlers.get(channel)!({ sender: { mainFrame: frame }, senderFrame: frame }, ...args);
+  const engine = {
+    onSessionsChanged: () => () => undefined,
+    onEvent: () => () => undefined,
+    onMeetings: () => () => undefined,
+    onPrs: () => () => undefined,
+    onAgents: () => () => undefined,
+    onAgentMessages: () => () => undefined,
+    agentConversation: vi.fn().mockResolvedValue(['entry']),
+    messageAgent: vi.fn().mockResolvedValue({ id: 'm1' }),
+    resendAgentMessage: vi.fn().mockResolvedValue({ id: 'm1' }),
+    agentMessages: vi.fn().mockReturnValue(['message']),
+  };
+  let dispose: () => void = () => undefined;
+  beforeAll(() => {
+    dispose = registerEngineIpc(engine as unknown as RelayEngine);
+  });
+  afterAll(() => dispose());
+
+  it('pass their arguments to the engine and hand back its answer', async () => {
+    expect(await call(IPC.agentConversation, 'a1')).toEqual(['entry']);
+    expect(engine.agentConversation).toHaveBeenCalledWith('a1');
+    expect(await call(IPC.messageAgent, 'a1', 'hola')).toEqual({ id: 'm1' });
+    expect(engine.messageAgent).toHaveBeenCalledWith('a1', 'hola');
+    expect(await call(IPC.resendAgentMessage, 'm1')).toEqual({ id: 'm1' });
+    expect(engine.resendAgentMessage).toHaveBeenCalledWith('m1');
+    expect(await call(IPC.agentMessages)).toEqual(['message']);
   });
 });

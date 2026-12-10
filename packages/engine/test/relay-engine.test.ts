@@ -425,6 +425,29 @@ describe('RelayEngine', () => {
     expect(engine!.runState().states['new-session-1']).toEqual({ state: 'running', error: null });
   });
 
+  it("publishes a new session's first prompt under its real id, so a screen already open shows it", async () => {
+    const orchClient = new FakeAgentClient();
+    orchClient.models = MODELS;
+    const sessionClient = new FakeAgentClient();
+    const router: AgentClient = {
+      start: (opts) => sessionClient.start(opts),
+      describe: (cwd: string) => orchClient.describe(cwd),
+    };
+    const wt = fakeWorktrees({});
+    await startWithBasic(router, undefined, { worktrees: wt });
+    const repo = join(root, 'myrepo');
+    await mkdir(repo);
+    wt.repoRoot = async (cwd: string) => (cwd.endsWith('wt-a') ? repo : null);
+    const seen: RunnerEvent[] = [];
+    engine!.onEvent((e) => seen.push(e));
+    const creating = engine!.createSession({ project: 'myrepo', branch: 'feat/new', prompt: 'Add a README', origin: 'user' });
+    for (let i = 0; !sessionClient.lastOpts && i < 100; i += 1) await tick();
+    sessionClient.init('new-session-1');
+    await creating;
+    const entries = seen.filter((e) => e.type === 'entry' && e.sessionId === 'new-session-1');
+    expect(entries.map((e) => e.type === 'entry' && e.entry.blocks)).toEqual([[{ kind: 'text', text: 'Add a README' }]]);
+  });
+
   it('asks for the recommended model by default, instead of inheriting whatever the user has saved', async () => {
     const orchClient = new FakeAgentClient();
     orchClient.models = MODELS;
@@ -897,7 +920,7 @@ describe('RelayEngine', () => {
     await tick();
     const notices = seen.filter((e) => e.type === 'entry' && e.entry.notice);
     expect(notices).toHaveLength(1);
-    expect(notices[0]!.type === 'entry' && notices[0]!.entry.notice).toBe('You stopped this turn.');
+    expect(notices[0]!.type === 'entry' && notices[0]!.entry.notice).toBe('Se paró este turno.');
     expect(engine!.runState().states['s-basic']).toEqual({ state: 'idle', error: null });
   });
 

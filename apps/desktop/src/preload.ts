@@ -1,5 +1,5 @@
 import { contextBridge, ipcRenderer } from 'electron';
-import { IPC, type Agent, type AgentWait, type MeetingsState, type PrDeskState, type RelayApi, type RunnerEvent, type SessionSummary } from '@relay/shared';
+import { IPC, type Agent, type AgentMessage, type AgentWait, type MeetingsState, type PrDeskState, type RelayApi, type RunnerEvent, type SessionSummary } from '@relay/shared';
 
 function subscribe<T>(channel: string, listener: (payload: T) => void): () => void {
   const handler = (_e: unknown, payload: T) => listener(payload);
@@ -36,12 +36,15 @@ const api: RelayApi = {
   issues: () => ipcRenderer.invoke(IPC.issues),
   agents: () => ipcRenderer.invoke(IPC.agents),
   agentWaits: () => ipcRenderer.invoke(IPC.agentWaits),
-  onAgentsChanged: (listener) => subscribe<{ agents: Agent[]; waits: AgentWait[] }>(IPC.agentsChanged, listener),
+  agentMessages: () => ipcRenderer.invoke(IPC.agentMessages),
+  agentConversation: (agentId) => ipcRenderer.invoke(IPC.agentConversation, agentId),
+  messageAgent: (agentId, text) => ipcRenderer.invoke(IPC.messageAgent, agentId, text),
+  resendAgentMessage: (messageId) => ipcRenderer.invoke(IPC.resendAgentMessage, messageId),
+  onAgentsChanged: (listener) => subscribe<{ agents: Agent[]; waits: AgentWait[]; messages: AgentMessage[] }>(IPC.agentsChanged, listener),
   onFocusAgent: (listener) => subscribe<string>(IPC.focusAgent, listener),
   launchAgent: (issueKey, note) => ipcRenderer.invoke(IPC.launchAgent, issueKey, note),
   launchPrAgent: (repo, number) => ipcRenderer.invoke(IPC.launchPrAgent, repo, number),
   launchBriefAgent: (text) => ipcRenderer.invoke(IPC.launchBriefAgent, text),
-  feedback: (agentId, text) => ipcRenderer.invoke(IPC.feedback, agentId, text),
   resumeAgent: (agentId) => ipcRenderer.invoke(IPC.resumeAgent, agentId),
   answerAgentWait: (waitId, answer) => ipcRenderer.invoke(IPC.answerAgentWait, waitId, answer),
   retireAgent: (agentId) => ipcRenderer.invoke(IPC.retireAgent, agentId),

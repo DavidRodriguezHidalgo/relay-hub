@@ -374,14 +374,14 @@ describe('agent lifecycle', () => {
     await until(() => engine!.agentWaits().length === 1, 'the permission to be asked again');
   });
 
-  it('feedback to an agent that still waits on you leaves it needing you', async () => {
+  it('a message to an agent that still waits on you leaves it needing you', async () => {
     await start();
     engine!.setAgentRepo(repo);
     const agent = await launch();
     void client.askTool('AskUserQuestion', ASK);
     await until(() => engine!.agentWaits().length === 1, 'the wait');
-    await engine!.feedback(agent.id, 'Mira también el test');
-    await until(() => client.received.length > 0, 'the feedback to reach the session');
+    await engine!.messageAgent(agent.id, 'Mira también el test');
+    await until(() => client.received.length > 0, 'the message to reach the session');
     expect(engine!.agents()[0]!.state).toBe('needs-you');
   });
 
@@ -415,11 +415,10 @@ describe('agent lifecycle', () => {
     await expect(engine!.resumeAgent(agent.id)).rejects.toThrow();
   });
 
-  it('sends feedback as is to a finished agent and sets it working; not while it works', async () => {
+  it('sends a message as is to a finished agent and sets it working', async () => {
     await start();
     engine!.setAgentRepo(repo);
     const agent = await launch();
-    await expect(engine!.feedback(agent.id, 'Cambia X')).rejects.toThrow();
     gh.found = PR;
     client.assistant('m1', 'Listo.');
     client.result();
@@ -427,8 +426,8 @@ describe('agent lifecycle', () => {
     await transcript('s-agent', agent.cwd!);
     await restart();
     expect(engine!.agents()[0]!.state).toBe('done'); // finished work is not cut off by quitting
-    await engine!.feedback(agent.id, 'Cambia X');
-    await until(() => client.received.length > 0, 'the feedback to reach the session');
+    await engine!.messageAgent(agent.id, 'Cambia X');
+    await until(() => client.received.length > 0, 'the message to reach the session');
     expect(client.starts[0]).toMatchObject({ sessionId: 's-agent', cwd: agent.cwd });
     expect(client.received[0]!.text).toBe('Cambia X');
     expect(engine!.agents()[0]!.state).toBe('working');
@@ -486,7 +485,7 @@ describe('agent lifecycle', () => {
     expect(engine!.agents()[0]!.state).toBe('retired');
   });
 
-  it('refuses answers and feedback to a retired agent', async () => {
+  it('refuses answers and messages to a retired agent', async () => {
     await start();
     engine!.setAgentRepo(repo);
     const agent = await launch();
@@ -497,7 +496,7 @@ describe('agent lifecycle', () => {
     await restart();
     await engine!.retireAgent(agent.id);
     await expect(engine!.answerAgentWait(id, { kind: 'question', answers: { '¿A o B?': 'B' } })).rejects.toThrow();
-    await expect(engine!.feedback(agent.id, 'Cambia X')).rejects.toThrow('Este agente está retirado');
+    await expect(engine!.messageAgent(agent.id, 'Cambia X')).rejects.toThrow('Este agente está retirado');
     expect(client.received).toEqual([]);
     expect(engine!.agents()[0]!.state).toBe('retired');
   });
