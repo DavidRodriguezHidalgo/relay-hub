@@ -76,6 +76,12 @@ export async function originRepo(root: string): Promise<string | null> {
   return url === null ? null : repoFromRemoteUrl(url);
 }
 
+/** Whether `branch` exists on origin now; false without an origin. */
+export async function branchOnOrigin(root: string, branch: string): Promise<boolean> {
+  if (!(await hasOrigin(root))) return false;
+  return (await git(root, ['ls-remote', '--heads', 'origin', `refs/heads/${branch}`])) !== '';
+}
+
 /**
  * A worktree for `branch`: tracking it when it already exists on origin (e.g. a PR branch), else a
  * new branch off the freshly fetched default branch. With `from`, `branch` is always new and starts at
@@ -94,9 +100,7 @@ export async function createWorktree(root: string, branch: string, from?: string
   const dir = worktreePath(root, branch);
   if (await exists(dir)) throw new Error(`Worktree directory already exists: ${dir}`);
   if (from !== undefined) {
-    const gone = new Error(`La rama ${from} ya no está en origin`);
-    if (!(await hasOrigin(root))) throw gone;
-    if ((await git(root, ['ls-remote', '--heads', 'origin', `refs/heads/${from}`])) === '') throw gone;
+    if (!(await branchOnOrigin(root, from))) throw new Error(`La rama ${from} ya no está en origin`);
     await git(root, ['fetch', '-q', 'origin', `+refs/heads/${from}:refs/remotes/origin/${from}`]);
     await addWorktree(root, dir, ['--track', '-b', branch, dir, `origin/${from}`], branch);
     return dir;

@@ -62,7 +62,7 @@ describe('agent lifecycle', () => {
     await rm(root, { recursive: true, force: true });
   });
 
-  async function start(opts: { agentPrPollMs?: number; fresh?: boolean; origin?: string } = {}) {
+  async function start(opts: { agentPrPollMs?: number; fresh?: boolean; origin?: string; branchGone?: boolean } = {}) {
     if (opts.fresh !== false) {
       root = await realpath(await mkdtemp(join(tmpdir(), 'relay-agents-')));
       repo = join(root, 'repo');
@@ -91,6 +91,7 @@ describe('agent lifecycle', () => {
           return dir;
         },
         originRepo: async () => opts.origin ?? 'org/repo',
+        branchOnOrigin: async () => !opts.branchGone,
         removeWorktree,
       },
       agentPrPollMs: opts.agentPrPollMs,
@@ -552,6 +553,13 @@ describe('agent lifecycle', () => {
     await start();
     engine!.setAgentRepo(repo);
     await expect(engine!.launchPrAgent('other/repo', 7)).rejects.toThrow('Este PR es de other/repo; los agentes trabajan en org/repo');
+    expect(engine!.agents()).toEqual([]);
+  });
+
+  it('refuses a PR whose branch is gone from origin, without creating an agent', async () => {
+    await start({ branchGone: true });
+    engine!.setAgentRepo(repo);
+    await expect(engine!.launchPrAgent('org/repo', 7)).rejects.toThrow('La rama b ya no está en origin');
     expect(engine!.agents()).toEqual([]);
   });
 

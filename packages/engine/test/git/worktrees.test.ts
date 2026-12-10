@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
-import { createWorktree, originRepo, removeWorktree, repoFromRemoteUrl, repoRoot, worktreePath } from '../../src/git/worktrees';
+import { branchOnOrigin, createWorktree, originRepo, removeWorktree, repoFromRemoteUrl, repoRoot, worktreePath } from '../../src/git/worktrees';
 
 const run = promisify(execFile);
 const env = { ...process.env, GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@t', GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@t' };
@@ -143,6 +143,15 @@ describe('worktrees', () => {
       const dir = await createWorktree(clone, 'agent/pr-8-abcdef', 'feat/pr-local');
       expect((await git(dir, 'rev-parse', '--abbrev-ref', 'HEAD')).stdout.trim()).toBe('agent/pr-8-abcdef');
       expect((await git(clone, 'rev-parse', 'feat/pr-local')).stdout.trim()).toBe(localHead);
+    });
+
+    it('tells whether a branch is on origin, and false without one', async () => {
+      await pushBranch('feat/pr-on');
+      expect(await branchOnOrigin(clone, 'feat/pr-on')).toBe(true);
+      expect(await branchOnOrigin(clone, 'feat/gone-for-good')).toBe(false);
+      const local = join(root, 'code', 'no-origin');
+      await run('git', ['init', '-q', '-b', 'main', local]);
+      expect(await branchOnOrigin(local, 'main')).toBe(false);
     });
 
     it('refuses a PR branch that is gone from origin', async () => {

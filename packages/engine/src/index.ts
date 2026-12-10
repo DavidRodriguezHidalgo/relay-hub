@@ -32,7 +32,7 @@ export { ExecGhClient, repoFromPrUrl } from './pr/gh-client';
 export type { GhClient, PrData, PrRef, RunGh } from './pr/gh-client';
 export { checkConnections } from './connections/connections';
 export type { RunCommand } from './connections/connections';
-export { createWorktree, originRepo, removeWorktree, repoFromRemoteUrl, repoRoot, worktreePath } from './git/worktrees';
+export { branchOnOrigin, createWorktree, originRepo, removeWorktree, repoFromRemoteUrl, repoRoot, worktreePath } from './git/worktrees';
 export type { Project, Worktrees } from './relay-engine';
 export { repoFromPackage } from './updates/update-check';
 export { downloadRelease } from './updates/download';

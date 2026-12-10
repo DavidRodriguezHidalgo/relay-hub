@@ -9,7 +9,7 @@ import { ApprovalQueue } from './approvals/approval-queue';
 import { QuestionQueue } from './questions/question-queue';
 import { ExecGitInfoProvider, type GitInfoProvider } from './git/git-info';
 import { SessionIndex } from './index/session-index';
-import { createWorktree, originRepo, removeWorktree, repoRoot } from './git/worktrees';
+import { branchOnOrigin, createWorktree, originRepo, removeWorktree, repoRoot } from './git/worktrees';
 import { AgentDesk, agentWaitId } from './agents/agent-desk';
 import { agentBranch, agentPrompt, briefPrompt, prFixPrompt } from './agents/agent-prompt';
 import { turnOutcome } from './agents/turn-outcome';
@@ -133,6 +133,7 @@ export interface Worktrees {
   repoRoot(cwd: string): Promise<string | null>;
   createWorktree(root: string, branch: string, from?: string): Promise<string>;
   originRepo(root: string): Promise<string | null>;
+  branchOnOrigin(root: string, branch: string): Promise<boolean>;
   removeWorktree(path: string): Promise<void>;
 }
 
@@ -231,7 +232,7 @@ export class RelayEngine {
       opts.registry ?? new ClaudeSessionRegistry(),
       opts.gh ?? new ExecGhClient(),
       opts.prDeskPollMs,
-      opts.worktrees ?? { repoRoot, createWorktree, originRepo, removeWorktree },
+      opts.worktrees ?? { repoRoot, createWorktree, originRepo, branchOnOrigin, removeWorktree },
       opts.createTimeoutMs ?? DEFAULT_CREATE_TIMEOUT_MS,
     );
     for (const dir of opts.hiddenCwds ?? []) {
@@ -398,8 +399,9 @@ export class RelayEngine {
   /**
    * Starts an agent that fixes the CI of a PR of the agents' repo, on its own branch off the PR's.
    *
-   * Rejects, creating nothing, when no repo is chosen, the PR is from a fork or another repo, or the
-   * PR already has an agent; later failures leave the agent `stuck`, as with `launchAgent`.
+   * Rejects, creating nothing, when no repo is chosen, the PR is from a fork or another repo, its branch
+   * is gone from origin, or it already has an agent; later failures leave the agent `stuck`, as with
+   * `launchAgent`.
    */
   async launchPrAgent(repo: string, number: number): Promise<Agent> {
     const agentRepo = this.agentRepoOrThrow();
@@ -407,6 +409,10 @@ export class RelayEngine {
     if (pr.isCrossRepository) throw new Error('Este PR viene de un fork; el agente no puede empujar a su rama');
     if (origin?.toLowerCase() !== repo.toLowerCase()) {
       throw new Error(`Este PR es de ${repo}; los agentes trabajan en ${origin ?? 'un repo sin origin en GitHub'}`);
+    }
+    const root = (await this.worktrees.repoRoot(agentRepo)) ?? agentRepo;
+    if (!(await this.worktrees.branchOnOrigin(root, pr.headRefName))) {
+      throw new Error(`La rama ${pr.headRefName} ya no está en origin`);
     }
     if (agentOnPr(this.desk.list(), repo, number)) throw new Error(`${repo}#${number} ya tiene un agente`);
     const task = { kind: 'pr' as const, repo, number, headRefName: pr.headRefName };
