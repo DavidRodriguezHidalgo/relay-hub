@@ -54,9 +54,23 @@ export function actionLine(name: string, input: unknown): string {
 
 type ToolResult = Extract<TranscriptBlock, { kind: 'tool_result' }>;
 
-function summarise(r: ToolResult): string {
+/** Tools whose line already says what happened; their output adds nothing to it. */
+const SELF_DESCRIBED = new Set(['Read', 'Edit', 'Write']);
+
+function summarise(name: string, r: ToolResult): string {
   const rows = r.text.split('\n').map((l) => l.trim()).filter((l) => l.length > 0);
-  return (r.isError ? rows[0] : rows[rows.length - 1]) ?? '';
+  if (r.isError) return rows[0] ?? '';
+  return SELF_DESCRIBED.has(name) ? '' : (rows[rows.length - 1] ?? '');
+}
+
+const marked = (mark: string, text: string) => (text === '' ? [] : text.split('\n').map((l) => `${mark} ${l}`));
+
+/** The change an Edit or Write made, as removed and added lines; null for other tools. */
+function changeOf(name: string, input: unknown): string | null {
+  const i = (input ?? {}) as Record<string, unknown>;
+  if (name === 'Edit') return [...marked('-', str(i.old_string)), ...marked('+', str(i.new_string))].join('\n');
+  if (name === 'Write') return marked('+', str(i.content)).join('\n');
+  return null;
 }
 
 /** Flattens entries into what to draw: text, one-line actions paired with their result, and notices. */
@@ -77,9 +91,9 @@ export function conversationItems(entries: ViewEntry[]): ConversationItem[] {
           kind: 'action',
           id: b.id,
           line: actionLine(b.name, b.input),
-          result: r ? summarise(r) : null,
+          result: r ? summarise(b.name, r) : null,
           isError: r?.isError ?? false,
-          detail: r?.text ?? '',
+          detail: (r?.isError ? null : changeOf(b.name, b.input)) ?? r?.text ?? '',
           at: e.timestamp,
         });
       }

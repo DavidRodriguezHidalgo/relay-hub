@@ -57,6 +57,37 @@ describe('conversationItems', () => {
     expect(a).toMatchObject({ line: 'Preguntó: ¿Qué umbral?', result: 'User has answered your questions: "¿Qué umbral?"="50".' });
   });
 
+  it('opens an edit on its change, with no result on its line', () => {
+    const [a] = conversationItems([
+      entry('assistant', [{ kind: 'tool_use', id: 't1', name: 'Edit', input: { file_path: 'src/a.ts', old_string: 'a = 1', new_string: 'a = 2\nb = 3' } }]),
+      entry('user', [{ kind: 'tool_result', toolUseId: 't1', text: 'The file src/a.ts has been updated.\n  12  b = 3', isError: false }]),
+    ]);
+    expect(a).toMatchObject({ line: 'Editado src/a.ts · +2 −1', result: '', detail: '- a = 1\n+ a = 2\n+ b = 3' });
+  });
+
+  it('opens a write on what it wrote, and a read on the file, with no result on either line', () => {
+    const [w, r] = conversationItems([
+      entry('assistant', [
+        { kind: 'tool_use', id: 't1', name: 'Write', input: { file_path: 'b.ts', content: 'x\ny' } },
+        { kind: 'tool_use', id: 't2', name: 'Read', input: { file_path: 'c.ts' } },
+      ]),
+      entry('user', [
+        { kind: 'tool_result', toolUseId: 't1', text: 'File created', isError: false },
+        { kind: 'tool_result', toolUseId: 't2', text: '1 const c = 1\n2 export default c', isError: false },
+      ]),
+    ]);
+    expect(w).toMatchObject({ result: '', detail: '+ x\n+ y' });
+    expect(r).toMatchObject({ result: '', detail: '1 const c = 1\n2 export default c' });
+  });
+
+  it('a failed edit shows its error, not the change', () => {
+    const [a] = conversationItems([
+      entry('assistant', [{ kind: 'tool_use', id: 't1', name: 'Edit', input: { file_path: 'a.ts', old_string: 'x', new_string: 'y' } }]),
+      entry('user', [{ kind: 'tool_result', toolUseId: 't1', text: 'String to replace not found', isError: true }]),
+    ]);
+    expect(a).toMatchObject({ result: 'String to replace not found', isError: true, detail: 'String to replace not found' });
+  });
+
   it('a result of blank lines says nothing', () => {
     const [a] = conversationItems([
       entry('assistant', [{ kind: 'tool_use', id: 't1', name: 'Bash', input: { command: 'true' } }]),

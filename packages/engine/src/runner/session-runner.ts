@@ -203,7 +203,8 @@ export class SessionRunner extends EventEmitter<RunnerEvents> {
       at: new Date().toISOString(),
       state: 'pending',
     });
-    if (this.sent.length > QUEUE_KEPT) this.sent.splice(0, this.sent.length - QUEUE_KEPT);
+    // a pending send stays listed until it settles, so whoever follows it learns its fate
+    while (this.sent.length > QUEUE_KEPT && this.sent[0]!.state !== 'pending') this.sent.shift();
     this.emit('queue', this.queue);
     this.input!.push({ id, text: prompt, priority: opts.mode === 'queue' ? 'next' : 'now', origin: opts.origin });
     this.setState('running');

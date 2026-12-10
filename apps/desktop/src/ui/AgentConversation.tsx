@@ -147,7 +147,7 @@ interface SessionProps {
 }
 
 function Session({ agent, sessionId, live, waits, messages, api }: SessionProps) {
-  const { entries, error } = useConversation(api.agentConversation, agent.id, sessionId, live);
+  const { entries, error } = useConversation(api.agentConversation, agent.id, sessionId, live, agent.state);
   const rows = rowsOf(conversationItems(entries), messages.filter((m) => m.agentId === agent.id));
   const retired = agent.state === 'retired';
 

@@ -8,12 +8,17 @@ export interface Conversation {
   error: string | null;
 }
 
-/** An agent's conversation: its session file, loaded once per agent, followed by the live entries the file lacks. */
+/**
+ * An agent's conversation: its session file, followed by the live entries the file lacks.
+ * The file is read again whenever the agent's state changes, so a turn that ends is taken from the file
+ * rather than from the live entries, which keep only the latest ones.
+ */
 export function useConversation(
   load: RelayApi['agentConversation'],
   agentId: string,
   sessionId: string | null,
   live: LiveEntry[],
+  state: string,
 ): Conversation {
   const [file, setFile] = useState<{ agentId: string; entries: TranscriptEntry[]; error: string | null } | null>(null);
   useEffect(() => {
@@ -30,8 +35,7 @@ export function useConversation(
     return () => {
       current = false;
     };
-    // the file is read again when the agent gets its session, not on every live entry
-  }, [agentId, sessionId]);
+  }, [agentId, sessionId, state]);
   const loaded = file?.agentId === agentId ? file : null;
   return { entries: mergeEntries(loaded?.entries ?? [], live), loading: loaded === null, error: loaded?.error ?? null };
 }

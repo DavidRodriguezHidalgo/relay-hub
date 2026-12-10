@@ -143,6 +143,17 @@ describe('messages to an agent', () => {
     expect(state()).toBe('working');
   });
 
+  it('a message queued behind many others is still waiting, then delivered', async () => {
+    await start();
+    const agent = await launch();
+    const first = await engine!.messageAgent(agent.id, 'Usa el reloj');
+    for (let n = 0; n < 20; n++) await engine!.messageAgent(agent.id, `Y otra cosa ${n}`);
+    await until(() => client.received.length === 22, 'every message to reach the session');
+    expect(engine!.agentMessages().find((m) => m.id === first.id)?.state).toBe('waiting');
+    client.result(null, 1, client.received.map((r) => r.id));
+    await until(() => !engine!.agentMessages().some((m) => m.id === first.id), 'the first message to be delivered');
+  });
+
   it('a message to a finished agent goes now, like feedback', async () => {
     await start();
     const agent = await launch();
