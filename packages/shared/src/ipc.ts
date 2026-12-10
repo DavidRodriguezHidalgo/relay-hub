@@ -6,7 +6,8 @@ import type { CheckoutPlan, CheckoutResult, UpdateCheck, UpdateMode } from './up
 import type { MeetingsState } from './meetings';
 import type { ConnectionsState } from './connections';
 import type { PrDeskState } from './prs';
-import type { Agent, AgentWait } from './agents';
+import type { Agent, AgentMessage, AgentWait } from './agents';
+import type { TranscriptEntry } from './transcript';
 import type { IssuesState } from './jira';
 
 export const IPC = {
@@ -38,6 +39,10 @@ export const IPC = {
   issues: 'relay:issues',
   agents: 'relay:agents',
   agentWaits: 'relay:agentWaits',
+  agentMessages: 'relay:agentMessages',
+  agentConversation: 'relay:agentConversation',
+  messageAgent: 'relay:messageAgent',
+  resendAgentMessage: 'relay:resendAgentMessage',
   agentsChanged: 'relay:agentsChanged',
   focusAgent: 'relay:focusAgent',
   launchAgent: 'relay:launchAgent',
@@ -114,8 +119,14 @@ export interface RelayApi {
   issues(): Promise<IssuesState>;
   agents(): Promise<Agent[]>;
   agentWaits(): Promise<AgentWait[]>;
-  /** Fires on any change to the agents or to what they are waiting on. */
-  onAgentsChanged(listener: (state: { agents: Agent[]; waits: AgentWait[] }) => void): () => void;
+  agentMessages(): Promise<AgentMessage[]>;
+  /** The agent's session file, as entries; rejects with `Unknown session` while the file does not exist. */
+  agentConversation(agentId: string): Promise<TranscriptEntry[]>;
+  /** Resolves with the message, which may already have failed to arrive. */
+  messageAgent(agentId: string, text: string): Promise<AgentMessage>;
+  resendAgentMessage(messageId: string): Promise<AgentMessage>;
+  /** Fires on any change to the agents, to what they are waiting on, or to the messages sent to them. */
+  onAgentsChanged(listener: (state: { agents: Agent[]; waits: AgentWait[]; messages: AgentMessage[] }) => void): () => void;
   /** A notification was clicked: the window should show this agent. */
   onFocusAgent(listener: (agentId: string) => void): () => void;
   /** The agent the last notification click named, once; null when there is none or it was already taken. */

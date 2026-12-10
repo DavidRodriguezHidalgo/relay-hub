@@ -168,7 +168,7 @@ test('records the office walkthrough for the README', async () => {
   // and answering or launching only changes that demo state.
   await app.evaluate(
     ({ BrowserWindow, ipcMain }, demo) => {
-      let state = { agents: demo.agents, waits: demo.waits };
+      let state = { agents: demo.agents, waits: demo.waits, messages: [] as never[] };
       const push = () => BrowserWindow.getAllWindows()[0]?.webContents.send(demo.ipc.agentsChanged, state);
       const answer = (channel: string, fn: (...args: never[]) => unknown) => {
         ipcMain.removeHandler(channel);
@@ -176,6 +176,7 @@ test('records the office walkthrough for the README', async () => {
       };
       answer(demo.ipc.agents, () => state.agents);
       answer(demo.ipc.agentWaits, () => state.waits);
+      answer(demo.ipc.agentMessages, () => state.messages);
       answer(demo.ipc.accountUsage, () => demo.usage);
       answer(demo.ipc.availableModels, () => demo.models);
       answer(demo.ipc.newSessionModel, () => demo.newSessionModel);
@@ -184,6 +185,7 @@ test('records the office walkthrough for the README', async () => {
         state = {
           agents: state.agents.map((a) => (a.id === wait?.agentId ? { ...a, state: 'working' as const } : a)),
           waits: state.waits.filter((w) => w !== wait),
+          messages: state.messages,
         };
         push();
       });

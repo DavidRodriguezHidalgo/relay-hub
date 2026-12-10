@@ -32,6 +32,10 @@ export function registerEngineIpc(engine: RelayEngine): () => void {
     IPC.issues,
     IPC.agents,
     IPC.agentWaits,
+    IPC.agentMessages,
+    IPC.agentConversation,
+    IPC.messageAgent,
+    IPC.resendAgentMessage,
     IPC.launchAgent,
     IPC.launchPrAgent,
     IPC.launchBriefAgent,
@@ -68,6 +72,10 @@ export function registerEngineIpc(engine: RelayEngine): () => void {
   handle(IPC.issues, () => engine.issues());
   handle(IPC.agents, () => engine.agents());
   handle(IPC.agentWaits, () => engine.agentWaits());
+  handle(IPC.agentMessages, () => engine.agentMessages());
+  handle(IPC.agentConversation, (agentId: string) => engine.agentConversation(agentId));
+  handle(IPC.messageAgent, (agentId: string, text: string) => engine.messageAgent(agentId, text));
+  handle(IPC.resendAgentMessage, (messageId: string) => engine.resendAgentMessage(messageId));
   handle(IPC.launchAgent, (issueKey: string, note: string | null) => engine.launchAgent(issueKey, note));
   handle(IPC.launchPrAgent, (repo: string, number: number) => engine.launchPrAgent(repo, number));
   handle(IPC.launchBriefAgent, (text: string) => engine.launchBriefAgent(text));
@@ -83,12 +91,15 @@ export function registerEngineIpc(engine: RelayEngine): () => void {
   const broadcast = (channel: string, payload: unknown) => {
     for (const win of BrowserWindow.getAllWindows()) win.webContents.send(channel, payload);
   };
+  const broadcastAgents = () =>
+    broadcast(IPC.agentsChanged, { agents: engine.agents(), waits: engine.agentWaits(), messages: engine.agentMessages() });
   const unsubs = [
     engine.onSessionsChanged((sessions) => broadcast(IPC.sessionsChanged, sessions)),
     engine.onEvent((event) => broadcast(IPC.runnerEvent, event)),
     engine.onMeetings((state) => broadcast(IPC.meetingsChanged, state)),
     engine.onPrs((state) => broadcast(IPC.prsChanged, state)),
-    engine.onAgents((agents) => broadcast(IPC.agentsChanged, { agents, waits: engine.agentWaits() })),
+    engine.onAgents(broadcastAgents),
+    engine.onAgentMessages(broadcastAgents),
   ];
 
   return () => {
