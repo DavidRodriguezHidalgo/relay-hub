@@ -64,11 +64,25 @@ async function addWorktree(root: string, dir: string, args: string[], branch: st
   }
 }
 
+/** `owner/name` of a GitHub remote URL (https, scp-style or ssh://), null for anything else. */
+export function repoFromRemoteUrl(url: string): string | null {
+  const m = /^(?:https:\/\/[^/]+\/|ssh:\/\/[^/]+\/|[^/@\s]+@[^:/\s]+:)([^/\s]+)\/([^/\s]+?)(?:\.git)?\/?$/.exec(url.trim());
+  return m ? `${m[1]}/${m[2]}` : null;
+}
+
+/** `owner/name` of the repo behind origin; null without an origin or when it is not a GitHub-style URL. */
+export async function originRepo(root: string): Promise<string | null> {
+  const url = await git(root, ['remote', 'get-url', 'origin']).catch(() => null);
+  return url === null ? null : repoFromRemoteUrl(url);
+}
+
 /**
  * A worktree for `branch`: tracking it when it already exists on origin (e.g. a PR branch), else a
- * new branch off the freshly fetched default branch. The main checkout is never touched.
+ * new branch off the freshly fetched default branch. With `from`, `branch` is always new and starts at
+ * a fresh origin/<from>, tracking it; a local branch named `from` is never touched. The main checkout is
+ * never touched.
  */
-export async function createWorktree(root: string, branch: string): Promise<string> {
+export async function createWorktree(root: string, branch: string, from?: string): Promise<string> {
   if ((await repoRoot(root)) === null) throw new Error(`${root} is not a git repository`);
   try {
     await git(root, ['check-ref-format', '--branch', branch]);
@@ -79,6 +93,14 @@ export async function createWorktree(root: string, branch: string): Promise<stri
   if (known !== '') throw new Error(`The branch ${branch} already exists; pick another name or use its worktree`);
   const dir = worktreePath(root, branch);
   if (await exists(dir)) throw new Error(`Worktree directory already exists: ${dir}`);
+  if (from !== undefined) {
+    const gone = new Error(`La rama ${from} ya no está en origin`);
+    if (!(await hasOrigin(root))) throw gone;
+    if ((await git(root, ['ls-remote', '--heads', 'origin', `refs/heads/${from}`])) === '') throw gone;
+    await git(root, ['fetch', '-q', 'origin', `+refs/heads/${from}:refs/remotes/origin/${from}`]);
+    await addWorktree(root, dir, ['--track', '-b', branch, dir, `origin/${from}`], branch);
+    return dir;
+  }
   if (!(await hasOrigin(root))) {
     // no remote: branch off whatever the main checkout is on, without touching it
     const current = await git(root, ['symbolic-ref', '--short', 'HEAD']);

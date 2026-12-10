@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
-import { createWorktree, removeWorktree, repoRoot, worktreePath } from '../../src/git/worktrees';
+import { createWorktree, originRepo, removeWorktree, repoFromRemoteUrl, repoRoot, worktreePath } from '../../src/git/worktrees';
 
 const run = promisify(execFile);
 const env = { ...process.env, GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@t', GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@t' };
@@ -113,5 +113,63 @@ describe('worktrees', () => {
     await writeFile(join(dirty, "wip.txt"), "x");
     await expect(removeWorktree(dirty)).rejects.toThrow(/untracked|modified/);
     expect((await stat(dirty)).isDirectory()).toBe(true);
+  });
+
+  describe('from a PR branch on origin', () => {
+    const pushBranch = async (name: string) => {
+      const other = join(root, `other-${name.replaceAll('/', '-')}`);
+      await run('git', ['clone', '-q', join(root, 'origin.git'), other], { env });
+      await git(other, 'checkout', '-q', '-b', name);
+      await git(other, 'commit', '-q', '--allow-empty', '-m', `work on ${name}`);
+      await git(other, 'push', '-q', 'origin', name);
+      return (await git(other, 'rev-parse', 'HEAD')).stdout.trim();
+    };
+
+    it('starts a new branch from a PR branch on origin and tracks it', async () => {
+      const pushed = await pushBranch('feat/pr-x');
+      const dir = await createWorktree(clone, 'agent/pr-7-abcdef', 'feat/pr-x');
+      expect((await git(dir, 'rev-parse', '--abbrev-ref', 'HEAD')).stdout.trim()).toBe('agent/pr-7-abcdef');
+      expect((await git(dir, 'rev-parse', 'HEAD')).stdout.trim()).toBe(pushed);
+      expect((await git(dir, 'rev-parse', '--abbrev-ref', '@{upstream}')).stdout.trim()).toBe('origin/feat/pr-x');
+    });
+
+    it('works when the PR branch is also a local branch', async () => {
+      await pushBranch('feat/pr-local');
+      await git(clone, 'fetch', '-q', 'origin', 'feat/pr-local');
+      await git(clone, 'branch', 'feat/pr-local', 'origin/feat/pr-local');
+      await git(clone, 'worktree', 'add', '-q', join(root, 'local-pr-wt'), 'feat/pr-local');
+      await git(join(root, 'local-pr-wt'), 'commit', '-q', '--allow-empty', '-m', 'local only');
+      const localHead = (await git(clone, 'rev-parse', 'feat/pr-local')).stdout.trim();
+      const dir = await createWorktree(clone, 'agent/pr-8-abcdef', 'feat/pr-local');
+      expect((await git(dir, 'rev-parse', '--abbrev-ref', 'HEAD')).stdout.trim()).toBe('agent/pr-8-abcdef');
+      expect((await git(clone, 'rev-parse', 'feat/pr-local')).stdout.trim()).toBe(localHead);
+    });
+
+    it('refuses a PR branch that is gone from origin', async () => {
+      await expect(createWorktree(clone, 'agent/pr-9-abcdef', 'feat/gone-for-good')).rejects.toThrow('La rama feat/gone-for-good ya no está en origin');
+      await expect(stat(worktreePath(clone, 'agent/pr-9-abcdef'))).rejects.toThrow();
+      expect((await git(clone, 'branch', '--list', 'agent/pr-9-abcdef')).stdout.trim()).toBe('');
+    });
+  });
+
+  it('reads owner/name of origin, and null without one', async () => {
+    const withGh = join(root, 'code', 'ghrepo');
+    await run('git', ['init', '-q', '-b', 'main', withGh]);
+    expect(await originRepo(withGh)).toBeNull();
+    await git(withGh, 'remote', 'add', 'origin', 'git@github.com:acme/widgets.git');
+    expect(await originRepo(withGh)).toBe('acme/widgets');
+    expect(await originRepo(clone)).toBeNull();
+  });
+
+  it.each([
+    ['https://github.com/o/n.git', 'o/n'],
+    ['https://github.com/o/n', 'o/n'],
+    ['git@github.com:o/n.git', 'o/n'],
+    ['git@github.com:o/n', 'o/n'],
+    ['ssh://git@github.com/o/n.git', 'o/n'],
+    ['ssh://git@github.com/o/n', 'o/n'],
+    ['nonsense', null],
+  ])('repoFromRemoteUrl(%s) is %s', (url, expected) => {
+    expect(repoFromRemoteUrl(url)).toBe(expected);
   });
 });

@@ -9,7 +9,7 @@ import { ApprovalQueue } from './approvals/approval-queue';
 import { QuestionQueue } from './questions/question-queue';
 import { ExecGitInfoProvider, type GitInfoProvider } from './git/git-info';
 import { SessionIndex } from './index/session-index';
-import { createWorktree, removeWorktree, repoRoot } from './git/worktrees';
+import { createWorktree, originRepo, removeWorktree, repoRoot } from './git/worktrees';
 import { AgentDesk, agentWaitId } from './agents/agent-desk';
 import { agentBranch, agentPrompt } from './agents/agent-prompt';
 import { turnOutcome } from './agents/turn-outcome';
@@ -131,7 +131,8 @@ export interface RelayEngineOptions {
 /** Git operations createSession needs; injectable for tests. */
 export interface Worktrees {
   repoRoot(cwd: string): Promise<string | null>;
-  createWorktree(root: string, branch: string): Promise<string>;
+  createWorktree(root: string, branch: string, from?: string): Promise<string>;
+  originRepo(root: string): Promise<string | null>;
   removeWorktree(path: string): Promise<void>;
 }
 
@@ -230,7 +231,7 @@ export class RelayEngine {
       opts.registry ?? new ClaudeSessionRegistry(),
       opts.gh ?? new ExecGhClient(),
       opts.prDeskPollMs,
-      opts.worktrees ?? { repoRoot, createWorktree, removeWorktree },
+      opts.worktrees ?? { repoRoot, createWorktree, originRepo, removeWorktree },
       opts.createTimeoutMs ?? DEFAULT_CREATE_TIMEOUT_MS,
     );
     for (const dir of opts.hiddenCwds ?? []) {

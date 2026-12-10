@@ -38,7 +38,7 @@ describe('RelayEngine', () => {
       registry?: { foreignHolders(id: string): Promise<number[]>; openSessions?(): Promise<Record<string, 'busy' | 'idle'>>; release?(id: string): Promise<number[]> };
       externalPollMs?: number;
       more?: boolean;
-      worktrees?: { repoRoot(cwd: string): Promise<string | null>; createWorktree(root: string, branch: string): Promise<string>; removeWorktree(path: string): Promise<void> };
+      worktrees?: { repoRoot(cwd: string): Promise<string | null>; createWorktree(root: string, branch: string): Promise<string>; originRepo(root: string): Promise<string | null>; removeWorktree(path: string): Promise<void> };
       createTimeoutMs?: number;
       gh?: GhClient;
       prDeskPollMs?: number;
@@ -390,6 +390,7 @@ describe('RelayEngine', () => {
         created.push(dir);
         return dir;
       },
+      originRepo: async () => null,
       removeWorktree: async () => undefined,
     };
   }

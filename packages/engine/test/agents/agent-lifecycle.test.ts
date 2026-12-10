@@ -85,6 +85,7 @@ describe('agent lifecycle', () => {
           await mkdir(dir, { recursive: true });
           return dir;
         },
+        originRepo: async () => null,
         removeWorktree,
       },
       agentPrPollMs: opts.agentPrPollMs,
