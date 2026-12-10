@@ -59,6 +59,8 @@ describe('App', () => {
       onAgentsChanged: vi.fn(() => () => undefined),
       onFocusAgent: vi.fn(() => () => undefined),
       launchAgent: vi.fn(),
+      launchPrAgent: vi.fn(),
+      launchBriefAgent: vi.fn(),
       feedback: vi.fn(),
       resumeAgent: vi.fn(),
       answerAgentWait: vi.fn(),

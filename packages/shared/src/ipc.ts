@@ -41,6 +41,8 @@ export const IPC = {
   agentsChanged: 'relay:agentsChanged',
   focusAgent: 'relay:focusAgent',
   launchAgent: 'relay:launchAgent',
+  launchPrAgent: 'relay:launchPrAgent',
+  launchBriefAgent: 'relay:launchBriefAgent',
   feedback: 'relay:feedback',
   resumeAgent: 'relay:resumeAgent',
   answerAgentWait: 'relay:answerAgentWait',
@@ -120,6 +122,8 @@ export interface RelayApi {
   takeFocusAgent(): Promise<string | null>;
   /** Resolves with the agent, which may already be `stuck`; rejects without a repo or when the issue has an agent. */
   launchAgent(issueKey: string, note: string | null): Promise<Agent>;
+  launchPrAgent(repo: string, number: number): Promise<Agent>;
+  launchBriefAgent(text: string): Promise<Agent>;
   feedback(agentId: string, text: string): Promise<void>;
   resumeAgent(agentId: string): Promise<void>;
   answerAgentWait(

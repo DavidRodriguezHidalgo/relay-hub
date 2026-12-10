@@ -11,7 +11,7 @@ import { ExecGitInfoProvider, type GitInfoProvider } from './git/git-info';
 import { SessionIndex } from './index/session-index';
 import { createWorktree, originRepo, removeWorktree, repoRoot } from './git/worktrees';
 import { AgentDesk, agentWaitId } from './agents/agent-desk';
-import { agentBranch, agentPrompt } from './agents/agent-prompt';
+import { agentBranch, agentPrompt, briefPrompt, prFixPrompt } from './agents/agent-prompt';
 import { turnOutcome } from './agents/turn-outcome';
 import { JiraClient } from './jira/jira-client';
 import { ExecGhClient, type GhClient } from './pr/gh-client';
@@ -384,18 +384,69 @@ export class RelayEngine {
    * leaves the agent `stuck` with the reason, keeping whatever worktree was made.
    */
   async launchAgent(issueKey: string, note: string | null): Promise<Agent> {
-    const repo = this.store.getMeta(AGENT_REPO_KEY);
-    if (!repo) throw new Error('Elige en Ajustes el repo donde trabajan los agentes');
+    const repo = this.agentRepoOrThrow();
     // recorded before any await, so a second launch of the same issue is refused
     const created = this.desk.create({ key: issueKey, title: issueKey, task: { kind: 'issue' } }, note, '');
-    const { id, branch } = this.desk.update(created.id, { branch: agentBranch(issueKey, created.id) });
-    try {
+    const agent = this.desk.update(created.id, { branch: agentBranch(issueKey, created.id) });
+    return this.startAgent(agent, repo, async () => {
       const issue = await this.jira.issue(issueKey);
-      this.desk.update(id, { title: issue.summary });
-      const cwd = await this.worktrees.createWorktree((await this.worktrees.repoRoot(repo)) ?? repo, branch);
+      this.desk.update(agent.id, { title: issue.summary });
+      return agentPrompt(issue, note);
+    });
+  }
+
+  /**
+   * Starts an agent that fixes the CI of a PR of the agents' repo, on its own branch off the PR's.
+   *
+   * Rejects, creating nothing, when no repo is chosen, the PR is from a fork or another repo, or the
+   * PR already has an agent; later failures leave the agent `stuck`, as with `launchAgent`.
+   */
+  async launchPrAgent(repo: string, number: number): Promise<Agent> {
+    const agentRepo = this.agentRepoOrThrow();
+    const [pr, origin] = await Promise.all([this.gh.viewPr(repo, number), this.worktrees.originRepo(agentRepo)]);
+    if (pr.isCrossRepository) throw new Error('Este PR viene de un fork; el agente no puede empujar a su rama');
+    if (origin?.toLowerCase() !== repo.toLowerCase()) {
+      throw new Error(`Este PR es de ${repo}; los agentes trabajan en ${origin ?? 'un repo sin origin en GitHub'}`);
+    }
+    const task = { kind: 'pr' as const, repo, number, headRefName: pr.headRefName };
+    const created = this.desk.create({ key: `${repo}#${number}`, title: pr.title, task }, null, '');
+    const agent = this.desk.update(created.id, {
+      branch: agentBranch(`pr-${number}`, created.id), pr: { repo, number, url: pr.url },
+    });
+    const failingChecks = this.prDesk.state().prs.find((p) => p.repo === repo && p.number === number)?.failingChecks ?? [];
+    const prompt = prFixPrompt({ repo, number, title: pr.title, headRefName: pr.headRefName, failingChecks });
+    return this.startAgent(agent, agentRepo, async () => prompt, pr.headRefName);
+  }
+
+  /** Starts an agent on a brief written by the user; it reports before it changes anything. */
+  async launchBriefAgent(text: string): Promise<Agent> {
+    const repo = this.agentRepoOrThrow();
+    const line = text.split('\n').map((l) => l.trim()).find((l) => l !== '');
+    if (!line) throw new Error('Escribe el encargo');
+    const title = line.length > 80 ? `${line.slice(0, 79)}…` : line;
+    const created = this.desk.create({ key: 'Encargo', title, task: { kind: 'brief', text } }, null, '');
+    const agent = this.desk.update(created.id, { branch: agentBranch('encargo', created.id) });
+    return this.startAgent(agent, repo, async () => briefPrompt(text));
+  }
+
+  private agentRepoOrThrow(): string {
+    const repo = this.store.getMeta(AGENT_REPO_KEY);
+    if (!repo) throw new Error('Elige en Ajustes el repo donde trabajan los agentes');
+    return repo;
+  }
+
+  /**
+   * Gives a new agent its worktree, off origin/`from` when given, and a session started with the text
+   * `prompt` resolves to; any failure leaves the agent `stuck` with the reason, keeping whatever worktree was made.
+   */
+  private async startAgent(agent: Agent, repo: string, prompt: () => Promise<string>, from?: string): Promise<Agent> {
+    const { id, branch } = agent;
+    try {
+      const text = await prompt();
+      const cwd = await this.worktrees.createWorktree((await this.worktrees.repoRoot(repo)) ?? repo, branch, from);
       this.desk.update(id, { cwd });
       await this.createSession({
-        project: cwd, prompt: agentPrompt(issue, note), origin: 'user', inPlace: true,
+        project: cwd, prompt: text, origin: 'user', inPlace: true,
         onSessionId: (sessionId) => this.desk.update(id, { sessionId, state: 'working' }),
       });
       // read back: the session may already have moved the agent on, e.g. to stuck
@@ -522,9 +573,12 @@ export class RelayEngine {
       this.emitAgentEvent('stuck', this.desk.update(agent.id, { state: 'stuck', failure }));
       return;
     }
-    const pr = agent.cwd ? await this.gh.findPrForBranch(agent.cwd, agent.branch).catch(() => null) : null;
+    // a PR agent's PR is the one it fixes
+    const pr = agent.task.kind === 'pr'
+      ? agent.pr
+      : agent.cwd ? await this.gh.findPrForBranch(agent.cwd, agent.branch).catch(() => null) : null;
     if (this.closing || this.desk.get(agent.id)?.state === 'retired') return;
-    const state = turnOutcome(end.lastText, pr !== null);
+    const state = turnOutcome(end.lastText, pr !== null, agent.task.kind !== 'brief');
     const next = this.desk.update(agent.id, {
       state, summary: end.lastText, pr: pr && { repo: pr.repo, number: pr.number, url: pr.url }, failure: null,
     });
