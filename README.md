@@ -21,13 +21,14 @@ minute, so a moved meeting shows up as soon as your Mac has synced it.
 **Tu mesa** (your desk) holds everything waiting on you: all your open pull requests with their CI state (red, running
 or green), reviews someone asked you for, and the questions and permission requests of your
 agents. You answer a question or a permission right there; a PR opens on GitHub. A red PR has
-an **Arreglar con agente** button that starts an agent on its branch to fix the CI (or **Ver
-agente** when one is already on it); a PR from a fork cannot be fixed this way. Two limits: a review asked
+an **Arreglar con agente** button that starts an agent on its branch to fix the CI; a PR from a
+fork cannot be fixed this way. Any of your PRs that already has an agent on it, whatever its CI,
+shows **Ver agente** instead. Two limits: a review asked
 of one of your teams, rather than of you, is not listed; and a red check counts only if the
 repository requires it to merge, or any red check counts when none of its checks is a required one.
 
-**Zona de agentes** (the agents' area) has a seat per agent, with its Jira issue and what it is
-doing: starting, working, needs you, done, stuck, interrupted or merged. Click a seat to see the
+**Zona de agentes** (the agents' area) has a seat per agent, with its task — a Jira issue, a PR
+whose CI it fixes, or a brief — and what it is doing: starting, working, needs you, done, stuck, interrupted or merged. Click a seat to see the
 agent's summary, its PR and what you can do with it. The **＋** seat lists your open Jira issues
 to launch a new one, or lets you write a brief and launch an agent without an issue. See [How agents work](#how-agents-work).
 
@@ -135,6 +136,18 @@ pick an issue and, if you like, add a line of instructions. Relay creates a new 
 own checkout is never touched. The agent gets the issue's key, title and description, and is asked
 to commit, push its branch and open a draft PR with the issue key at the start of the title. An
 issue can have only one agent on the floor at a time; several agents can share a repository.
+
+**Fixing a PR's CI.** **Arreglar con agente** on a red PR of the agents' repository starts an
+agent on its own branch, `agent/pr-<number>-<id>`, made from the PR's branch. It reads the failing
+checks and their logs, fixes the code, commits and pushes to the PR's branch, then watches the CI
+of the new commit. It never force-pushes or rewrites pushed commits, writes nothing else on GitHub,
+and stops to ask you after three rounds of fixes that leave the CI red. A PR can have only one
+agent on the floor at a time, including the agent that opened it.
+
+**Briefs.** On **＋** you can instead write a brief: what to look into, in your own words. The
+agent investigates and reports first — the cause, where it happens and how it would be fixed —
+without commits. Only when you ask it for the fix, in **Feedback**, does it commit, push its branch
+and open a draft PR.
 
 **Questions and permissions.** When an agent does not know how to go on, it asks; when it wants
 to do something risky — a force push, a hard reset, anything outside its own folder — it asks for

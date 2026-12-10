@@ -48,7 +48,7 @@ Estos límites se le dan en el prompt; la app no los bloquea (decisión del usua
   si ninguno es requerido.
 - **Reviews pedidas:** como hoy.
 - Orden *(decisión mía)*: primero tus PRs con CI rojo, luego el resto de tus PRs, luego las
-  reviews pedidas; dentro de cada grupo, el que se actualizó antes en GitHub va primero.
+  reviews pedidas; dentro de cada grupo, el actualizado más recientemente en GitHub va primero.
 - Las notificaciones no cambian: solo avisan el CI rojo (cuando cambia el commit) y la review
   pedida. Un PR verde o en curso no avisa.
 - Un PR con agente arreglándolo muestra que tiene un agente y, al pulsarlo, lleva a su puesto
