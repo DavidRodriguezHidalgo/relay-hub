@@ -6,11 +6,11 @@ import { SessionStore } from '../../src/store/session-store';
 
 const red = (over: Partial<DeskPr> = {}): DeskPr => ({
   kind: 'ci-failed', repo: 'o/r', number: 1, url: 'https://github.com/o/r/pull/1', title: 'T', author: 'me',
-  headOid: 'a1', failingChecks: ['build'], ...over,
+  headOid: 'a1', failingChecks: ['build'], headRefName: 'feat/a', crossRepository: false, ...over,
 });
 const review = (over: Partial<DeskPr> = {}): DeskPr => ({
   kind: 'review-requested', repo: 'o/r', number: 2, url: 'https://github.com/o/r/pull/2', title: 'R', author: 'you',
-  headOid: '', failingChecks: [], ...over,
+  headOid: '', failingChecks: [], headRefName: '', crossRepository: false, ...over,
 });
 
 class FakeGh implements GhClient {
@@ -43,10 +43,24 @@ describe('deskKey', () => {
   it('keys CI failures by head commit and reviews by url', () => {
     expect(deskKey(red())).toBe('ci:https://github.com/o/r/pull/1@a1');
     expect(deskKey(review())).toBe('review:https://github.com/o/r/pull/2');
+    expect(deskKey(red({ kind: 'ci-running' }))).toBeNull();
+    expect(deskKey(red({ kind: 'ci-passing' }))).toBeNull();
   });
 });
 
 describe('PrDesk', () => {
+  it('does not alert on a PR that is running or passing', async () => {
+    const { gh, desk, alerts } = setup();
+    gh.prs = [review()];
+    await desk.poll();
+    const running = red({ kind: 'ci-running', number: 3, url: 'https://github.com/o/r/pull/3', failingChecks: [] });
+    const passing = red({ kind: 'ci-passing', number: 4, url: 'https://github.com/o/r/pull/4', failingChecks: [] });
+    gh.prs = [review(), running, passing];
+    await desk.poll();
+    expect(alerts).toEqual([]);
+    expect(desk.state().prs).toEqual([review(), running, passing]);
+  });
+
   it('the first poll lists the PRs without alerting and remembers them', async () => {
     const { gh, store, desk, alerts } = setup();
     gh.prs = [red(), review()];

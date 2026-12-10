@@ -11,8 +11,11 @@ const SEEN_CI_LIMIT = 500;
 
 export interface PrDeskOptions { gh: GhClient; store: SessionStore; intervalMs?: number; now?: () => Date }
 
-/** Identity of one alert: a failing head commit, or an open review request. */
-export const deskKey = (pr: DeskPr): string => (pr.kind === 'ci-failed' ? `ci:${pr.url}@${pr.headOid}` : `review:${pr.url}`);
+/** Identity of one alert: a failing head commit, or an open review request; null for a PR that is running or passing, which never alerts. */
+export const deskKey = (pr: DeskPr): string | null => {
+  if (pr.kind === 'ci-failed') return `ci:${pr.url}@${pr.headOid}`;
+  return pr.kind === 'review-requested' ? `review:${pr.url}` : null;
+};
 
 /**
  * The keys to remember after a poll. A failing commit stays remembered while CI is re-run, so the
@@ -75,9 +78,9 @@ export class PrDesk extends EventEmitter<DeskEvents> {
       this.viewer ??= await this.gh.viewer();
       const prs = await this.gh.deskPrs(this.viewer);
       const seen = this.loadSeen();
-      this.store.setMeta(SEEN_KEY, JSON.stringify(nextSeen(seen, prs.map(deskKey))));
+      this.store.setMeta(SEEN_KEY, JSON.stringify(nextSeen(seen, prs.flatMap((pr) => deskKey(pr) ?? []))));
       this.current = { prs, error: null, checkedAt: this.now().toISOString() };
-      fresh = seen ? prs.filter((pr) => !seen.has(deskKey(pr))) : [];
+      fresh = seen ? prs.filter((pr) => { const key = deskKey(pr); return key !== null && !seen.has(key); }) : [];
     } catch (err) {
       this.current = { ...this.current, error: err instanceof Error ? err.message : String(err) };
       this.emitSafely('state', this.state());

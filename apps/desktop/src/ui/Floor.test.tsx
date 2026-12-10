@@ -59,7 +59,7 @@ describe('Floor', () => {
   });
 
   it('does not say nothing is pending while a PR needs you', () => {
-    const pr = { kind: 'review-requested' as const, repo: 'demo/relay', number: 9, url: 'u', title: 'Add export', author: 'ana', headOid: '', failingChecks: [] };
+    const pr = { kind: 'review-requested' as const, repo: 'demo/relay', number: 9, url: 'u', title: 'Add export', author: 'ana', headOid: '', failingChecks: [], headRefName: '', crossRepository: false };
     renderFloor({ prs: { prs: [pr], error: null, checkedAt: null } });
     expect(screen.queryByText('Nada pendiente')).not.toBeInTheDocument();
     expect(screen.getByRole('region', { name: 'Tu mesa' })).toHaveTextContent('demo/relay#9');

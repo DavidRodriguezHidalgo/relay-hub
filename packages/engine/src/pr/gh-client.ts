@@ -5,7 +5,7 @@ import { isFailingConclusion } from './snapshot';
 
 const exec = promisify(execFile);
 const VIEW_FIELDS =
-  'number,url,title,state,headRefName,headRefOid,baseRefName,mergeable,mergeStateStatus';
+  'number,url,title,state,headRefName,headRefOid,baseRefName,mergeable,mergeStateStatus,isCrossRepository';
 
 /** What Relay needs to know about one PR. */
 export interface PrData {
@@ -18,6 +18,8 @@ export interface PrData {
   baseRefName: string;
   mergeable: 'MERGEABLE' | 'CONFLICTING' | 'UNKNOWN';
   mergeStateStatus: string;
+  /** The head branch lives in a fork. */
+  isCrossRepository: boolean;
 }
 
 export interface PrRef {
@@ -30,7 +32,7 @@ export interface GhClient {
   viewer(): Promise<string>;
   viewPr(repo: string, number: number): Promise<PrData>;
   findPrForBranch(cwd: string, branch: string): Promise<PrRef | null>;
-  /** The viewer's open PRs with failing CI, and the open PRs whose review the viewer was asked for. */
+  /** The viewer's open PRs with their CI state, red first, then the open PRs whose review the viewer was asked for. */
   deskPrs(viewer: string): Promise<DeskPr[]>;
 }
 
@@ -38,7 +40,7 @@ const PR_FIELDS = 'number url title repository { nameWithOwner } author { login 
 const DESK_QUERY = `query($mine: String!, $review: String!) {
   mine: search(query: $mine, type: ISSUE, first: 50) {
     nodes { ... on PullRequest {
-      ${PR_FIELDS} mergeStateStatus
+      ${PR_FIELDS} mergeStateStatus headRefName isCrossRepository
       commits(last: 1) { nodes { commit { oid statusCheckRollup { state } } } }
     } }
   }
@@ -63,6 +65,8 @@ type GqlPr = {
   repository: { nameWithOwner: string };
   author: { login: string } | null;
   mergeStateStatus?: string;
+  headRefName?: string;
+  isCrossRepository?: boolean;
   commits?: { nodes: { commit: { oid: string; statusCheckRollup: { state: string } | null } }[] };
 };
 type GqlContext = {
@@ -129,6 +133,7 @@ export class ExecGhClient implements GhClient {
       baseRefName: raw.baseRefName as string,
       mergeable: raw.mergeable as PrData['mergeable'],
       mergeStateStatus: raw.mergeStateStatus as string,
+      isCrossRepository: raw.isCrossRepository as boolean,
     };
   }
 
@@ -157,27 +162,35 @@ export class ExecGhClient implements GhClient {
       title: pr.title,
       author: pr.author?.login ?? '',
     });
-    // CLEAN and UNSTABLE mean no required check failed, so only the rest need asking about
-    const candidates = data.mine.nodes.flatMap((pr) => {
+    const mineBase = (pr: GqlPr, headOid: string) => ({
+      ...base(pr), headOid, failingChecks: [], headRefName: pr.headRefName ?? '', crossRepository: pr.isCrossRepository ?? false,
+    });
+    const rows = data.mine.nodes.map((pr) => {
       const commit = pr.commits?.nodes[0]?.commit;
       const state = commit?.statusCheckRollup?.state;
-      if (!commit || !state || !isFailingConclusion(state) || pr.mergeStateStatus === 'CLEAN' || pr.mergeStateStatus === 'UNSTABLE') return [];
-      return [{ pr, headOid: commit.oid }];
+      const headOid = commit?.oid ?? '';
+      if (state === 'PENDING' || state === 'EXPECTED') return { pr, headOid, kind: 'ci-running' as const };
+      // CLEAN and UNSTABLE mean no required check failed, so only the rest need asking about
+      const mayBeRed = !!state && isFailingConclusion(state) && pr.mergeStateStatus !== 'CLEAN' && pr.mergeStateStatus !== 'UNSTABLE';
+      return { pr, headOid, kind: mayBeRed ? ('ci-failed' as const) : ('ci-passing' as const) };
     });
+    const candidates = rows.filter((r) => r.kind === 'ci-failed');
     const heads = await this.requiredChecks(candidates.map(({ pr }) => pr));
-    const failing: DeskPr[] = candidates.flatMap(({ pr, headOid }, i) => {
+    const mine: DeskPr[] = rows.map((row) => {
+      const { pr, headOid, kind } = row;
+      if (kind !== 'ci-failed') return { kind, ...mineBase(pr, headOid) };
       // the follow-up reads the head as it is now, so a push between the two queries keeps the key and the checks on one commit
-      const { oid = headOid, contexts = [] } = heads[i] ?? {};
+      const { oid = headOid, contexts = [] } = heads[candidates.indexOf(row)] ?? {};
       const red = contexts.filter(isFailingContext);
       // a repo that requires no check counts every red one
       const counted = contexts.some((c) => c.isRequired) ? red.filter((c) => c.isRequired) : red;
-      if (counted.length === 0) return [];
-      return [{ kind: 'ci-failed' as const, ...base(pr), headOid: oid, failingChecks: counted.map(checkName).sort() }];
+      if (counted.length === 0) return { kind: 'ci-passing', ...mineBase(pr, oid) };
+      return { kind, ...mineBase(pr, oid), failingChecks: counted.map(checkName).sort() };
     });
     const review: DeskPr[] = data.review.nodes.map((pr) => ({
-      kind: 'review-requested' as const, ...base(pr), headOid: '', failingChecks: [],
+      kind: 'review-requested' as const, ...base(pr), headOid: '', failingChecks: [], headRefName: '', crossRepository: false,
     }));
-    return [...failing, ...review];
+    return [...mine.filter((pr) => pr.kind === 'ci-failed'), ...mine.filter((pr) => pr.kind !== 'ci-failed'), ...review];
   }
 
   /** Each PR's head commit and its checks, in the order given, in one query. */

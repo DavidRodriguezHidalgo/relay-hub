@@ -24,7 +24,7 @@ class FakeGh implements GhClient {
   async viewPr(_repo: string, number: number): Promise<PrData> {
     return {
       number, url: PR.url, title: 'T', state: this.state, headRefName: 'b', headRefOid: 'h', baseRefName: 'main',
-      mergeable: 'MERGEABLE', mergeStateStatus: 'CLEAN',
+      mergeable: 'MERGEABLE', mergeStateStatus: 'CLEAN', isCrossRepository: false,
     };
   }
   async findPrForBranch() {

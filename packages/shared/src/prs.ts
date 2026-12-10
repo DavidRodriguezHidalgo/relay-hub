@@ -1,6 +1,6 @@
-/** A PR that needs the user's attention on the virtual office desk. */
+/** A PR on the virtual office desk: one of the user's own with its CI state, or one awaiting the user's review. */
 export interface DeskPr {
-  kind: 'ci-failed' | 'review-requested';
+  kind: 'ci-failed' | 'ci-running' | 'ci-passing' | 'review-requested';
   /** owner/name */
   repo: string;
   number: number;
@@ -12,6 +12,10 @@ export interface DeskPr {
   headOid: string;
   /** Sorted names of the failing checks; [] for review-requested. */
   failingChecks: string[];
+  /** Head branch name; '' for review-requested. */
+  headRefName: string;
+  /** The head branch lives in a fork. */
+  crossRepository: boolean;
 }
 
 export interface PrDeskState {

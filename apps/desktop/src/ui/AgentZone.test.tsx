@@ -28,7 +28,7 @@ describe('AgentZone', () => {
   });
 
   it('marks the seat of an agent whose PR has red CI, and only that one', () => {
-    const red = { kind: 'ci-failed' as const, repo: 'demo/relay', number: 7, url: 'u7', title: 't', author: 'me', headOid: 'x', failingChecks: ['CI / test'] };
+    const red = { kind: 'ci-failed' as const, repo: 'demo/relay', number: 7, url: 'u7', title: 't', author: 'me', headOid: 'x', failingChecks: ['CI / test'], headRefName: 'demo-12-login', crossRepository: false };
     const agents = [
       agentFixture({ id: 'a', key: 'FCT-1', pr: { repo: 'demo/relay', number: 7, url: 'u7' } }),
       agentFixture({ id: 'b', key: 'FCT-2', pr: { repo: 'demo/relay', number: 8, url: 'u8' } }),

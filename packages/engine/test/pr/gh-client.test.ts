@@ -51,7 +51,7 @@ describe('ExecGhClient.deskPrs', () => {
   const optional = (c: Record<string, unknown>) => ({ ...c, isRequired: false });
 
   const mine = (over: Record<string, unknown> = {}, state: string | null = 'FAILURE') => ({
-    number: 5, url: 'https://github.com/o/r/pull/5', title: 'Mine', mergeStateStatus: 'BLOCKED',
+    number: 5, url: 'https://github.com/o/r/pull/5', title: 'Mine', mergeStateStatus: 'BLOCKED', headRefName: 'feat/mine', isCrossRepository: false,
     repository: { nameWithOwner: 'o/r' }, author: { login: 'me' },
     commits: { nodes: [{ commit: { oid: 'abc', statusCheckRollup: state === null ? null : { state } } }] },
     ...over,
@@ -101,8 +101,8 @@ describe('ExecGhClient.deskPrs', () => {
   it('reports own PRs with a failing required check, naming only the required ones, and the PRs awaiting the viewer review', async () => {
     const { run } = gh([mine()], [reviewPr], [[test, build, lint, preview]]);
     expect(await new ExecGhClient(run).deskPrs('me')).toEqual([
-      { kind: 'ci-failed', repo: 'o/r', number: 5, url: 'https://github.com/o/r/pull/5', title: 'Mine', author: 'me', headOid: 'abc', failingChecks: ['CI / test', 'ci/lint'] },
-      { kind: 'review-requested', repo: 'o/r', number: 9, url: 'https://github.com/o/r/pull/9', title: 'Theirs', author: 'ana', headOid: '', failingChecks: [] },
+      { kind: 'ci-failed', repo: 'o/r', number: 5, url: 'https://github.com/o/r/pull/5', title: 'Mine', author: 'me', headOid: 'abc', failingChecks: ['CI / test', 'ci/lint'], headRefName: 'feat/mine', crossRepository: false },
+      { kind: 'review-requested', repo: 'o/r', number: 9, url: 'https://github.com/o/r/pull/9', title: 'Theirs', author: 'ana', headOid: '', failingChecks: [], headRefName: '', crossRepository: false },
     ]);
   });
 
@@ -111,9 +111,9 @@ describe('ExecGhClient.deskPrs', () => {
     expect((await new ExecGhClient(run).deskPrs('me')).map((p) => [p.kind, p.failingChecks])).toEqual([['ci-failed', ['ci/lint']]]);
   });
 
-  it('skips a draft whose only red checks are optional', async () => {
+  it('counts a draft whose only red checks are optional as passing', async () => {
     const { run } = gh([mine({ mergeStateStatus: 'DRAFT' })], [], [[build, preview]]);
-    expect(await new ExecGhClient(run).deskPrs('me')).toEqual([]);
+    expect((await new ExecGhClient(run).deskPrs('me')).map((p) => [p.kind, p.failingChecks])).toEqual([['ci-passing', []]]);
   });
 
   it('reports a draft with a failing required check', async () => {
@@ -126,16 +126,37 @@ describe('ExecGhClient.deskPrs', () => {
     expect((await new ExecGhClient(run).deskPrs('me')).map((p) => p.failingChecks)).toEqual([['CI / test', 'ci/lint']]);
   });
 
-  it('skips own PRs that are CLEAN or UNSTABLE, or whose rollup is not failing, without asking again', async () => {
+  it('lists your PRs that are not red with their CI state', async () => {
     const { run, calls } = gh([
-      mine({ mergeStateStatus: 'CLEAN' }),
-      mine({ number: 4, mergeStateStatus: 'UNSTABLE' }),
-      mine({ number: 6 }, 'SUCCESS'),
-      mine({ number: 7 }, 'PENDING'),
-      mine({ number: 8 }, null),
+      mine({ number: 6, headRefName: 'a', isCrossRepository: true }, null),
+      mine({ number: 7, headRefName: 'b' }, 'PENDING'),
+      mine({ number: 8, headRefName: 'c' }, 'SUCCESS'),
+      mine({ number: 9, headRefName: 'd' }, 'EXPECTED'),
+      mine({ number: 10, headRefName: 'e', mergeStateStatus: 'CLEAN' }),
+      mine({ number: 11, headRefName: 'f', mergeStateStatus: 'UNSTABLE' }),
     ]);
-    expect(await new ExecGhClient(run).deskPrs('me')).toEqual([]);
+    const prs = await new ExecGhClient(run).deskPrs('me');
+    expect(prs.map((p) => [p.number, p.kind, p.headRefName, p.crossRepository, p.failingChecks])).toEqual([
+      [6, 'ci-passing', 'a', true, []],
+      [7, 'ci-running', 'b', false, []],
+      [8, 'ci-passing', 'c', false, []],
+      [9, 'ci-running', 'd', false, []],
+      [10, 'ci-passing', 'e', false, []],
+      [11, 'ci-passing', 'f', false, []],
+    ]);
     expect(calls).toHaveLength(1);
+  });
+
+  it('counts a PR whose failing checks are all optional as passing', async () => {
+    const { run } = gh([mine()], [], [[build, preview]]);
+    expect((await new ExecGhClient(run).deskPrs('me')).map((p) => [p.kind, p.failingChecks])).toEqual([['ci-passing', []]]);
+  });
+
+  it('puts red PRs first, then your others, then reviews', async () => {
+    const { run } = gh([mine({ number: 1 }, 'SUCCESS'), mine({ number: 2 }), mine({ number: 3 }, 'PENDING')], [reviewPr], [[test]]);
+    expect((await new ExecGhClient(run).deskPrs('me')).map((p) => [p.number, p.kind])).toEqual([
+      [2, 'ci-failed'], [1, 'ci-passing'], [3, 'ci-running'], [9, 'review-requested'],
+    ]);
   });
 
   it('rejects with the gh message when gh fails', async () => {
