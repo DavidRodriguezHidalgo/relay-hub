@@ -83,8 +83,9 @@ async function ancestorOfSelf(pid: number): Promise<boolean> {
   return false;
 }
 
+/** When a process started, as `ps` prints it in UTC, which is how Claude Code records `procStart`. */
 async function startedAtOf(pid: number): Promise<string> {
-  const { stdout } = await run('ps', ['-o', 'lstart=', '-p', String(pid)]);
+  const { stdout } = await run('ps', ['-o', 'lstart=', '-p', String(pid)], { env: { ...process.env, TZ: 'UTC' } });
   return stdout.trim();
 }
 

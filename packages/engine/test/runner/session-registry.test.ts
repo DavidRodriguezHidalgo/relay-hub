@@ -1,3 +1,4 @@
+import { execFileSync } from 'node:child_process';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -35,6 +36,19 @@ describe('ClaudeSessionRegistry', () => {
   it('treats a missing registry directory as nobody holding anything', async () => {
     const registry = new ClaudeSessionRegistry({ dir: join(dir, 'nope') });
     expect(await registry.foreignHolders('s1')).toEqual([]);
+  });
+
+  it('keeps a live process whose start Claude Code recorded in UTC, whatever the local time zone', async () => {
+    const utc = execFileSync('ps', ['-o', 'lstart=', '-p', String(process.pid)], { env: { ...process.env, TZ: 'UTC' } }).toString().trim();
+    const zone = process.env.TZ;
+    process.env.TZ = 'Europe/Madrid';
+    try {
+      await writeFile(join(dir, `${process.pid}.json`), JSON.stringify({ pid: process.pid, sessionId: 's1', status: 'busy', procStart: utc }));
+      expect(await new ClaudeSessionRegistry({ dir, isOwnDescendant: async () => false }).openSessions()).toEqual({ s1: 'busy' });
+    } finally {
+      if (zone === undefined) delete process.env.TZ;
+      else process.env.TZ = zone;
+    }
   });
 
   it('by default sees the current process as alive and not its own descendant', async () => {
