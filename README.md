@@ -34,8 +34,9 @@ to launch a new one, or lets you write a brief and launch an agent without an is
 
 **Sesiones** lists your own Claude Code sessions, newest first: the last 30 that are not an agent's
 and were not continued in another. Clicking one opens its conversation the same way, read again whenever
-its file changes, and you can write to it from there. Relay refuses while another process, such as the
-Claude app or a terminal, is writing that session.
+its file changes, and you can write to it from there, except while the Claude app or a terminal has it
+open: the screen says so, since two processes driving one session would overwrite each other. Sessions
+in dot-folders, such as the ones claude-mem runs, are left out of the list.
 
 Relay also lives in the menu bar, with the time and title of your next meeting beside its icon.
 Closing the window does not quit it, so reminders still arrive.

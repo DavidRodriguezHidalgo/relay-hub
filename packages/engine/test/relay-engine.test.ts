@@ -176,7 +176,9 @@ describe('RelayEngine', () => {
     });
     await expect(
       engine!.send({ sessionId: 's-basic', prompt: 'hi', mode: 'steer', origin: 'user' }),
-    ).rejects.toThrow(/open in another Claude process \(pid 4242\)/);
+    ).rejects.toThrow(/abierta en otro proceso de Claude \(pid 4242\)/);
+    expect(client.starts).toHaveLength(0);
+    await expect(engine!.messageSession('s-basic', 'hola')).rejects.toBeInstanceOf(SessionBusyError);
     expect(client.starts).toHaveLength(0);
   });
 

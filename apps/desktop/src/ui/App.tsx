@@ -346,6 +346,9 @@ export function App() {
           key={openSession.id}
           session={openSession}
           live={run.liveEntries[openSession.id] ?? []}
+          heldElsewhere={openSession.id in run.external}
+          approvals={run.approvals.filter((a) => a.sessionId === openSession.id)}
+          onDecide={(id, d) => void window.relay.decide(id, d)}
           api={window.relay}
           onBack={() => setOpenSessionId(null)}
         />

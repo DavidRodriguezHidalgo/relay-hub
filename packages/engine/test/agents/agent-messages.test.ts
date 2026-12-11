@@ -154,6 +154,12 @@ describe('messages to an agent', () => {
     await until(() => !engine!.agentMessages().some((m) => m.id === first.id), 'the first message to be delivered');
   });
 
+  it('refuses to message an agent\'s session as if it were one of yours', async () => {
+    await start();
+    const agent = await launch();
+    await expect(engine!.messageSession(agent.sessionId!, 'hola')).rejects.toThrow('Es la sesión de un agente: escríbele desde su puesto');
+  });
+
   it('a message to a finished agent goes now, like feedback', async () => {
     await start();
     const agent = await launch();

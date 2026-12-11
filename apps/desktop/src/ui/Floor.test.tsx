@@ -43,7 +43,7 @@ function renderFloor(over: Partial<Parameters<typeof Floor>[0]> = {}) {
 }
 
 describe('Floor', () => {
-  it('lists your own sessions newest first, without agents\' sessions or ones continued elsewhere', async () => {
+  it('lists your own sessions newest first, without agents\' sessions, ones continued elsewhere or ones in dot-folders', async () => {
     const onSelectSession = vi.fn();
     const at = (id: string, title: string, lastActivity: string, over = {}) => ({ ...session, id, title, lastActivity, ...over });
     renderFloor({
@@ -54,6 +54,7 @@ describe('Floor', () => {
         at('new', 'Nueva', '2026-09-10T00:00:00.000Z'),
         at('ag', 'Del agente', '2026-09-11T00:00:00.000Z'),
         at('moved', 'Seguida en otra', '2026-09-12T00:00:00.000Z', { continuedIn: 'new' }),
+        at('mem', 'De claude-mem', '2026-09-13T00:00:00.000Z', { cwd: '/home/me/.claude-mem/observer-sessions' }),
       ],
     });
     const list = screen.getByRole('region', { name: 'Sesiones' });

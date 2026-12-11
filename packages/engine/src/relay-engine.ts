@@ -517,6 +517,7 @@ export class RelayEngine {
    * otherwise. Refuses, like send, while another process is writing the session.
    */
   async messageSession(sessionId: string, text: string): Promise<string> {
+    if (this.desk.bySession(sessionId)) throw new Error('Es la sesión de un agente: escríbele desde su puesto');
     const prompt = text.trim();
     if (!prompt) throw new Error('Escribe el mensaje');
     const state = this.runners.get(sessionId)?.state;
