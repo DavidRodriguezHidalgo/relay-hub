@@ -40,6 +40,20 @@ test('opens on the office floor, with no way into the old sessions view', async 
   await app.close();
 });
 
+test('a session from the list opens its conversation, and «← Oficina» goes back', async () => {
+  const app = await launchWithFixtures(['basic.jsonl']);
+  const page = await app.firstWindow();
+  await page.getByRole('region', { name: 'Sesiones' }).getByRole('button', { name: /Add tests for the zero-rate case/ }).click();
+  const conversation = page.getByRole('region', { name: 'Conversación de Add tests for the zero-rate case' });
+  await expect(conversation.getByText('Looking at the tests.')).toBeVisible();
+  await expect(conversation.getByText('Leído /repo/wt-a/a.ts')).toBeVisible();
+  // the fixture's folder is not on this machine, so there is nothing to send to
+  await expect(conversation.getByText('Su carpeta ya no existe, así que no se le puede escribir.')).toBeVisible();
+  await page.getByRole('button', { name: '← Oficina' }).click();
+  await expect(page.locator('.floor')).toBeVisible();
+  await app.close();
+});
+
 test('Tu mesa shows the PR with red CI', async () => {
   const app = await launchWithFixtures(['no-prompt.jsonl']);
   const page = await app.firstWindow();

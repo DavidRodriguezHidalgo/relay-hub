@@ -163,6 +163,10 @@
   .issue-picker__title { @apply min-w-0 flex-1 truncate; }
   .issue-picker__status { @apply text-[11px] text-muted; }
   .issue-picker__note, .question__other { @apply flex flex-col gap-1 text-[12px] text-muted; }
+  .session-list { @apply m-0 flex list-none flex-col p-0; }
+  .session-list__item { @apply flex w-full flex-col items-start gap-0.5 rounded-md bg-transparent px-2 py-1.5 text-left hover:bg-surface-2; }
+  .session-list__title { @apply truncate text-fg; }
+  .session-list__meta { @apply text-[11px] text-muted; }
   .conversation { @apply flex min-h-0 flex-1 flex-col; }
   .conversation__head { @apply flex shrink-0 flex-wrap items-center gap-x-3 gap-y-1 border-b border-line px-4 pb-2; }
   .conversation__head .error { @apply m-0 basis-full; }

@@ -9,6 +9,8 @@ function subscribe<T>(channel: string, listener: (payload: T) => void): () => vo
 
 const api: RelayApi = {
   listSessions: () => ipcRenderer.invoke(IPC.listSessions),
+  sessionConversation: (sessionId) => ipcRenderer.invoke(IPC.sessionConversation, sessionId),
+  messageSession: (sessionId, text) => ipcRenderer.invoke(IPC.messageSession, sessionId, text),
   onSessionsChanged: (listener) => subscribe<SessionSummary[]>(IPC.sessionsChanged, listener),
   decide: (approvalId, decision) => ipcRenderer.invoke(IPC.decide, approvalId, decision),
   runState: () => ipcRenderer.invoke(IPC.runState),

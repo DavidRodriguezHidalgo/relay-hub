@@ -6,6 +6,7 @@ import { DeskPrs } from './DeskPrs';
 import { DeskWaits } from './DeskWaits';
 import { IssuePicker } from './IssuePicker';
 import { MeetingRoom } from './MeetingRoom';
+import { SessionList } from './SessionList';
 
 interface Props {
   meetings: MeetingsState | null;
@@ -17,6 +18,7 @@ interface Props {
   waits: AgentWait[];
   focusedId: string | null;
   onSelectAgent: (id: string) => void;
+  onSelectSession: (id: string) => void;
   agentApi: Pick<
     RelayApi,
     'issues' | 'launchAgent' | 'launchPrAgent' | 'launchBriefAgent' | 'answerAgentWait'
@@ -24,7 +26,7 @@ interface Props {
 }
 
 /** The office floor: the meeting room and your desk side by side, the agents' area below. */
-export function Floor({ meetings, prs, approvals, sessions, onDecide, agents, waits, focusedId, onSelectAgent, agentApi }: Props) {
+export function Floor({ meetings, prs, approvals, sessions, onDecide, agents, waits, focusedId, onSelectAgent, onSelectSession, agentApi }: Props) {
   const [picking, setPicking] = useState(false);
   // an approval an agent waits on is on the desk as that wait
   const sessionApprovals = approvals.filter((a) => !waits.some((w) => w.kind === 'approval' && w.approval.id === a.id));
@@ -72,6 +74,12 @@ export function Floor({ meetings, prs, approvals, sessions, onDecide, agents, wa
             onClose={() => setPicking(false)}
           />
         )}
+      </section>
+      <section className="floor__room floor__room--wide" aria-label="Sesiones">
+        <h2 className="floor__heading">
+          <span aria-hidden="true">💬</span> Sesiones
+        </h2>
+        <SessionList sessions={sessions} agents={agents} onSelect={onSelectSession} />
       </section>
     </main>
   );
