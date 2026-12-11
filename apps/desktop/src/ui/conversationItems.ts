@@ -80,7 +80,9 @@ function changeOf(name: string, input: unknown): string | null {
 function taskNotice(text: string): string | null {
   const t = text.trim();
   if (!t.startsWith('<task-notification>')) return null;
-  return t.match(/<summary>([\s\S]*?)<\/summary>/)?.[1]?.trim() || 'Una tarea en segundo plano terminó';
+  const summary = t.match(/<summary>([\s\S]*?)<\/summary>/)?.[1]?.trim();
+  // the summary is XML-escaped; &amp; goes last so an escaped "&lt;" stays literal
+  return summary ? summary.replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&') : 'Una tarea en segundo plano terminó';
 }
 
 /** Flattens entries into what to draw: text, one-line actions paired with their result, and notices. */

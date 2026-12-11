@@ -36,7 +36,7 @@ function renderFloor(over: Partial<Parameters<typeof Floor>[0]> = {}) {
       focusedId={null}
       onSelectAgent={vi.fn()}
       onSelectSession={vi.fn()}
-      activityOf={() => null}
+        activityOf={() => null}
       agentApi={agentApi()}
       {...over}
     />,
@@ -52,9 +52,9 @@ describe('Floor', () => {
     });
     const list = screen.getByRole('region', { name: 'Sesiones' });
     expect(within(list).getByRole('button', { name: /^A/ })).toHaveTextContent('Trabajando');
-    expect(within(list).getByRole('button', { name: /^B/ })).toHaveTextContent('Espera tu permiso');
+    expect(within(list).getByRole('button', { name: /^B/ })).toHaveTextContent('Te espera');
     expect(within(list).getByRole('button', { name: /^C/ })).toHaveTextContent('Abierta, parada');
-    expect(within(list).getByRole('button', { name: /^D/ })).not.toHaveTextContent(/Trabajando|Espera|Abierta/);
+    expect(within(list).getByRole('button', { name: /^D/ })).not.toHaveTextContent(/Trabajando|Te espera|Abierta|Falló/);
   });
 
   it('lists your own sessions newest first, without agents\' sessions, ones continued elsewhere or ones in dot-folders', async () => {
@@ -169,7 +169,7 @@ describe('Floor', () => {
         focusedId="ag1"
         onSelectAgent={vi.fn()}
         onSelectSession={vi.fn()}
-      activityOf={() => null}
+        activityOf={() => null}
         {...props}
       />,
     );

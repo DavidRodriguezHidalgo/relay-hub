@@ -97,10 +97,12 @@ describe('conversationItems', () => {
         },
       ]),
       entry('user', [{ kind: 'text', text: '<task-notification><task-id>b2</task-id></task-notification>' }]),
+      entry('user', [{ kind: 'text', text: '<task-notification><summary>"cd x &amp;&amp; pnpm test 2&gt;&amp;1 &amp;lt;" done</summary></task-notification>' }]),
     ]);
     expect(items).toEqual([
       expect.objectContaining({ kind: 'notice', text: 'Agent "Jenny: PR vs spec" finished' }),
       expect.objectContaining({ kind: 'notice', text: 'Una tarea en segundo plano terminó' }),
+      expect.objectContaining({ kind: 'notice', text: '"cd x && pnpm test 2>&1 &lt;" done' }),
     ]);
   });
 

@@ -1,9 +1,10 @@
 import { useEffect, useState } from 'react';
-import type { ExternalSessions, LiveEntry, PendingApproval, QueuedMessage, RunState, RunnerEvent } from '@relay/shared';
+import type { ExternalSessions, LiveEntry, PendingApproval, PendingQuestion, QueuedMessage, RunState, RunnerEvent } from '@relay/shared';
 
 export interface RunView {
   states: RunState['states'];
   approvals: PendingApproval[];
+  questions: PendingQuestion[];
   liveEntries: Record<string, LiveEntry[]>;
   external: ExternalSessions;
   queue: Record<string, QueuedMessage[]>;
@@ -11,7 +12,7 @@ export interface RunView {
 
 /** Mirrors the engine's run state in the renderer: initial snapshot, then events. */
 export function useRunState(): RunView {
-  const [view, setView] = useState<RunView>({ states: {}, approvals: [], liveEntries: {}, external: {}, queue: {} });
+  const [view, setView] = useState<RunView>({ states: {}, approvals: [], questions: [], liveEntries: {}, external: {}, queue: {} });
   useEffect(() => {
     // events that arrive before the snapshot are replayed on top of it, so the snapshot never undoes them
     let early: RunnerEvent[] | null = [];
@@ -19,7 +20,7 @@ export function useRunState(): RunView {
       const replay = early ?? [];
       early = null;
       setView((v) =>
-        replay.reduce(apply, { ...v, states: s.states, approvals: s.approvals, external: s.external ?? {}, queue: s.queue ?? {} }),
+        replay.reduce(apply, { ...v, states: s.states, approvals: s.approvals, questions: s.questions ?? [], external: s.external ?? {}, queue: s.queue ?? {} }),
       );
     });
     return window.relay.onRunnerEvent((event: RunnerEvent) => {
@@ -49,8 +50,9 @@ function apply(v: RunView, event: RunnerEvent): RunView {
           case 'approval':
             return { ...v, approvals: [...v.approvals, event.approval] };
           case 'question':
+            return { ...v, questions: [...v.questions, event.question] };
           case 'question-resolved':
-            return v;
+            return { ...v, questions: v.questions.filter((q) => q.id !== event.questionId) };
           case 'approval-resolved':
             return { ...v, approvals: v.approvals.filter((a) => a.id !== event.approvalId) };
           case 'external':

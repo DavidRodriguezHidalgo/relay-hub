@@ -24,6 +24,11 @@ describe('SessionConversation', () => {
     expect(screen.queryByLabelText('Mensaje a la sesión')).not.toBeInTheDocument();
   });
 
+  it('says in its header what the session is doing', () => {
+    renderSession({ activity: 'working' });
+    expect(screen.getByText('Trabajando')).toBeInTheDocument();
+  });
+
   it('shows what the session waits on you to allow, and decides it there', async () => {
     const onDecide = vi.fn();
     renderSession({ approvals: [approvalFixture], onDecide });

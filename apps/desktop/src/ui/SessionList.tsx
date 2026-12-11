@@ -1,22 +1,29 @@
 import type { Agent, SessionSummary } from '@relay/shared';
 import type { RunView } from './useRunState';
 
-export type SessionActivity = 'working' | 'needs-you' | 'open';
+export type SessionActivity = 'working' | 'needs-you' | 'open' | 'failed';
 
 export const SESSION_ACTIVITY: Record<SessionActivity, string> = {
   working: 'Trabajando',
-  'needs-you': 'Espera tu permiso',
+  'needs-you': 'Te espera',
   open: 'Abierta, parada',
+  failed: 'Falló',
 };
 
 /**
- * What a session is doing now: a turn running here or in another Claude process, a permission it waits on,
- * or open elsewhere with nothing running; null when nothing has it open.
+ * What a session is doing now: waiting on a permission or an answer from you, a turn running here or in
+ * another Claude process, its last turn here failed, or open elsewhere with nothing running; null when
+ * nothing has it open.
  */
-export function sessionActivity(id: string, run: Pick<RunView, 'states' | 'external' | 'approvals'>): SessionActivity | null {
+export function sessionActivity(
+  id: string,
+  run: Pick<RunView, 'states' | 'external' | 'approvals' | 'questions'>,
+): SessionActivity | null {
   const state = run.states[id]?.state;
-  if (state === 'waiting-approval' || run.approvals.some((a) => a.sessionId === id)) return 'needs-you';
+  const asks = run.approvals.some((a) => a.sessionId === id) || run.questions.some((q) => q.sessionId === id);
+  if (state === 'waiting-approval' || asks || run.external[id] === 'waiting') return 'needs-you';
   if (state === 'running' || run.external[id] === 'busy') return 'working';
+  if (state === 'error') return 'failed';
   if (run.external[id] === 'idle') return 'open';
   return null;
 }
@@ -27,13 +34,7 @@ const SHOWN = 30;
 /** Tools such as claude-mem run their own sessions from dot-folders; those are not the user's. */
 const inHiddenFolder = (cwd: string) => cwd.split('/').some((part) => part.startsWith('.'));
 
-const when = (iso: string) =>
-  new Date(iso).toLocaleString('es-ES', {
-    day: 'numeric',
-    month: 'short',
-    hour: '2-digit',
-    minute: '2-digit',
-  });
+const when = (iso: string) => new Date(iso).toLocaleString('es-ES', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
 
 interface Props {
   sessions: SessionSummary[];

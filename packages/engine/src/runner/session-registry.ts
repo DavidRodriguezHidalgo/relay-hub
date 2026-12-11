@@ -3,15 +3,19 @@ import { readdir, readFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
+import type { ExternalSessions, ExternalState } from '@relay/shared';
 
 const run = promisify(execFile);
+
+/** Claude Code writes `status: 'waiting'` while a session waits on its user; that wins over busy, then idle. */
+const URGENCY: ExternalState[] = ['waiting', 'busy', 'idle'];
 
 /** Who else has a session open right now. */
 export interface SessionRegistry {
   /** Pids of live Claude Code processes holding the session that Relay did not start. */
   foreignHolders(sessionId: string): Promise<number[]>;
   /** Every session held by a live Claude process Relay did not start, with that process's status. */
-  openSessions?(): Promise<Record<string, 'busy' | 'idle'>>;
+  openSessions?(): Promise<ExternalSessions>;
   /** Stops the processes holding a session so Relay can drive it; returns the pids stopped. */
   release?(sessionId: string): Promise<number[]>;
 }
@@ -150,11 +154,14 @@ export class ClaudeSessionRegistry implements SessionRegistry {
     return started.length > 0 && started !== procStart;
   }
 
-  async openSessions(): Promise<Record<string, 'busy' | 'idle'>> {
-    const open: Record<string, 'busy' | 'idle'> = {};
+  async openSessions(): Promise<ExternalSessions> {
+    const open: ExternalSessions = {};
     for (const e of await this.foreignEntries()) {
       if (typeof e.sessionId !== 'string') continue;
-      open[e.sessionId] = e.status === 'busy' || open[e.sessionId] === 'busy' ? 'busy' : 'idle';
+      const state: ExternalState = e.status === 'busy' || e.status === 'waiting' ? e.status : 'idle';
+      // several processes may hold one session; the most pressing state wins
+      if (URGENCY.indexOf(state) < URGENCY.indexOf(open[e.sessionId] ?? 'idle')) open[e.sessionId] = state;
+      else open[e.sessionId] ??= state;
     }
     return open;
   }

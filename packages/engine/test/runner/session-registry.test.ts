@@ -42,13 +42,15 @@ describe('ClaudeSessionRegistry', () => {
     expect(await new ClaudeSessionRegistry({ dir }).foreignHolders('s1')).toEqual([process.pid]);
   });
 
-  it("reports which sessions are open elsewhere and whether they are busy", async () => {
+  it("reports which sessions are open elsewhere and whether they are busy or waiting on their user", async () => {
     await writeFile(join(dir, "100.json"), JSON.stringify({ pid: 100, sessionId: "s1", status: "busy" }));
     await writeFile(join(dir, "200.json"), JSON.stringify({ pid: 200, sessionId: "s2", status: "idle" }));
     await writeFile(join(dir, "300.json"), JSON.stringify({ pid: 300, sessionId: "s3", status: "busy", entrypoint: "sdk-cli" })); // Relay's own agent
     await writeFile(join(dir, "400.json"), JSON.stringify({ pid: 400, sessionId: "s4", status: "busy" })); // dead
+    await writeFile(join(dir, "500.json"), JSON.stringify({ pid: 500, sessionId: "s5", status: "waiting", waitingFor: "permission" }));
+    await writeFile(join(dir, "600.json"), JSON.stringify({ pid: 600, sessionId: "s5", status: "busy" }));
     const registry = new ClaudeSessionRegistry({ dir, isAlive: (pid) => pid !== 400, isOwnDescendant: async (pid) => pid === 300 });
-    expect(await registry.openSessions()).toEqual({ s1: "busy", s2: "idle" });
+    expect(await registry.openSessions()).toEqual({ s1: "busy", s2: "idle", s5: "waiting" });
   });
 });
 
