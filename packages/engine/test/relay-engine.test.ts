@@ -107,6 +107,18 @@ describe('RelayEngine', () => {
     expect(engine!.runState().states['s-basic']).toEqual({ state: 'idle', error: null });
   });
 
+  it('messageSession sends now to an idle session and queues behind a running turn', async () => {
+    const client = new FakeAgentClient();
+    await startWithBasic(client);
+    await expect(engine!.messageSession('s-basic', '  ')).rejects.toThrow('Escribe el mensaje');
+    await engine!.messageSession('s-basic', ' hola ');
+    await tick();
+    expect(client.received.at(-1)).toMatchObject({ text: 'hola', priority: 'now' });
+    await engine!.messageSession('s-basic', 'y luego esto');
+    await tick();
+    expect(client.received.at(-1)).toMatchObject({ text: 'y luego esto', priority: 'next' });
+  });
+
   it('says a turn ended, whoever started it', async () => {
     const client = new FakeAgentClient();
     await startWithBasic(client);
@@ -164,7 +176,9 @@ describe('RelayEngine', () => {
     });
     await expect(
       engine!.send({ sessionId: 's-basic', prompt: 'hi', mode: 'steer', origin: 'user' }),
-    ).rejects.toThrow(/open in another Claude process \(pid 4242\)/);
+    ).rejects.toThrow(/abierta en otro proceso de Claude \(pid 4242\)/);
+    expect(client.starts).toHaveLength(0);
+    await expect(engine!.messageSession('s-basic', 'hola')).rejects.toBeInstanceOf(SessionBusyError);
     expect(client.starts).toHaveLength(0);
   });
 

@@ -512,6 +512,19 @@ export class RelayEngine {
     return this.putAgentMessage({ ...message, state: 'delivered', sendId });
   }
 
+  /**
+   * Sends the user's words to one of their own sessions: queued behind a turn Relay is running, at once
+   * otherwise. Refuses, like send, while another process is writing the session.
+   */
+  async messageSession(sessionId: string, text: string): Promise<string> {
+    if (this.desk.bySession(sessionId)) throw new Error('Es la sesión de un agente: escríbele desde su puesto');
+    const prompt = text.trim();
+    if (!prompt) throw new Error('Escribe el mensaje');
+    const state = this.runners.get(sessionId)?.state;
+    const mode = state === 'running' || state === 'waiting-approval' ? 'queue' : 'steer';
+    return this.send({ sessionId, prompt, mode, origin: 'user' });
+  }
+
   /** Sends a lost message again as a new one, and marks the lost one resent. */
   async resendAgentMessage(messageId: string): Promise<AgentMessage> {
     const lost = this.store.loadAgentMessages().find((m) => m.id === messageId);

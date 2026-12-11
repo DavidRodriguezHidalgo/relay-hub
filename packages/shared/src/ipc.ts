@@ -13,6 +13,8 @@ import type { IssuesState } from './jira';
 export const IPC = {
   listSessions: 'relay:listSessions',
   sessionsChanged: 'relay:sessionsChanged',
+  sessionConversation: 'relay:sessionConversation',
+  messageSession: 'relay:messageSession',
   decide: 'relay:decide',
   runState: 'relay:runState',
   runnerEvent: 'relay:runnerEvent',
@@ -79,6 +81,10 @@ export const MAIN_CHANNELS: readonly string[] = [
 export interface RelayApi {
   listSessions(): Promise<SessionSummary[]>;
   onSessionsChanged(listener: (sessions: SessionSummary[]) => void): () => void;
+  /** The session's file, as entries; rejects with `Unknown session` when it is not listed. */
+  sessionConversation(sessionId: string): Promise<TranscriptEntry[]>;
+  /** Resolves with the send id; refuses a blank message, or a session another process is writing. */
+  messageSession(sessionId: string, text: string): Promise<string>;
   decide(approvalId: string, decision: ApprovalDecision): Promise<void>;
   runState(): Promise<RunState>;
   onRunnerEvent(listener: (event: RunnerEvent) => void): () => void;

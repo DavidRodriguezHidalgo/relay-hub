@@ -15,6 +15,8 @@ export function registerEngineIpc(engine: RelayEngine): () => void {
   /** Everything a window may invoke. A dev window hot-reloads; the process behind it does not. */
   const channels = [
     IPC.listSessions,
+    IPC.sessionConversation,
+    IPC.messageSession,
     IPC.decide,
     IPC.runState,
     IPC.settings,
@@ -73,6 +75,8 @@ export function registerEngineIpc(engine: RelayEngine): () => void {
   handle(IPC.agentWaits, () => engine.agentWaits());
   handle(IPC.agentMessages, () => engine.agentMessages());
   handle(IPC.agentConversation, (agentId: string) => engine.agentConversation(agentId));
+  handle(IPC.sessionConversation, (sessionId: string) => engine.getTranscript(sessionId));
+  handle(IPC.messageSession, (sessionId: string, text: string) => engine.messageSession(sessionId, text));
   handle(IPC.messageAgent, (agentId: string, text: string) => engine.messageAgent(agentId, text));
   handle(IPC.resendAgentMessage, (messageId: string) => engine.resendAgentMessage(messageId));
   handle(IPC.launchAgent, (issueKey: string, note: string | null) => engine.launchAgent(issueKey, note));

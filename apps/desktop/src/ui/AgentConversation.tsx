@@ -151,17 +151,7 @@ function Session({ agent, sessionId, live, waits, messages, api }: SessionProps)
   const rows = rowsOf(conversationItems(entries), messages.filter((m) => m.agentId === agent.id));
   const retired = agent.state === 'retired';
 
-  const list = useRef<HTMLOListElement>(null);
-  const following = useRef(true);
-  // after every render, so a line that grows (an action's result arriving) is followed too
-  useLayoutEffect(() => {
-    const el = list.current;
-    if (el && following.current) el.scrollTop = el.scrollHeight;
-  });
-  const onScroll = () => {
-    const el = list.current;
-    if (el) following.current = el.scrollHeight - el.scrollTop - el.clientHeight < FOLLOW_PX;
-  };
+  const { list, onScroll } = useFollow();
 
   return (
     <>
@@ -189,7 +179,7 @@ function Session({ agent, sessionId, live, waits, messages, api }: SessionProps)
           </li>
         )}
       </ol>
-      {!retired && <Compose agentId={agent.id} send={api.messageAgent} />}
+      {!retired && <Compose label="Mensaje al agente" placeholder="Escribe al agente…" send={(text) => api.messageAgent(agent.id, text)} />}
     </>
   );
 }
@@ -205,7 +195,23 @@ function Mark({ message, retired, resend }: { message: AgentMessage; retired: bo
   );
 }
 
-function Item({ item, children }: { item: ConversationItem; children?: ReactNode }) {
+/** Keeps a list scrolled to its end while you are near it; returns its ref and scroll handler. */
+export function useFollow() {
+  const list = useRef<HTMLOListElement>(null);
+  const following = useRef(true);
+  // after every render, so a line that grows (an action's result arriving) is followed too
+  useLayoutEffect(() => {
+    const el = list.current;
+    if (el && following.current) el.scrollTop = el.scrollHeight;
+  });
+  const onScroll = () => {
+    const el = list.current;
+    if (el) following.current = el.scrollHeight - el.scrollTop - el.clientHeight < FOLLOW_PX;
+  };
+  return { list, onScroll };
+}
+
+export function Item({ item, children }: { item: ConversationItem; children?: ReactNode }) {
   if (item.kind === 'notice') return <li className="conversation__notice">{item.text}</li>;
   if (item.kind === 'action') return <Action item={item} />;
   return (
@@ -245,7 +251,13 @@ function Resend({ id, resend }: { id: string; resend: RelayApi['resendAgentMessa
   );
 }
 
-function Compose({ agentId, send }: { agentId: string; send: RelayApi['messageAgent'] }) {
+interface ComposeProps {
+  label: string;
+  placeholder: string;
+  send: (text: string) => Promise<unknown>;
+}
+
+export function Compose({ label, placeholder, send }: ComposeProps) {
   const [text, setText] = useState('');
   const { busy, error, act } = useAct();
   return (
@@ -254,7 +266,7 @@ function Compose({ agentId, send }: { agentId: string; send: RelayApi['messageAg
       onSubmit={(e) => {
         e.preventDefault();
         void act(async () => {
-          await send(agentId, text.trim());
+          await send(text.trim());
           setText('');
         });
       }}
@@ -264,7 +276,7 @@ function Compose({ agentId, send }: { agentId: string; send: RelayApi['messageAg
           {error}
         </p>
       )}
-      <textarea rows={3} aria-label="Mensaje al agente" placeholder="Escribe al agente…" value={text} onChange={(e) => setText(e.target.value)} />
+      <textarea rows={3} aria-label={label} placeholder={placeholder} value={text} onChange={(e) => setText(e.target.value)} />
       <button type="submit" className="btn-primary" disabled={busy || !text.trim()}>
         Enviar
       </button>

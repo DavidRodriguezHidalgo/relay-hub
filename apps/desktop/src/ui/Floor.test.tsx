@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { render, screen } from '@testing-library/react';
+import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { AgentWait, PendingApproval, SessionSummary } from '@relay/shared';
 import { Floor } from './Floor';
@@ -35,6 +35,7 @@ function renderFloor(over: Partial<Parameters<typeof Floor>[0]> = {}) {
       waits={[]}
       focusedId={null}
       onSelectAgent={vi.fn()}
+      onSelectSession={vi.fn()}
       agentApi={agentApi()}
       {...over}
     />,
@@ -42,6 +43,26 @@ function renderFloor(over: Partial<Parameters<typeof Floor>[0]> = {}) {
 }
 
 describe('Floor', () => {
+  it('lists your own sessions newest first, without agents\' sessions, ones continued elsewhere or ones in dot-folders', async () => {
+    const onSelectSession = vi.fn();
+    const at = (id: string, title: string, lastActivity: string, over = {}) => ({ ...session, id, title, lastActivity, ...over });
+    renderFloor({
+      onSelectSession,
+      agents: [agentFixture({ sessionId: 'ag' })],
+      sessions: [
+        at('old', 'Vieja', '2026-09-01T00:00:00.000Z'),
+        at('new', 'Nueva', '2026-09-10T00:00:00.000Z'),
+        at('ag', 'Del agente', '2026-09-11T00:00:00.000Z'),
+        at('moved', 'Seguida en otra', '2026-09-12T00:00:00.000Z', { continuedIn: 'new' }),
+        at('mem', 'De claude-mem', '2026-09-13T00:00:00.000Z', { cwd: '/home/me/.claude-mem/observer-sessions' }),
+      ],
+    });
+    const list = screen.getByRole('region', { name: 'Sesiones' });
+    expect(within(list).getAllByRole('button').map((b) => b.textContent)).toEqual([expect.stringContaining('Nueva'), expect.stringContaining('Vieja')]);
+    await userEvent.click(within(list).getByRole('button', { name: /Nueva/ }));
+    expect(onSelectSession).toHaveBeenCalledWith('new');
+  });
+
   it('decides an approval from Tu mesa', async () => {
     const onDecide = vi.fn();
     renderFloor({ approvals: [approval], onDecide });
@@ -133,6 +154,7 @@ describe('Floor', () => {
         waits={[]}
         focusedId="ag1"
         onSelectAgent={vi.fn()}
+        onSelectSession={vi.fn()}
         {...props}
       />,
     );

@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { act, render, screen, waitFor } from '@testing-library/react';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { IPC, type RelayApi, type SessionSummary } from '@relay/shared';
 import { App } from './App';
@@ -58,6 +58,10 @@ describe('App', () => {
       agentWaits: vi.fn().mockResolvedValue([]),
       agentMessages: vi.fn().mockResolvedValue([]),
       agentConversation: vi.fn().mockResolvedValue([]),
+      sessionConversation: vi.fn().mockResolvedValue([
+        { uuid: 'u1', role: 'assistant', timestamp: '2026-09-20T00:00:00.000Z', isSidechain: false, isMeta: false, blocks: [{ kind: 'text', text: 'Hecho en Alpha' }] },
+      ]),
+      messageSession: vi.fn().mockResolvedValue('send-1'),
       messageAgent: vi.fn(),
       resendAgentMessage: vi.fn(),
       onAgentsChanged: vi.fn(() => () => undefined),
@@ -178,6 +182,20 @@ describe('App', () => {
     await userEvent.click(screen.getByRole('button', { name: '← Oficina' }));
     expect(screen.getByRole('heading', { name: /Sala de reuniones/ })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: '← Oficina' })).not.toBeInTheDocument();
+  });
+
+  it('opens one of your sessions from the list, writes to it, and «← Oficina» goes back', async () => {
+    render(<App />);
+    const list = await screen.findByRole('region', { name: 'Sesiones' });
+    await userEvent.click(await within(list).findByRole('button', { name: /Alpha/ }));
+    const conversation = screen.getByRole('region', { name: 'Conversación de Alpha' });
+    expect(await within(conversation).findByText('Hecho en Alpha')).toBeInTheDocument();
+    expect(relay.sessionConversation).toHaveBeenCalledWith('a');
+    await userEvent.type(screen.getByLabelText('Mensaje a la sesión'), 'sigue');
+    await userEvent.click(screen.getByRole('button', { name: 'Enviar' }));
+    expect(relay.messageSession).toHaveBeenCalledWith('a', 'sigue');
+    await userEvent.click(screen.getByRole('button', { name: '← Oficina' }));
+    expect(screen.getByRole('heading', { name: /Sala de reuniones/ })).toBeInTheDocument();
   });
 
   it('opens the conversation of the agent a notification click names', async () => {
