@@ -13,7 +13,7 @@ const session: SessionSummary = {
 
 function renderSession(over: Partial<Parameters<typeof SessionConversation>[0]> = {}) {
   const api = { sessionConversation: vi.fn().mockResolvedValue([]), messageSession: vi.fn().mockResolvedValue('x') };
-  render(<SessionConversation session={session} live={[]} heldElsewhere={false} approvals={[]} onDecide={vi.fn()} api={api} onBack={vi.fn()} {...over} />);
+  render(<SessionConversation session={session} live={[]} heldElsewhere={false} activity={null} approvals={[]} onDecide={vi.fn()} api={api} onBack={vi.fn()} {...over} />);
   return api;
 }
 

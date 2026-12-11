@@ -36,6 +36,7 @@ function renderFloor(over: Partial<Parameters<typeof Floor>[0]> = {}) {
       focusedId={null}
       onSelectAgent={vi.fn()}
       onSelectSession={vi.fn()}
+      activityOf={() => null}
       agentApi={agentApi()}
       {...over}
     />,
@@ -43,6 +44,19 @@ function renderFloor(over: Partial<Parameters<typeof Floor>[0]> = {}) {
 }
 
 describe('Floor', () => {
+  it('says which sessions are working, wait on a permission, or are open elsewhere', () => {
+    const activity = { a: 'working', b: 'needs-you', c: 'open' } as const;
+    renderFloor({
+      sessions: ['a', 'b', 'c', 'd'].map((id, n) => ({ ...session, id, title: id.toUpperCase(), lastActivity: `2026-09-2${n}T00:00:00.000Z` })),
+      activityOf: (id) => activity[id as keyof typeof activity] ?? null,
+    });
+    const list = screen.getByRole('region', { name: 'Sesiones' });
+    expect(within(list).getByRole('button', { name: /^A/ })).toHaveTextContent('Trabajando');
+    expect(within(list).getByRole('button', { name: /^B/ })).toHaveTextContent('Espera tu permiso');
+    expect(within(list).getByRole('button', { name: /^C/ })).toHaveTextContent('Abierta, parada');
+    expect(within(list).getByRole('button', { name: /^D/ })).not.toHaveTextContent(/Trabajando|Espera|Abierta/);
+  });
+
   it('lists your own sessions newest first, without agents\' sessions, ones continued elsewhere or ones in dot-folders', async () => {
     const onSelectSession = vi.fn();
     const at = (id: string, title: string, lastActivity: string, over = {}) => ({ ...session, id, title, lastActivity, ...over });
@@ -155,6 +169,7 @@ describe('Floor', () => {
         focusedId="ag1"
         onSelectAgent={vi.fn()}
         onSelectSession={vi.fn()}
+      activityOf={() => null}
         {...props}
       />,
     );
