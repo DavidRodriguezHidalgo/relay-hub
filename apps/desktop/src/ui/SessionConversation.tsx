@@ -1,6 +1,7 @@
 import type { ApprovalDecision, LiveEntry, PendingApproval, RelayApi, SessionSummary } from '@relay/shared';
 import { ApprovalCard } from './ApprovalCard';
 import { Compose, Item, useFollow } from './AgentConversation';
+import { SESSION_ACTIVITY, type SessionActivity } from './SessionList';
 import { conversationItems } from './conversationItems';
 import { useConversation } from './useConversation';
 
@@ -10,6 +11,7 @@ interface Props {
   live: LiveEntry[];
   /** Another Claude process, such as the Claude app or a terminal, has the session open. */
   heldElsewhere: boolean;
+  activity: SessionActivity | null;
   /** What this session waits on you to allow; it stays on Tu mesa too. */
   approvals: PendingApproval[];
   onDecide: (id: string, decision: ApprovalDecision) => void;
@@ -18,7 +20,7 @@ interface Props {
 }
 
 /** One of your own Claude Code sessions on its own screen, read again whenever its file changes. */
-export function SessionConversation({ session, live, heldElsewhere, approvals, onDecide, api, onBack }: Props) {
+export function SessionConversation({ session, live, heldElsewhere, activity, approvals, onDecide, api, onBack }: Props) {
   const { entries, error } = useConversation(api.sessionConversation, session.id, session.id, live, session.lastActivity);
   const { list, onScroll } = useFollow();
   return (
@@ -32,6 +34,7 @@ export function SessionConversation({ session, live, heldElsewhere, approvals, o
           {session.repo}
           {session.branch && ` · ${session.branch}`}
         </p>
+        {activity && <p className={`session-list__state session-list__state--${activity}`}>{SESSION_ACTIVITY[activity]}</p>}
         {session.prUrl && (
           <a href={session.prUrl} target="_blank" rel="noreferrer">
             PR #{session.prNumber}

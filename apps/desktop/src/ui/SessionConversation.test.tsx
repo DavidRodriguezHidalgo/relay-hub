@@ -13,7 +13,7 @@ const session: SessionSummary = {
 
 function renderSession(over: Partial<Parameters<typeof SessionConversation>[0]> = {}) {
   const api = { sessionConversation: vi.fn().mockResolvedValue([]), messageSession: vi.fn().mockResolvedValue('x') };
-  render(<SessionConversation session={session} live={[]} heldElsewhere={false} approvals={[]} onDecide={vi.fn()} api={api} onBack={vi.fn()} {...over} />);
+  render(<SessionConversation session={session} live={[]} heldElsewhere={false} activity={null} approvals={[]} onDecide={vi.fn()} api={api} onBack={vi.fn()} {...over} />);
   return api;
 }
 
@@ -22,6 +22,11 @@ describe('SessionConversation', () => {
     renderSession({ heldElsewhere: true });
     expect(screen.getByText(/Abierta en la app de Claude o en una terminal/)).toBeInTheDocument();
     expect(screen.queryByLabelText('Mensaje a la sesión')).not.toBeInTheDocument();
+  });
+
+  it('says in its header what the session is doing', () => {
+    renderSession({ activity: 'working' });
+    expect(screen.getByText('Trabajando')).toBeInTheDocument();
   });
 
   it('shows what the session waits on you to allow, and decides it there', async () => {

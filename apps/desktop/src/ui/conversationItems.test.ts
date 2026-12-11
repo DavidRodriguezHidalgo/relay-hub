@@ -88,6 +88,24 @@ describe('conversationItems', () => {
     expect(a).toMatchObject({ result: 'String to replace not found', isError: true, detail: 'String to replace not found' });
   });
 
+  it('shows a background task\'s notification as a notice with its summary', () => {
+    const items = conversationItems([
+      entry('user', [
+        {
+          kind: 'text',
+          text: '<task-notification>\n<task-id>a1</task-id>\n<status>completed</status>\n<summary>Agent "Jenny: PR vs spec" finished</summary>\n<note>…</note>\n</task-notification>',
+        },
+      ]),
+      entry('user', [{ kind: 'text', text: '<task-notification><task-id>b2</task-id></task-notification>' }]),
+      entry('user', [{ kind: 'text', text: '<task-notification><summary>"cd x &amp;&amp; pnpm test 2&gt;&amp;1 &amp;lt;" done</summary></task-notification>' }]),
+    ]);
+    expect(items).toEqual([
+      expect.objectContaining({ kind: 'notice', text: 'Agent "Jenny: PR vs spec" finished' }),
+      expect.objectContaining({ kind: 'notice', text: 'Una tarea en segundo plano terminó' }),
+      expect.objectContaining({ kind: 'notice', text: '"cd x && pnpm test 2>&1 &lt;" done' }),
+    ]);
+  });
+
   it('a result of blank lines says nothing', () => {
     const [a] = conversationItems([
       entry('assistant', [{ kind: 'tool_use', id: 't1', name: 'Bash', input: { command: 'true' } }]),

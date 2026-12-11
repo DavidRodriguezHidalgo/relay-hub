@@ -42,8 +42,12 @@ export type ApprovalDecision =
   /** Allow this tool + command head again without asking, for the life of the current runner. */
   | { kind: 'allow-pattern' };
 
-/** Sessions open in another Claude process (a terminal, the desktop app), by id: busy or idle. */
-export type ExternalSessions = Record<string, 'busy' | 'idle'>;
+/**
+ * Sessions open in another Claude process (a terminal, the desktop app), by id: busy, waiting on its
+ * user (a permission prompt, a question), or idle.
+ */
+export type ExternalState = 'busy' | 'waiting' | 'idle';
+export type ExternalSessions = Record<string, ExternalState>;
 
 export type RunnerEvent =
   | { type: 'state'; sessionId: string; state: SessionState; error: string | null }

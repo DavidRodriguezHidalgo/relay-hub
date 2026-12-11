@@ -22,6 +22,7 @@ import { useAgents } from './useAgents';
 import { Floor } from './Floor';
 import { AgentConversation } from './AgentConversation';
 import { SessionConversation } from './SessionConversation';
+import { sessionActivity } from './SessionList';
 
 /** Usage barely moves minute to minute, and the engine caches anyway; this is a slow background check. */
 const USAGE_POLL_MS = 5 * 60 * 1_000;
@@ -347,6 +348,7 @@ export function App() {
           session={openSession}
           live={run.liveEntries[openSession.id] ?? []}
           heldElsewhere={openSession.id in run.external}
+          activity={sessionActivity(openSession.id, run)}
           approvals={run.approvals.filter((a) => a.sessionId === openSession.id)}
           onDecide={(id, d) => void window.relay.decide(id, d)}
           api={window.relay}
@@ -364,6 +366,7 @@ export function App() {
           focusedId={focusedAgent}
           onSelectAgent={setFocusedAgent}
           onSelectSession={setOpenSessionId}
+          activityOf={(id) => sessionActivity(id, run)}
           agentApi={window.relay}
         />
       )}

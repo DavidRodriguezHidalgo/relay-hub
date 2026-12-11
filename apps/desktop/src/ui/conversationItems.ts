@@ -73,6 +73,18 @@ function changeOf(name: string, input: unknown): string | null {
   return null;
 }
 
+/**
+ * Claude Code tells a session that a background task (a subagent, a shell command) stopped with a
+ * `<task-notification>` message in the user's place; it reads as its one-line summary.
+ */
+function taskNotice(text: string): string | null {
+  const t = text.trim();
+  if (!t.startsWith('<task-notification>')) return null;
+  const summary = t.match(/<summary>([\s\S]*?)<\/summary>/)?.[1]?.trim();
+  // the summary is XML-escaped; &amp; goes last so an escaped "&lt;" stays literal
+  return summary ? summary.replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&') : 'Una tarea en segundo plano terminó';
+}
+
 /** Flattens entries into what to draw: text, one-line actions paired with their result, and notices. */
 export function conversationItems(entries: ViewEntry[]): ConversationItem[] {
   const results = new Map<string, ToolResult>();
@@ -84,7 +96,9 @@ export function conversationItems(entries: ViewEntry[]): ConversationItem[] {
     if (e.notice) items.push({ kind: 'notice', id: `${e.uuid}:notice`, text: e.notice, at: e.timestamp });
     e.blocks.forEach((b, n) => {
       if (b.kind === 'text') {
-        if (b.text.trim()) items.push({ kind: 'text', id: `${e.uuid}:${n}`, role: e.role, text: b.text, at: e.timestamp });
+        const note = taskNotice(b.text);
+        if (note !== null) items.push({ kind: 'notice', id: `${e.uuid}:${n}`, text: note, at: e.timestamp });
+        else if (b.text.trim()) items.push({ kind: 'text', id: `${e.uuid}:${n}`, role: e.role, text: b.text, at: e.timestamp });
       } else if (b.kind === 'tool_use') {
         const r = results.get(b.id);
         items.push({

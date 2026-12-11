@@ -7,6 +7,7 @@ export type {
   ApprovalDecision,
   ApprovalReason,
   ExternalSessions,
+  ExternalState,
   DeliveryMode,
   LiveEntry,
   MessageOrigin,
