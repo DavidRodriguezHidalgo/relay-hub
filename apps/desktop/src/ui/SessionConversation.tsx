@@ -1,4 +1,4 @@
-import type { ApprovalDecision, LiveEntry, PendingApproval, RelayApi, SessionSummary } from '@relay/shared';
+import type { ApprovalDecision, ExternalState, LiveEntry, PendingApproval, RelayApi, SessionSummary } from '@relay/shared';
 import { ApprovalCard } from './ApprovalCard';
 import { Compose, Item, useFollow } from './AgentConversation';
 import { SESSION_ACTIVITY, type SessionActivity } from './SessionList';
@@ -9,8 +9,8 @@ interface Props {
   session: SessionSummary;
   /** The session's entries that arrived while Relay ran it. */
   live: LiveEntry[];
-  /** Another Claude process, such as the Claude app or a terminal, has the session open. */
-  heldElsewhere: boolean;
+  /** What another Claude process that has the session open, such as the Claude app or a terminal, is doing. */
+  elsewhere: ExternalState | undefined;
   activity: SessionActivity | null;
   /** What this session waits on you to allow; it stays on Tu mesa too. */
   approvals: PendingApproval[];
@@ -20,7 +20,7 @@ interface Props {
 }
 
 /** One of your own Claude Code sessions on its own screen, read again whenever its file changes. */
-export function SessionConversation({ session, live, heldElsewhere, activity, approvals, onDecide, api, onBack }: Props) {
+export function SessionConversation({ session, live, elsewhere, activity, approvals, onDecide, api, onBack }: Props) {
   const { entries, error } = useConversation(api.sessionConversation, session.id, session.id, live, session.lastActivity);
   const { list, onScroll } = useFollow();
   return (
@@ -58,10 +58,19 @@ export function SessionConversation({ session, live, heldElsewhere, activity, ap
       </ol>
       {!session.cwdExists ? (
         <p className="conversation__empty">Su carpeta ya no existe, así que no se le puede escribir.</p>
-      ) : heldElsewhere ? (
-        <p className="conversation__empty">Abierta en la app de Claude o en una terminal: escríbele allí, o ciérrala allí para escribirle desde aquí.</p>
+      ) : elsewhere === 'busy' || elsewhere === 'waiting' ? (
+        <p className="conversation__empty">
+          {elsewhere === 'busy' ? 'Está trabajando' : 'Te espera'} en la app de Claude o en una terminal: escríbele cuando termine su turno.
+        </p>
       ) : (
-        <Compose label="Mensaje a la sesión" placeholder="Escribe a la sesión…" send={(text) => api.messageSession(session.id, text)} />
+        <>
+          {elsewhere && (
+            <p className="conversation__empty">
+              También está abierta en la app de Claude o en una terminal: si le escribes desde los dos sitios a la vez, sus respuestas se pueden cruzar.
+            </p>
+          )}
+          <Compose label="Mensaje a la sesión" placeholder="Escribe a la sesión…" send={(text) => api.messageSession(session.id, text)} />
+        </>
       )}
     </section>
   );

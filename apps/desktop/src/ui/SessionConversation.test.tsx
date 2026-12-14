@@ -13,7 +13,7 @@ const session: SessionSummary = {
 
 function renderSession(over: Partial<Parameters<typeof SessionConversation>[0]> = {}) {
   const api = { sessionConversation: vi.fn().mockResolvedValue([]), messageSession: vi.fn().mockResolvedValue('x') };
-  render(<SessionConversation session={session} live={[]} heldElsewhere={false} activity={null} approvals={[]} onDecide={vi.fn()} api={api} onBack={vi.fn()} {...over} />);
+  render(<SessionConversation session={session} live={[]} elsewhere={undefined} activity={null} approvals={[]} onDecide={vi.fn()} api={api} onBack={vi.fn()} {...over} />);
   return api;
 }
 
@@ -28,10 +28,31 @@ describe('SessionConversation', () => {
     expect(await screen.findByText('Rename total')).toBeInTheDocument();
   });
 
-  it('says the session is open elsewhere instead of offering a box', () => {
-    renderSession({ heldElsewhere: true });
-    expect(screen.getByText(/Abierta en la app de Claude o en una terminal/)).toBeInTheDocument();
+  it('lets you write to a session open elsewhere while it is stopped, and says it is open there', () => {
+    renderSession({ elsewhere: 'idle', activity: 'open' });
+    expect(screen.getByText(/También está abierta en la app de Claude/)).toBeInTheDocument();
+    expect(screen.getByLabelText('Mensaje a la sesión')).toBeInTheDocument();
+  });
+
+  it('waits for a session working or waiting on you elsewhere to finish its turn before offering a box', () => {
+    renderSession({ elsewhere: 'busy', activity: 'working' });
+    expect(screen.getByText(/Está trabajando en la app de Claude o en una terminal/)).toBeInTheDocument();
     expect(screen.queryByLabelText('Mensaje a la sesión')).not.toBeInTheDocument();
+  });
+
+  it('says a session waiting on you elsewhere waits there', () => {
+    renderSession({ elsewhere: 'waiting', activity: 'needs-you' });
+    expect(screen.getByText(/Te espera en la app de Claude o en una terminal/)).toBeInTheDocument();
+    expect(screen.queryByLabelText('Mensaje a la sesión')).not.toBeInTheDocument();
+  });
+
+  it('keeps the box while Relay runs or waits on a session that is stopped elsewhere', () => {
+    for (const activity of ['working', 'needs-you'] as const) {
+      const { unmount } = render(<SessionConversation session={session} live={[]} elsewhere="idle" activity={activity} approvals={[]} onDecide={vi.fn()} api={{ sessionConversation: vi.fn().mockResolvedValue([]), messageSession: vi.fn() }} onBack={vi.fn()} />);
+      expect(screen.getByLabelText('Mensaje a la sesión')).toBeInTheDocument();
+      expect(screen.queryByText(/en la app de Claude o en una terminal: escríbele/)).not.toBeInTheDocument();
+      unmount();
+    }
   });
 
   it('says in its header what the session is doing', () => {
