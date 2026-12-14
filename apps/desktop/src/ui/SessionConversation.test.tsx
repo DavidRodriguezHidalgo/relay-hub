@@ -28,9 +28,15 @@ describe('SessionConversation', () => {
     expect(await screen.findByText('Rename total')).toBeInTheDocument();
   });
 
-  it('says the session is open elsewhere instead of offering a box', () => {
-    renderSession({ heldElsewhere: true });
-    expect(screen.getByText(/Abierta en la app de Claude o en una terminal/)).toBeInTheDocument();
+  it('lets you write to a session open elsewhere while it is stopped, and says it is open there', () => {
+    renderSession({ heldElsewhere: true, activity: 'open' });
+    expect(screen.getByText(/También está abierta en la app de Claude/)).toBeInTheDocument();
+    expect(screen.getByLabelText('Mensaje a la sesión')).toBeInTheDocument();
+  });
+
+  it('waits for a session working elsewhere to finish its turn before offering a box', () => {
+    renderSession({ heldElsewhere: true, activity: 'working' });
+    expect(screen.getByText(/Está trabajando en la app de Claude o en una terminal/)).toBeInTheDocument();
     expect(screen.queryByLabelText('Mensaje a la sesión')).not.toBeInTheDocument();
   });
 

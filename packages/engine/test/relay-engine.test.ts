@@ -169,14 +169,23 @@ describe('RelayEngine', () => {
     expect(client.starts).toHaveLength(0);
   });
 
-  it('send refuses a session another live Claude process holds, even when its transcript is quiet', async () => {
+  it('send writes to a session another live Claude process holds while it is stopped', async () => {
+    const client = new FakeAgentClient();
+    await startWithBasic(client, undefined, {
+      registry: { foreignHolders: async (id: string) => (id === 's-basic' ? [4242] : []), openSessions: async () => ({ 's-basic': 'idle' }) },
+    });
+    await engine!.messageSession('s-basic', 'hola');
+    expect(client.starts).toHaveLength(1);
+  });
+
+  it('send refuses a session another live Claude process holds mid-turn, even when its transcript is quiet', async () => {
     const client = new FakeAgentClient();
     await startWithBasic(client, undefined, {
       registry: { foreignHolders: async (id: string) => (id === 's-basic' ? [4242] : []) },
     });
     await expect(
       engine!.send({ sessionId: 's-basic', prompt: 'hi', mode: 'steer', origin: 'user' }),
-    ).rejects.toThrow(/abierta en otro proceso de Claude \(pid 4242\)/);
+    ).rejects.toThrow(/en mitad de un turno en otro proceso de Claude \(pid 4242\)/);
     expect(client.starts).toHaveLength(0);
     await expect(engine!.messageSession('s-basic', 'hola')).rejects.toBeInstanceOf(SessionBusyError);
     expect(client.starts).toHaveLength(0);

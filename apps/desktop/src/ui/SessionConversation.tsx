@@ -58,10 +58,19 @@ export function SessionConversation({ session, live, heldElsewhere, activity, ap
       </ol>
       {!session.cwdExists ? (
         <p className="conversation__empty">Su carpeta ya no existe, así que no se le puede escribir.</p>
-      ) : heldElsewhere ? (
-        <p className="conversation__empty">Abierta en la app de Claude o en una terminal: escríbele allí, o ciérrala allí para escribirle desde aquí.</p>
+      ) : heldElsewhere && (activity === 'working' || activity === 'needs-you') ? (
+        <p className="conversation__empty">
+          {activity === 'working' ? 'Está trabajando' : 'Te espera'} en la app de Claude o en una terminal: escríbele cuando termine su turno.
+        </p>
       ) : (
-        <Compose label="Mensaje a la sesión" placeholder="Escribe a la sesión…" send={(text) => api.messageSession(session.id, text)} />
+        <>
+          {heldElsewhere && (
+            <p className="conversation__empty">
+              También está abierta en la app de Claude o en una terminal: si le escribes desde los dos sitios a la vez, sus respuestas se pueden cruzar.
+            </p>
+          )}
+          <Compose label="Mensaje a la sesión" placeholder="Escribe a la sesión…" send={(text) => api.messageSession(session.id, text)} />
+        </>
       )}
     </section>
   );

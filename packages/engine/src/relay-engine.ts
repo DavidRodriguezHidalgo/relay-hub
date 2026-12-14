@@ -1066,14 +1066,17 @@ export class RelayEngine {
   }
 
   /**
-   * Throws when another live Claude process holds the session (Claude Code's own registry),
-   * or, as a fallback, when its transcript was written recently by someone other than Relay.
+   * Throws when another live Claude process holds the session in the middle of a turn, working or waiting on
+   * its user (Claude Code's own registry), or, as a fallback, when its transcript was written recently by
+   * someone other than Relay. A holder that is stopped leaves the session free to write to.
    */
   private async assertNotBusy(sessionId: string, ownWritesUntil: number): Promise<void> {
     const session = this.listSessions().find((s) => s.id === sessionId);
     if (!session) throw new Error(`Unknown session ${sessionId}`);
     const holders = await this.registry.foreignHolders(sessionId);
-    if (holders.length > 0) throw new SessionBusyError(sessionId, holders);
+    if (holders.length > 0 && (await this.registry.openSessions?.())?.[sessionId] !== 'idle') {
+      throw new SessionBusyError(sessionId, holders);
+    }
     const { mtimeMs } = await stat(session.filePath);
     const recent = this.now().getTime() - mtimeMs < BUSY_WINDOW_MS;
     if (recent && mtimeMs > ownWritesUntil) throw new SessionBusyError(sessionId);
