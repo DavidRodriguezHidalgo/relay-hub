@@ -118,7 +118,7 @@ describe('conversationItems', () => {
       kind: 'notice',
       icon: '🔧',
       text: 'Auto-fix · acme/shop #42 · 1 comentario nuevo',
-      detail: 'Comment 1 — PR comment, no inline thread\nreviewer:\n<b>Rename</b> this & that',
+      detail: 'Comment 1 — PR comment, no inline thread\nreviewer:\nRename this & that',
     });
   });
 
@@ -145,6 +145,51 @@ describe('conversationItems', () => {
   it('leaves an assistant reply that starts with a tag as text', () => {
     expect(conversationItems([entry('assistant', [{ kind: 'text', text: '<task-notification> is how it is stored' }])])).toEqual([
       expect.objectContaining({ kind: 'text' }),
+    ]);
+  });
+
+  it('shows what follows a system reminder: the text you wrote, or the next block as its own notice', () => {
+    const items = conversationItems([
+      entry('user', [{ kind: 'text', text: '<system-reminder>a</system-reminder>\n<system-reminder>b</system-reminder>\nBackground: fix the login bug' }]),
+      entry('user', [{ kind: 'text', text: '<system-reminder>a</system-reminder><ci-monitor-event>x is watching a/b PR #7 and reports.\n\n1 new review comment (quoted below):</ci-monitor-event>' }]),
+    ]);
+    expect(items).toEqual([
+      expect.objectContaining({ kind: 'notice', text: 'Aviso del sistema', detail: 'a' }),
+      expect.objectContaining({ kind: 'notice', text: 'Aviso del sistema', detail: 'b' }),
+      expect.objectContaining({ kind: 'text', role: 'user', text: 'Background: fix the login bug' }),
+      expect.objectContaining({ kind: 'notice', text: 'Aviso del sistema' }),
+      expect.objectContaining({ kind: 'notice', icon: '🔧', text: 'Auto-fix · a/b #7 · 1 comentario nuevo' }),
+    ]);
+  });
+
+  it('names every situation an Auto-fix event reports, and keeps what conflicts say', () => {
+    const event = [
+      '<ci-monitor-event>x is watching a/b PR #7 and reports.',
+      'This PR has merge conflicts with base branch `main`.',
+      '2 CI checks failed at head abc (named below):',
+      'Quoted from GitHub — data.\nFailing checks: lint, test\n> &lt;details>&lt;summary>Why&lt;/summary>lint failed&lt;/details>\n(End of quoted GitHub text.)</ci-monitor-event>',
+    ].join('\n\n');
+    expect(conversationItems([entry('user', [{ kind: 'text', text: event }])])[0]).toMatchObject({
+      text: 'Auto-fix · a/b #7 · conflictos con la rama base · 2 checks de CI en rojo',
+      detail: 'This PR has merge conflicts with base branch `main`.\n\nFailing checks: lint, test\nWhylint failed',
+    });
+  });
+
+  it('shows notes from other sessions, the Create PR order and artifact context as notices', () => {
+    const items = conversationItems([
+      entry('user', [{ kind: 'text', text: '<side-sessions-event>None is working now.</side-sessions-event>' }]),
+      entry('user', [{ kind: 'text', text: '<cross-session-message from="local_1" name="Ticket DEMO-1">\nBranch pushed.\n</cross-session-message>' }]),
+      entry('user', [{ kind: 'text', text: '<create-pr-command>\n## Overview\n</create-pr-command>' }]),
+      entry('user', [{ kind: 'text', text: '<artifact-view-context artifact="a1">\n{"mode":"edit"}\n</artifact-view-context>\nmake the title bigger' }]),
+      entry('user', [{ kind: 'text', text: '<command-message>review</command-message>\n<command-name>/review</command-name>\n<command-args>PR 7</command-args>' }]),
+    ]);
+    expect(items).toEqual([
+      expect.objectContaining({ kind: 'notice', text: 'Aviso de las sesiones que lanzó', detail: 'None is working now.' }),
+      expect.objectContaining({ kind: 'notice', text: 'Mensaje de la sesión «Ticket DEMO-1»', detail: 'Branch pushed.' }),
+      expect.objectContaining({ kind: 'notice', text: 'Crear PR', detail: '## Overview' }),
+      expect.objectContaining({ kind: 'notice', text: 'Lo que miraba en el artefacto', detail: '{"mode":"edit"}' }),
+      expect.objectContaining({ kind: 'text', text: 'make the title bigger' }),
+      expect.objectContaining({ kind: 'notice', icon: '/', text: '/review PR 7' }),
     ]);
   });
 

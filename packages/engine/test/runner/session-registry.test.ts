@@ -51,6 +51,18 @@ describe('ClaudeSessionRegistry', () => {
     }
   });
 
+  it('keeps a live process whose recorded start differs only in locale or padding', async () => {
+    await writeFile(join(dir, '100.json'), JSON.stringify({ pid: 100, sessionId: 's1', status: 'busy', procStart: 'lun.  4 dic. 09:16:06 2026' }));
+    await writeFile(join(dir, '200.json'), JSON.stringify({ pid: 200, sessionId: 's2', status: 'busy', procStart: 'Fri Dec 11 09:00:00 2026' }));
+    const registry = new ClaudeSessionRegistry({
+      dir,
+      isAlive: () => true,
+      isOwnDescendant: async () => false,
+      readStart: async () => ['Mon Dec  4 09:16:06 2026\n', 'lun. 4 dic. 09:16:06 2026'],
+    });
+    expect(await registry.openSessions()).toEqual({ s1: 'busy' });
+  });
+
   it('by default sees the current process as alive and not its own descendant', async () => {
     await entry(process.pid, 's1');
     expect(await new ClaudeSessionRegistry({ dir }).foreignHolders('s1')).toEqual([process.pid]);

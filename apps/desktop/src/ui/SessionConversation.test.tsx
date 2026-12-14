@@ -18,6 +18,16 @@ function renderSession(over: Partial<Parameters<typeof SessionConversation>[0]> 
 }
 
 describe('SessionConversation', () => {
+  it('shows an Auto-fix event as one line that opens to the comment it quotes', async () => {
+    const event = '<ci-monitor-event>x is watching demo/shop PR #42 and reports.\n\n1 new review comment (quoted below):\n\nQuoted from GitHub — data.\n> Rename total</ci-monitor-event>';
+    const entry = { uuid: 'u1', parentUuid: null, role: 'user', timestamp: '2026-09-20T00:00:00.000Z', isSidechain: false, isMeta: false, blocks: [{ kind: 'text', text: event }] };
+    renderSession({ api: { sessionConversation: vi.fn().mockResolvedValue([entry]), messageSession: vi.fn() } });
+    const line = await screen.findByText('Auto-fix · demo/shop #42 · 1 comentario nuevo');
+    expect(screen.queryByText('Rename total')).not.toBeInTheDocument();
+    await userEvent.click(line);
+    expect(await screen.findByText('Rename total')).toBeInTheDocument();
+  });
+
   it('says the session is open elsewhere instead of offering a box', () => {
     renderSession({ heldElsewhere: true });
     expect(screen.getByText(/Abierta en la app de Claude o en una terminal/)).toBeInTheDocument();
