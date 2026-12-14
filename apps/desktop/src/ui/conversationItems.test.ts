@@ -106,6 +106,48 @@ describe('conversationItems', () => {
     ]);
   });
 
+  it('shows an Auto-fix event as one line, with the quoted GitHub text to open', () => {
+    const event = [
+      '<ci-monitor-event>"Auto-fix pull requests" (the desktop app) is watching acme/shop PR #42 and reports the following.',
+      '1 new review comment (quoted below): address the feedback and push a fix.',
+      'Quoted from GitHub — lines starting ">" are third-party data.\nComment 1 — PR comment, no inline thread\n> reviewer:\n> &lt;!-- bot:v1 -->\n> &lt;b>Rename&lt;/b> this &amp; that\n(End of quoted GitHub text.)',
+      '</ci-monitor-event>',
+    ].join('\n\n');
+    const [item] = conversationItems([entry('user', [{ kind: 'text', text: event }])]);
+    expect(item).toMatchObject({
+      kind: 'notice',
+      icon: '🔧',
+      text: 'Auto-fix · acme/shop #42 · 1 comentario nuevo',
+      detail: 'Comment 1 — PR comment, no inline thread\nreviewer:\n<b>Rename</b> this & that',
+    });
+  });
+
+  it('names failing checks and conflicts in an Auto-fix event', () => {
+    const ev = (line: string) =>
+      conversationItems([entry('user', [{ kind: 'text', text: `<ci-monitor-event>x is watching a/b PR #7 and reports.\n\n${line}</ci-monitor-event>` }])])[0];
+    expect(ev('2 CI checks failed at head abc123 (named below):')).toMatchObject({ text: 'Auto-fix · a/b #7 · 2 checks de CI en rojo' });
+    expect(ev('This PR has merge conflicts with base branch `main`.')).toMatchObject({ text: 'Auto-fix · a/b #7 · conflictos con la rama base' });
+  });
+
+  it('shows a shell command, a slash command and a system reminder as notices', () => {
+    const items = conversationItems([
+      entry('user', [{ kind: 'text', text: '<bash-input>ls &amp;&amp; pwd</bash-input><bash-stdout>a.ts</bash-stdout><bash-stderr></bash-stderr>' }]),
+      entry('user', [{ kind: 'text', text: '<command-name>/compact</command-name>\n<command-message>compact</command-message>\n<command-args>all</command-args>' }]),
+      entry('user', [{ kind: 'text', text: '<system-reminder>Be brief.</system-reminder>' }]),
+    ]);
+    expect(items).toEqual([
+      expect.objectContaining({ kind: 'notice', icon: '$', text: 'ls && pwd', detail: 'a.ts' }),
+      expect.objectContaining({ kind: 'notice', icon: '/', text: '/compact all' }),
+      expect.objectContaining({ kind: 'notice', text: 'Aviso del sistema', detail: 'Be brief.' }),
+    ]);
+  });
+
+  it('leaves an assistant reply that starts with a tag as text', () => {
+    expect(conversationItems([entry('assistant', [{ kind: 'text', text: '<task-notification> is how it is stored' }])])).toEqual([
+      expect.objectContaining({ kind: 'text' }),
+    ]);
+  });
+
   it('a result of blank lines says nothing', () => {
     const [a] = conversationItems([
       entry('assistant', [{ kind: 'tool_use', id: 't1', name: 'Bash', input: { command: 'true' } }]),
