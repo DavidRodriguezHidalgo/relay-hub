@@ -212,12 +212,37 @@ export function useFollow() {
 }
 
 export function Item({ item, children }: { item: ConversationItem; children?: ReactNode }) {
-  if (item.kind === 'notice') return <li className="conversation__notice">{item.text}</li>;
+  if (item.kind === 'notice') return <Notice item={item} />;
   if (item.kind === 'action') return <Action item={item} />;
   return (
     <li className={`conversation__text conversation__text--${item.role}`}>
       <p className="conversation__body">{item.text}</p>
       {children}
+    </li>
+  );
+}
+
+/** A one-line notice, with an icon when it has one; what it carries opens below it. */
+function Notice({ item }: { item: Extract<ConversationItem, { kind: 'notice' }> }) {
+  const [open, setOpen] = useState(false);
+  const line = (
+    <>
+      {item.icon && <span className="conversation__notice-icon" aria-hidden="true">{item.icon}</span>}
+      <span className="conversation__notice-text">{item.text}</span>
+    </>
+  );
+  if (!item.detail) return <li className="conversation__notice">{line}</li>;
+  return (
+    <li className="conversation__notice conversation__notice--open-able">
+      <details onToggle={(e) => setOpen(e.currentTarget.open)}>
+        <summary>
+          {line}
+          <span className="conversation__notice-caret" aria-hidden="true">
+            ›
+          </span>
+        </summary>
+        {open && <pre className="conversation__notice-detail">{item.detail}</pre>}
+      </details>
     </li>
   );
 }

@@ -27,7 +27,7 @@ export interface ClaudeSessionRegistryOptions {
   /** True for processes Relay spawned (its SDK children). */
   isOwnDescendant?: (pid: number) => Promise<boolean>;
   /** When a live process started, as `ps` prints it, to tell a recycled pid from a real holder. */
-  readStart?: (pid: number) => Promise<string>;
+  readStart?: (pid: number) => Promise<string | string[]>;
   /** True for a process Relay is running inside, which must never be stopped. */
   isOwnAncestor?: (pid: number) => Promise<boolean>;
   terminate?: (pid: number) => void;
@@ -83,17 +83,25 @@ async function ancestorOfSelf(pid: number): Promise<boolean> {
   return false;
 }
 
-async function startedAtOf(pid: number): Promise<string> {
-  const { stdout } = await run('ps', ['-o', 'lstart=', '-p', String(pid)]);
-  return stdout.trim();
+/**
+ * When a process started, as `ps` prints it in UTC, which is how Claude Code records `procStart`: in English
+ * and in the locale Relay runs in, since `ps` writes dates in the locale it is given.
+ */
+async function startedAtOf(pid: number): Promise<string[]> {
+  const read = async (locale: Record<string, string>) =>
+    (await run('ps', ['-o', 'lstart=', '-p', String(pid)], { env: { ...process.env, ...locale, TZ: 'UTC' } })).stdout;
+  return Promise.all([read({ LC_ALL: 'C' }), read({})]);
 }
+
+/** `ps` pads a one-digit day with a second space; a start is compared word by word. */
+const words = (s: string) => s.trim().split(/\s+/).join(' ');
 
 /** Reads Claude Code's live-process registry (`~/.claude/sessions`). */
 export class ClaudeSessionRegistry implements SessionRegistry {
   private readonly dir: string;
   private readonly isAlive: (pid: number) => boolean;
   private readonly isOwnDescendant: (pid: number) => Promise<boolean>;
-  private readonly readStart: (pid: number) => Promise<string>;
+  private readonly readStart: (pid: number) => Promise<string | string[]>;
   private readonly isOwnAncestor: (pid: number) => Promise<boolean>;
   private readonly terminate: (pid: number) => void;
   private readonly sleep: (ms: number) => Promise<void>;
@@ -150,8 +158,8 @@ export class ClaudeSessionRegistry implements SessionRegistry {
    */
   private async isStalePid(pid: number, procStart: unknown): Promise<boolean> {
     if (typeof procStart !== 'string' || procStart.length === 0) return false;
-    const started = await this.readStart(pid).catch(() => '');
-    return started.length > 0 && started !== procStart;
+    const started = [await this.readStart(pid).catch(() => '')].flat().map(words).filter(Boolean);
+    return started.length > 0 && !started.includes(words(procStart));
   }
 
   async openSessions(): Promise<ExternalSessions> {
