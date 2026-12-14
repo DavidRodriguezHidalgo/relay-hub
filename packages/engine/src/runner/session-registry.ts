@@ -166,7 +166,8 @@ export class ClaudeSessionRegistry implements SessionRegistry {
     const open: ExternalSessions = {};
     for (const e of await this.foreignEntries()) {
       if (typeof e.sessionId !== 'string') continue;
-      const state: ExternalState = e.status === 'busy' || e.status === 'waiting' ? e.status : 'idle';
+      // only a process that says it is stopped counts as stopped; one with no status, or one Relay does not know, is busy
+      const state: ExternalState = e.status === 'idle' || e.status === 'waiting' ? e.status : 'busy';
       // several processes may hold one session; the most pressing state wins
       if (URGENCY.indexOf(state) < URGENCY.indexOf(open[e.sessionId] ?? 'idle')) open[e.sessionId] = state;
       else open[e.sessionId] ??= state;

@@ -35,7 +35,7 @@ describe('RelayEngine', () => {
     now = () => new Date('2026-09-23T00:00:00.000Z'),
     extra: {
       idleTimeoutMs?: number;
-      registry?: { foreignHolders(id: string): Promise<number[]>; openSessions?(): Promise<Record<string, 'busy' | 'idle'>>; release?(id: string): Promise<number[]> };
+      registry?: { foreignHolders(id: string): Promise<number[]>; openSessions?(): Promise<Record<string, 'busy' | 'waiting' | 'idle'>>; release?(id: string): Promise<number[]> };
       externalPollMs?: number;
       more?: boolean;
       worktrees?: { repoRoot(cwd: string): Promise<string | null>; createWorktree(root: string, branch: string): Promise<string>; originRepo(root: string): Promise<string | null>; branchOnOrigin(root: string, branch: string): Promise<boolean>; removeWorktree(path: string): Promise<void> };
@@ -178,7 +178,47 @@ describe('RelayEngine', () => {
     expect(client.starts).toHaveLength(1);
   });
 
-  it('send refuses a session another live Claude process holds mid-turn, even when its transcript is quiet', async () => {
+  it('send writes to a session held by a stopped process even right after that process wrote its transcript', async () => {
+    const client = new FakeAgentClient();
+    const { file } = await startWithBasic(client, () => new Date(), {
+      registry: { foreignHolders: async (id: string) => (id === 's-basic' ? [4242] : []), openSessions: async () => ({ 's-basic': 'idle' }) },
+    });
+    const now = new Date();
+    await utimes(file, now, now);
+    await engine!.messageSession('s-basic', 'hola');
+    expect(client.starts).toHaveLength(1);
+  });
+
+  for (const state of ['busy', 'waiting'] as const) {
+    it(`send refuses a session another live Claude process holds while it is ${state}`, async () => {
+      const client = new FakeAgentClient();
+      await startWithBasic(client, undefined, {
+        registry: { foreignHolders: async (id: string) => (id === 's-basic' ? [4242] : []), openSessions: async () => ({ 's-basic': state }) },
+      });
+      await expect(engine!.messageSession('s-basic', 'hola')).rejects.toThrow(/en mitad de un turno en otro proceso de Claude \(pid 4242\)/);
+      expect(client.starts).toHaveLength(0);
+    });
+  }
+
+  it('send refuses a session held by a process the registry does not report, or when the registry cannot be read', async () => {
+    const client = new FakeAgentClient();
+    let fail = false;
+    await startWithBasic(client, undefined, {
+      registry: {
+        foreignHolders: async (id: string) => (id === 's-basic' ? [4242] : []),
+        openSessions: async () => {
+          if (fail) throw new Error('EIO');
+          return {};
+        },
+      },
+    });
+    await expect(engine!.messageSession('s-basic', 'hola')).rejects.toBeInstanceOf(SessionBusyError);
+    fail = true;
+    await expect(engine!.messageSession('s-basic', 'hola')).rejects.toThrow();
+    expect(client.starts).toHaveLength(0);
+  });
+
+  it('send refuses a session another live Claude process holds when the registry gives no state', async () => {
     const client = new FakeAgentClient();
     await startWithBasic(client, undefined, {
       registry: { foreignHolders: async (id: string) => (id === 's-basic' ? [4242] : []) },

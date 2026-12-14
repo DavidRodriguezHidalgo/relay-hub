@@ -51,6 +51,13 @@ describe('ClaudeSessionRegistry', () => {
     }
   });
 
+  it('counts a process with no status, or one it does not know, as busy', async () => {
+    await writeFile(join(dir, '100.json'), JSON.stringify({ pid: 100, sessionId: 's1' }));
+    await writeFile(join(dir, '200.json'), JSON.stringify({ pid: 200, sessionId: 's2', status: 'compacting' }));
+    const registry = new ClaudeSessionRegistry({ dir, isAlive: () => true, isOwnDescendant: async () => false });
+    expect(await registry.openSessions()).toEqual({ s1: 'busy', s2: 'busy' });
+  });
+
   it('keeps a live process whose recorded start differs only in locale or padding', async () => {
     await writeFile(join(dir, '100.json'), JSON.stringify({ pid: 100, sessionId: 's1', status: 'busy', procStart: 'lun.  4 dic. 09:16:06 2026' }));
     await writeFile(join(dir, '200.json'), JSON.stringify({ pid: 200, sessionId: 's2', status: 'busy', procStart: 'Fri Dec 11 09:00:00 2026' }));
