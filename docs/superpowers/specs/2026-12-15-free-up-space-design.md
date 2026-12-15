@@ -16,7 +16,8 @@ sin que se borre nada que no haya visto.
 2. **Un agente que propone**: mide sin borrar y entrega una lista de qué ocupa espacio y cuánto
    liberaría cada cosa.
 3. **Nada se borra sin aprobación**: cada comando que borra pasa por una tarjeta de aprobación, salvo
-   que el usuario tenga activado «Permitir todas las acciones» en Ajustes (ver abajo).
+   que el usuario tenga activado «Permitir todas las acciones» en Ajustes y el comando sea una forma de
+   limpieza conocida (ver abajo).
 4. **Un resumen al final**: cuánto se ha liberado.
 
 ## No objetivos
@@ -78,12 +79,17 @@ clasificador propio con tres salidas:
 - **Pedir aprobación** para cualquier otro comando, y para `Edit` y `Write`. En estas tarjetas no se
   ofrece «permitir siempre»: cada borrado se aprueba una vez.
 
-**«Permitir todas las acciones».** Si el usuario lo tiene activado, el agente de limpieza lo respeta
-como cualquier otro: lo que pediría tarjeta se ejecuta sin ella (decisión del usuario). Las rutas
-prohibidas se siguen denegando también con ese ajuste: no son una tarjeta, son un límite. *(Mi
-decisión.)* Con el ajuste, se garantiza denegar las rutas que el comando escribe; una ruta que el
-comando construye (variables, un script) pide tarjeta, y con el ajuste se ejecuta. *(Decisión del usuario:
-se mantiene el ajuste.)*
+**«Permitir todas las acciones».** Con el ajuste activado, el agente de limpieza se salta la tarjeta
+solo con las formas de limpieza que Relay entiende por completo: `rm`/`rmdir` de rutas absolutas (o con
+`~`/`$HOME`), los comandos de limpieza de cada herramienta (`docker … prune`, `npm cache clean --force`,
+`npm cache verify`, `pnpm store prune`, `yarn cache clean`, `brew cleanup`, `xcrun simctl delete
+unavailable`) y `git worktree remove|prune` sin `--force`, sin `cd`, variables, envoltorios
+(`sudo`, `env`, `xargs`…), intérpretes ni redirecciones salvo a /dev/null. Cualquier otro comando sigue
+pidiendo tarjeta aunque el ajuste esté activado. Borrar, mover, copiar o cambiar en bloque una carpeta que
+es o contiene una carpeta protegida (`rm -rf ~`, `mv ~/code …`, `chmod -R … ~`) se deniega siempre,
+con el ajuste o sin él, igual que cualquier ruta prohibida: no son una tarjeta, son un límite.
+*(Decisión del usuario.)*
+
 
 **Worktrees de Relay.** El agente solo propone worktrees de agentes retirados de la mesa; nunca el de
 un agente que siga en la mesa, aunque su PR esté fusionado, ni uno que no pertenezca a ningún agente. Los

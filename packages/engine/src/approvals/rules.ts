@@ -12,6 +12,8 @@ export type Verdict =
       summary: string;
       /** Names the offending step or directory, so "allow this kind" covers exactly that. */
       patternKey: string;
+      /** A cleanup line the rules fully understand, which «Permitir todas las acciones» lets through without a card. */
+      known?: boolean;
     }
   | { outcome: 'deny'; message: string };
 

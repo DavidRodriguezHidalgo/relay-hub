@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { agentBranch, agentPrompt, briefPrompt, cleanupPrompt, prFixPrompt } from '../../src/agents/agent-prompt';
+import { knownCleanupForm } from '../../src/approvals/cleanup-rules';
 
 const issue = { key: 'FCT-12', summary: 'Arreglar el PO', status: 'To Do', url: 'u', description: 'El PO falla al guardar.' };
 
@@ -81,5 +82,13 @@ describe('cleanupPrompt', () => {
   it('ends the proposal with a question, so the agent waits for the choice, and the final report without one', () => {
     expect(p).toContain('Termina la lista con la pregunta «¿Qué quieres que borre?»');
     expect(p).toMatch(/[Ii]nforme final.*no termina en pregunta/s);
+  });
+
+  it('asks for deletes in the plain forms the cleanup rules recognise', () => {
+    expect(p).toMatch(/un `rm -rf` por ruta absoluta.*sin `cd`/s);
+    for (const c of ['docker system prune -af', 'pnpm store prune', 'npm cache clean --force', 'brew cleanup -s', 'xcrun simctl delete unavailable']) {
+      expect(p).toContain(`\`${c}\``);
+      expect(knownCleanupForm(c)).toBe(true);
+    }
   });
 });

@@ -73,7 +73,10 @@ export function cleanupPrompt(retiredWorktrees: string[]): string {
     '',
     'Entrégame una lista con lo que ocupa cada cosa y lo que liberaría borrarla.',
     'Termina la lista con la pregunta «¿Qué quieres que borre?» como última línea de tu mensaje, y espera mi respuesta.',
-    'Luego borra solo lo que apruebe: cada borrado es un comando aparte, con su tarjeta.',
+    'Luego borra solo lo que apruebe, cada borrado en un comando aparte y en su forma más sencilla: un `rm -rf` por ruta absoluta',
+    '(por ejemplo `rm -rf ~/Library/Caches/<carpeta>`), sin `cd`, variables, `sudo` ni `xargs`, o el comando de limpieza de la',
+    'propia herramienta: `docker system prune -af`, `pnpm store prune`, `npm cache clean --force`, `brew cleanup -s`,',
+    '`xcrun simctl delete unavailable`.',
     '',
     ...(retiredWorktrees.length > 0
       ? [

@@ -18,7 +18,7 @@
 - Aviso del sistema una sola vez al cruzar el umbral hacia abajo; no se repite hasta volver a superarlo y caer otra vez.
 - Rutas prohibidas, denegadas sin tarjeta para cualquier herramienta (también con «Permitir todas las acciones»): `~/Documents`, `~/Desktop`, `~/Downloads`, `~/Pictures`, `~/Movies`, `~/Music`, `~/.ssh`, `~/.gnupg`, `~/.claude/sessions`, `~/Library/Keychains`, `~/code/factorial`, `~/.aws`, `~/.config/gh`, `~/.netrc`, `~/.docker/config.json`, `~/.kube`, `~/.npmrc` y todo `~/Library` salvo `~/Library/Caches`, `~/Library/Developer` y `~/Library/Logs`. Los worktrees de factorial que vivan fuera de `~/code/factorial` se protegen en el encargo.
 - Sin tarjeta: `Read`, `Glob`, `Grep` fuera de las rutas prohibidas y los comandos de medir de la lista de la Task 1. Cualquier otro comando, `Edit` y `Write` piden tarjeta, sin «Permitir siempre».
-- «Permitir todas las acciones» se respeta: lo que pediría tarjeta pasa sin ella.
+- «Permitir todas las acciones» se respeta solo para las formas de limpieza conocidas (`knownCleanupForm`): esas pasan sin tarjeta, cualquier otra cosa la sigue pidiendo, y borrar una carpeta que es o contiene una protegida se deniega siempre.
 - Agente: `key: 'Limpieza'`, `title: 'Liberar espacio'`, tarea `{ kind: 'cleanup' }`. Pulsar la papelera abre el agente de limpieza vivo (no retirado y no `done`); si hay uno `done`, lo retira y lanza otro.
 - Textos en español. Sin desactivar reglas de lint o de tipos, sin `as never`. Los comentarios dicen solo lo que es cierto.
 - Ningún test borra nada fuera de una carpeta temporal propia ni toca GitHub, Jira, calendario, keychain o una cuenta de Claude reales; los e2e usan los stubs de `apps/desktop/e2e/office.ts`.
@@ -28,7 +28,7 @@
 
 1. Una ruta prohibida escrita de otra forma (`$HOME/Documents`, `~/Library/../Library/Mail`, `../../Documents` desde la carpeta del agente, `~/Library/Containers/x` dentro de un `du` con varias rutas) se deniega igual. → Task 1, test `denies forbidden paths however they are written`.
 2. Una línea que mezcla medir y borrar (`du -sh ~/Library/Caches; rm -r ~/Library/Caches/x`, `du … | xargs rm`, `find … -delete`, `$(rm …)`) pide tarjeta, no pasa como medida. → Task 1, test `asks when a measuring line also deletes`.
-3. Con «Permitir todas las acciones» activado, una ruta prohibida sigue denegada y un borrado pasa sin tarjeta. → Task 2, test `allow-all lets deletes through but still denies forbidden paths`.
+3. Con «Permitir todas las acciones» activado, una ruta prohibida sigue denegada, un borrado de forma conocida pasa sin tarjeta y uno desconocido la pide. → Task 2, test `allow-all lets deletes through but still denies forbidden paths`.
 4. Tras reiniciar Relay con un agente de limpieza vivo, sus llamadas siguen bajo las reglas de limpieza. → Task 3, test `a cleanup agent keeps its rules after a restart`.
 5. `fs.statfs` falla (volumen no disponible): no hay aviso, la papelera no se enciende y nada se rompe. → Task 4, test `a failed read leaves the state unknown`.
 

@@ -21,9 +21,12 @@ export interface ApprovalRequest {
   signal: AbortSignal;
 }
 
+type AskVerdict = Extract<Verdict, { outcome: 'ask' }>;
+
 type Waiting = {
   approval: PendingApproval;
   patternKey: string;
+  verdict: AskVerdict;
   resolve: (o: PermissionOutcome) => void;
   signal: AbortSignal;
   onAbort: () => void;
@@ -37,7 +40,10 @@ export class ApprovalQueue extends EventEmitter<QueueEvents> {
   private readonly waiting = new Map<string, Waiting>();
   /** Per session: kinds of call the user allowed, kept for good rather than for one run. */
   private readonly allowed = new Map<string, Set<string>>();
-  /** When on, nothing is asked and only what the rules deny is held back; the user turns this on deliberately. */
+  /**
+   * When on, nothing is asked and only what the rules deny is held back, except in a cleanup session,
+   * where only a known cleanup form skips its card; the user turns this on deliberately.
+   */
   private allowAll = false;
   /** Sessions of the cleanup agent, whose calls follow the cleanup rules. */
   private readonly cleanupSessions = new Set<string>();
@@ -70,11 +76,16 @@ export class ApprovalQueue extends EventEmitter<QueueEvents> {
       : classifyToolUse(req.toolName, req.input, req.cwd, req.blockedPath);
   }
 
-  /** Lets every call through except what the rules deny, and releases anything already waiting; off again restores the rules. */
+  /** Lets calls through as `allowAll` says, and releases what was already waiting that it covers; off again restores the rules. */
   setAllowAll(on: boolean): void {
     this.allowAll = on;
     if (!on) return;
-    for (const id of [...this.waiting.keys()]) this.settle(id, { behavior: 'allow' }, 'allow-once');
+    for (const [id, w] of [...this.waiting]) if (this.skipsCard(w.approval.sessionId, w.verdict)) this.settle(id, { behavior: 'allow' }, 'allow-once');
+  }
+
+  /** True when allow-all lets a call the rules would ask about go ahead without a card. */
+  private skipsCard(sessionId: string, verdict: AskVerdict): boolean {
+    return this.allowAll && (!this.cleanupSessions.has(sessionId) || verdict.known === true);
   }
 
   /** True when the call must reach `request` (through `canUseTool`) to be asked or denied, whatever the session's own settings allow. */
@@ -84,14 +95,14 @@ export class ApprovalQueue extends EventEmitter<QueueEvents> {
     const verdict = this.classify(req);
     // only `request` denies, so a denied call has to reach it even with allow-all on
     if (verdict.outcome === 'deny') return true;
-    if (this.allowAll || verdict.outcome === 'allow') return false;
+    if (verdict.outcome === 'allow' || this.skipsCard(req.sessionId, verdict)) return false;
     return this.cleanupSessions.has(req.sessionId) || !this.allowed.get(req.sessionId)?.has(verdict.patternKey);
   }
 
   request(req: ApprovalRequest): Promise<PermissionOutcome> {
     const verdict = this.classify(req);
     if (verdict.outcome === 'deny') return Promise.resolve({ behavior: 'deny', message: verdict.message });
-    if (this.allowAll || verdict.outcome === 'allow') return Promise.resolve({ behavior: 'allow' });
+    if (verdict.outcome === 'allow' || this.skipsCard(req.sessionId, verdict)) return Promise.resolve({ behavior: 'allow' });
     const once = this.cleanupSessions.has(req.sessionId);
     if (!once && this.allowed.get(req.sessionId)?.has(verdict.patternKey)) return Promise.resolve({ behavior: 'allow' });
     if (req.signal.aborted) return Promise.resolve({ behavior: 'deny', message: 'aborted' });
@@ -109,7 +120,7 @@ export class ApprovalQueue extends EventEmitter<QueueEvents> {
     return new Promise((resolve) => {
       const onAbort = () => this.settle(approval.id, { behavior: 'deny', message: 'aborted' }, 'deny', true);
       req.signal.addEventListener('abort', onAbort, { once: true });
-      this.waiting.set(approval.id, { approval, patternKey: verdict.patternKey, resolve, signal: req.signal, onAbort });
+      this.waiting.set(approval.id, { approval, patternKey: verdict.patternKey, verdict, resolve, signal: req.signal, onAbort });
       this.emit('pending', approval);
     });
   }

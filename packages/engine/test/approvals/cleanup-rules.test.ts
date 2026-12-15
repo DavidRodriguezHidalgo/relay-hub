@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { classifyCleanupToolUse } from '../../src/approvals/cleanup-rules';
+import { classifyCleanupToolUse, knownCleanupForm } from '../../src/approvals/cleanup-rules';
 
 const home = '/Users/demo';
 const cwd = '/tmp/relay-cleanup/a1';
@@ -70,7 +70,7 @@ describe('classifyCleanupToolUse', () => {
     ['Edit', { file_path: '/tmp/relay-cleanup/a1/n' }, '/tmp/relay-cleanup/a1/n'],
     ['WebFetch', { url: 'https://example.com' }, 'WebFetch'],
   ])('asks for every other command: %s %j', (tool, input, summary) => {
-    expect(classify(tool, input)).toEqual({ outcome: 'ask', reason: 'cleanup', summary, patternKey: `cleanup ${summary}` });
+    expect(classify(tool, input)).toMatchObject({ outcome: 'ask', reason: 'cleanup', summary, patternKey: `cleanup ${summary}` });
   });
 });
 
@@ -351,5 +351,161 @@ describe('classifyCleanupToolUse, PR review: nothing protected may come back all
 
   it('R15: 2>&1 at the end of a measuring line still passes', () => {
     expect(bash('du -sh ~/Library/Caches 2>&1')).toEqual({ outcome: 'allow' });
+  });
+});
+
+describe('classifyCleanupToolUse, known forms: deleting a folder that is or holds a protected one', () => {
+  const homelink = (p: string) => p.replace(/^\/Users\/demo\/Library\/Caches\/homelink(?=\/|$)/, '/Users/demo');
+  it.each([
+    'rm -rf ~',
+    'rm -rf ~/',
+    'rm -rf $HOME',
+    'rm -rf ${HOME}',
+    'rm -rf /',
+    'rm -rf /Users',
+    'rm -rf ~/code',
+    'rm -rf ~/.config',
+    'rm -rf ~/.claude',
+    'rm -rf ~/.docker',
+    'rmdir ~/code',
+    'chmod -R 000 ~',
+    'chown -R nobody ~',
+    'chflags -R uchg ~',
+    'cp -R ~ /tmp/h',
+    'cp -r ~/code /tmp/c',
+    'mv ~/code /tmp/c',
+    'rsync -a ~ /tmp/h',
+    'tar -cf /tmp/h.tar ~',
+    'zip -r /tmp/h.zip ~',
+    'ditto ~ /tmp/h',
+    'sudo rm -rf ~',
+    'cd ~/Library/Caches && rm -rf ../..',
+    'rm -rf ~/Library/Caches/..',
+    'cd ~/Library/Caches && rm -rf ..',
+    'rm -rf ~/*',
+    'rm -rf ~/.*',
+  ])('A: denies in any mode: %s', (command) => {
+    expect(bash(command).outcome).toBe('deny');
+  });
+
+  it('A: denies a folder that a symlink, followed through its trailing slash, makes the home folder', () => {
+    expect(classifyCleanupToolUse('Bash', { command: 'rm -rf ~/Library/Caches/homelink/' }, cwd, home, homelink).outcome).toBe('deny');
+  });
+
+  it.each(['rm -rf ~/Library/Caches/com.example', 'mv ~/Library/Caches/a /tmp/a', 'chmod -R u+w ~/Library/Caches/x'])(
+    'A: a folder that holds nothing protected still asks: %s',
+    (command) => {
+      expect(bash(command).outcome).toBe('ask');
+    },
+  );
+
+  const known = (command: string) => knownCleanupForm(command, home, (p) => p);
+  it.each([
+    'rm -rf ~/Library/Caches/com.example',
+    'rm -rf ~/Library/Developer/Xcode/DerivedData/*',
+    'rm -rf $HOME/Library/Caches/x',
+    'rm -rf ${HOME}/Library/Caches/x',
+    'rm -r -f -v -- /Users/demo/Library/Caches/x /tmp/old',
+    'rmdir -v /Users/demo/Library/Caches/empty',
+    'docker system prune -af',
+    'docker image prune --all --force --filter until=24h',
+    'docker builder prune -f',
+    'docker container prune --force',
+    'docker volume prune -f --filter=label=x',
+    'docker system prune -a -f --volumes',
+    'pnpm store prune',
+    'npm cache clean --force',
+    'npm cache verify',
+    'yarn cache clean',
+    'brew cleanup',
+    'brew cleanup -s',
+    'brew cleanup --prune=all',
+    'brew cleanup -s --prune=7',
+    'xcrun simctl delete unavailable',
+    'git worktree prune',
+    'git worktree remove /Users/demo/code/relay-hub-worktrees/x',
+    'git -C /Users/demo/code/relay-hub-worktrees/x worktree remove /Users/demo/code/relay-hub-worktrees/x',
+    'rm -rf /Users/demo/Library/Caches/a && docker system prune -af',
+    'rm -rf ~/Library/Caches/a; pnpm store prune 2>&1',
+    'rm -rf ~/Library/Caches/a >/dev/null 2>&1 || du -sh ~/Library/Caches',
+    'docker system prune -af | tail -1',
+    'rm -rf ~/Library/Caches/a\nrm -rf ~/Library/Caches/b',
+  ])('B: known form: %s', (command) => {
+    expect(known(command)).toBe(true);
+  });
+
+  it.each([
+    'rm -rf ~',
+    'rm -rf /',
+    'rm -rf ~/code',
+    'rm -rf Caches/x',
+    'rm -rf ./x',
+    'rm -rf',
+    'rm -rfP /Users/demo/Library/Caches/x',
+    'rm --recursive /Users/demo/Library/Caches/x',
+    'rm -rf ~/Library/Caches/{a,b}',
+    'rm -rf $D/x',
+    'rm -rf `pwd`/x',
+    'rm -rf $(pwd)/x',
+    'rm -rf ~/Library/Caches/a\\ b',
+    'rm -rf ~other/x',
+    'rm -rf ~/Library/Caches/x > /tmp/log',
+    'rm -rf ~/Library/Caches/x 2>/tmp/log',
+    'cat <(rm -rf ~/Library/Caches/x)',
+    'D=1 rm -rf ~/Library/Caches/x',
+    'sudo rm -rf ~/Library/Caches/x',
+    'env rm -rf ~/Library/Caches/x',
+    'command rm -rf ~/Library/Caches/x',
+    'builtin rm -rf ~/Library/Caches/x',
+    'nice rm -rf ~/Library/Caches/x',
+    'time rm -rf ~/Library/Caches/x',
+    'xargs rm -rf <<< /Users/demo/Library/Caches/x',
+    'echo /Users/demo/Library/Caches/x | xargs rm -rf',
+    '/bin/rm -rf ~/Library/Caches/x',
+    'cd /Users/demo/Library/Caches && rm -rf /Users/demo/Library/Caches/x',
+    'pushd /tmp; rm -rf /tmp/x; popd',
+    'if true; then rm -rf /tmp/x; fi',
+    '! rm -rf /tmp/x',
+    '{ rm -rf /tmp/x; }',
+    '(rm -rf /tmp/x)',
+    'f() { rm -rf /tmp/x; }; f',
+    'eval rm -rf /tmp/x',
+    'exec rm -rf /tmp/x',
+    'source /tmp/x.sh',
+    '. /tmp/x.sh',
+    'sh -c "rm -rf /tmp/x"',
+    'bash /tmp/x.sh',
+    'python3 -c "import shutil"',
+    'osascript -e x',
+    'docker system prune -af --filter',
+    'docker -H tcp://x system prune -af',
+    'docker system prune -af --all-tags',
+    'docker network prune -f',
+    'npm cache clean',
+    'pnpm store prune --force',
+    'brew cleanup --prune=x',
+    'brew cleanup -n x',
+    'xcrun simctl delete all',
+    'git worktree remove --force /Users/demo/code/relay-hub-worktrees/x',
+    'git worktree remove -f /Users/demo/code/relay-hub-worktrees/x',
+    'git worktree remove x',
+    'git -C x worktree remove /Users/demo/code/relay-hub-worktrees/x',
+    'git -c core.x=y worktree remove /Users/demo/code/relay-hub-worktrees/x',
+    'git --git-dir=/x worktree remove /Users/demo/code/relay-hub-worktrees/x',
+    'git worktree remove /Users/demo/code/relay-hub-worktrees/x /Users/demo/code/relay-hub-worktrees/y',
+    'git worktree remove ~/code',
+    'find -L /Users/demo/Library/Caches -delete',
+    'find /Users/demo/Library/Caches -follow -name x | xargs rm',
+    'find /Users/demo/Library/Caches -execdir rm {} ;',
+    'docker system prune -af | sh',
+    'rm -rf /tmp/x | tee /tmp/log',
+    'mv /tmp/x /tmp/y',
+    'chmod -R u+w /tmp/x',
+  ])('B: not a known form: %s', (command) => {
+    expect(known(command)).toBe(false);
+  });
+
+  it('B: a known form whose path a symlink leads into a protected folder is not known', () => {
+    expect(knownCleanupForm('rm -rf ~/Library/Caches/homelink/', home, homelink)).toBe(false);
   });
 });

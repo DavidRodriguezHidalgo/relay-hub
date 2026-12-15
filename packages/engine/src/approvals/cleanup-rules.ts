@@ -43,10 +43,13 @@ const MEASURING_SUBCOMMANDS: Record<string, string[][]> = {
   gh: [['pr', 'view'], ['pr', 'list']],
 };
 /**
- * Programs that walk every folder under the paths they are given, and `cd`/`pushd`, after which a
- * relative path reaches anything inside the folder.
+ * Programs that walk every folder under the paths they are given, or delete, move, copy or change
+ * one whole, and `cd`/`pushd`, after which a relative path reaches anything inside the folder.
  */
-const TRAVERSING = new Set(['du', 'find', 'cd', 'pushd']);
+const TRAVERSING = new Set([
+  'du', 'find', 'cd', 'pushd',
+  'rm', 'rmdir', 'mv', 'cp', 'chmod', 'chown', 'chflags', 'rsync', 'tar', 'zip', 'ditto',
+]);
 /** `2>&1` and the like: one output joined to another, which writes nothing new. */
 const FD_DUPLICATE = /\d*>&\d+(?=[\s;|&)]|$)/g;
 /** Most words one brace expansion may give; a word that gives more is denied, since it cannot all be checked. */
@@ -269,6 +272,76 @@ function measures(tokens: string[]): boolean {
   return subcommands.some((sub) => sub.every((w, i) => words[i] === w));
 }
 
+/** Options a known `rm` or `rmdir` may carry, alone or combined. */
+const RM_OPTIONS = /^-[rRfvd]+$/;
+/** Text the shell would expand or read as syntax, once `$HOME` and `${HOME}` are set aside. */
+const NOT_PLAIN = /[$`{}()\\!]|[<>]\(/;
+/** Options that make a program follow symlinks into the folders they lead to. */
+const LINK_FOLLOWING = new Set(['-L', '-follow', '-H']);
+const DOCKER_PRUNE_OBJECTS = new Set(['system', 'image', 'builder', 'container', 'volume']);
+const DOCKER_PRUNE_OPTIONS = new Set(['--all', '--force', '--volumes']);
+/** Cleanup commands known word for word. */
+const FIXED_FORMS = [
+  ['npm', 'cache', 'clean', '--force'],
+  ['npm', 'cache', 'verify'],
+  ['pnpm', 'store', 'prune'],
+  ['yarn', 'cache', 'clean'],
+  ['xcrun', 'simctl', 'delete', 'unavailable'],
+  ['git', 'worktree', 'prune'],
+];
+
+/** True when a command, its program first, is one of the known cleanup forms; `deletable` judges each path it deletes. */
+function knownDelete(tokens: string[], deletable: (t: string) => boolean): boolean {
+  if (FIXED_FORMS.some((f) => f.length === tokens.length && f.every((w, i) => tokens[i] === w))) return true;
+  const [cmd, ...args] = tokens;
+  if (cmd === 'rm' || cmd === 'rmdir') {
+    let i = 0;
+    for (; i < args.length && args[i]!.startsWith('-') && args[i] !== '--'; i += 1) if (!RM_OPTIONS.test(args[i]!)) return false;
+    if (args[i] === '--') i += 1;
+    const operands = args.slice(i);
+    return operands.length > 0 && operands.every(deletable);
+  }
+  if (cmd === 'docker') {
+    if (!DOCKER_PRUNE_OBJECTS.has(args[0] ?? '') || args[1] !== 'prune') return false;
+    for (let i = 2; i < args.length; i += 1) {
+      const a = args[i]!;
+      if (/^-[af]+$/.test(a) || DOCKER_PRUNE_OPTIONS.has(a) || a.startsWith('--filter=')) continue;
+      if (a === '--filter' && args[i + 1] !== undefined) i += 1;
+      else return false;
+    }
+    return true;
+  }
+  if (cmd === 'brew') return args[0] === 'cleanup' && args.slice(1).every((a) => a === '-s' || /^--prune=(\d+|all)$/.test(a));
+  if (cmd === 'git') {
+    const rest = args[0] === '-C' && args[1] !== undefined && deletable(args[1]) ? args.slice(2) : args;
+    return rest.length === 3 && rest[0] === 'worktree' && rest[1] === 'remove' && deletable(rest[2]!) && !GLOB.test(rest[2]!);
+  }
+  return false;
+}
+
+/**
+ * True when every command of the line measures or is a known cleanup form (`rm`/`rmdir` of
+ * absolute paths, the prune and cache commands of docker, npm, pnpm, yarn, brew and simctl, `git
+ * worktree remove|prune`), with no wrapper, assignment, `cd`, shell syntax, expansion other than
+ * the home folder, redirect except to /dev/null or `2>&1`, or option that follows symlinks.
+ */
+export function knownCleanupForm(command: string, home: string = homedir(), realpath: (p: string) => string = realpathOfExisting): boolean {
+  if (NOT_PLAIN.test(command.replace(/\$\{HOME\}|\$HOME\b/g, ''))) return false;
+  const deletable = (t: string) => {
+    const path = expandHome(t, home);
+    return isAbsolute(path) && forbiddenReach(path, true, home, realpath) === null;
+  };
+  return commands(command.replace(FD_DUPLICATE, ' ')).every((raw) => {
+    const kept = withoutNullRedirects(raw);
+    if (kept.length === 0) return true;
+    if (kept.some((t) => /[<>]/.test(t) || LINK_FOLLOWING.has(t))) return false;
+    const tokens = normalize(kept);
+    // a wrapper or an assignment is dropped by `normalize`; a program given by path or in capitals is renamed by it
+    if (tokens.length !== kept.length || tokens[0] !== kept[0]) return false;
+    return measures(tokens) || knownDelete(tokens, deletable);
+  });
+}
+
 /**
  * Decides a tool call of the cleanup agent: denied when it reaches a forbidden folder, allowed
  * when it only measures or reads, and otherwise waiting for the user's card.
@@ -281,7 +354,13 @@ export function classifyCleanupToolUse(
   realpath: (p: string) => string = realpathOfExisting,
 ): Verdict {
   const deny = (p: string): Verdict => ({ outcome: 'deny', message: `La limpieza no puede tocar ${p}: es una carpeta protegida.` });
-  const ask = (summary: string): Verdict => ({ outcome: 'ask', reason: 'cleanup', summary, patternKey: `cleanup ${summary}` });
+  const ask = (summary: string, known = false): Verdict => ({
+    outcome: 'ask',
+    reason: 'cleanup',
+    summary,
+    patternKey: `cleanup ${summary}`,
+    ...(known && { known }),
+  });
 
   if (toolName === 'Bash' && typeof input.command === 'string') {
     const command = input.command;
@@ -304,7 +383,7 @@ export function classifyCleanupToolUse(
       }
     }
     const measuring = all.every(({ kept, tokens, assigns }) => onlyReads(kept, tokens, assigns));
-    return !UNRESOLVED.test(command) && measuring ? { outcome: 'allow' } : ask(command);
+    return !UNRESOLVED.test(command) && measuring ? { outcome: 'allow' } : ask(command, knownCleanupForm(command, home, realpath));
   }
 
   const raws = PATH_KEYS.map((k) => input[k]).filter((v): v is string => typeof v === 'string');

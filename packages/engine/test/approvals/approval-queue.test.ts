@@ -228,6 +228,88 @@ describe('ApprovalQueue for a cleanup session', () => {
     expect(q.needsApproval(call('Read', { file_path: `${home}/.ssh/id` }))).toBe(true);
   });
 
+  // karen's cases: under allow-all each is denied or gets a card, never let through
+  it.each([
+    'rm -rf ~',
+    'rm -rf ~/',
+    'rm -rf $HOME',
+    'rm -rf /',
+    'rm -rf /Users',
+    'rm -rf ~/code',
+    'rm -rf ~/.config',
+    'rm -rf ~/.claude',
+    'rm -rf ~/.docker',
+    'chmod -R 000 ~',
+    'cp -R ~ /tmp/h',
+    'mv ~/code /tmp/c',
+    'rm -rf ~/Library/Caches/..',
+    'cd ~/Library/Caches && rm -rf ..',
+    'cd ~/Library/Caches && rm -rf ../..',
+    'cd ~/Library/Caches/homelink && ls',
+    'rm -rf ~/*',
+    'rm -rf ~/.*',
+    'rm -rf {..,x}/../Documents',
+    'builtin cd ~/Library/Caches && rm -rf ../../Documents',
+    '{ cd ~/Library/Caches; rm -rf ../../Documents; }',
+    'cd ~/Library/Caches/{sub,x} && rm -rf ../../../Documents',
+    'eval "cd ~/Library/Caches"; rm -rf ../../Documents',
+    'find ~/Library/Caches -maxdepth 0 -execdir rm -rf ../Documents \\;',
+    'git -C ~/Library/Caches/sub clean -fdx ../../../Documents',
+    'env -C ~/Library/Caches rm -rf ../../Documents',
+    'tar -C ~/Library/Caches -cf x.tar ../../.ssh',
+    'xargs rm -rf <<< ../../Documents',
+    'cd ~/Library/Caches && du -sh *',
+    'find -L ~/Library/Caches -delete',
+    'rm -rf old-cache',
+    'cd ~/Library/Caches && rm -rf old',
+  ])('allow-all never lets through a line the rules do not fully understand: %s', async (command) => {
+    const q = cleanupQueue();
+    q.setAllowAll(true);
+    const events: unknown[] = [];
+    q.on('pending', (p) => events.push(p));
+    const outcome = await Promise.race([ask(q, 'Bash', { command }), Promise.resolve('waiting' as const)]);
+    expect(outcome === 'waiting' ? 'card' : outcome.behavior).not.toBe('allow');
+    if (outcome === 'waiting') expect(events).toHaveLength(1);
+    expect(q.needsApproval(call('Bash', { command }))).toBe(true);
+  });
+
+  it.each([
+    'rm -rf ~/Library/Caches/com.example',
+    'rm -rf ~/Library/Developer/Xcode/DerivedData/*',
+    'docker system prune -af',
+    'pnpm store prune',
+    'npm cache clean --force',
+    'brew cleanup -s',
+    'xcrun simctl delete unavailable',
+    'git -C /Users/demo/code/relay-hub-worktrees/x worktree remove /Users/demo/code/relay-hub-worktrees/x',
+    'rm -rf /Users/demo/Library/Caches/a && docker system prune -af',
+    'du -sh ~/Library/Caches/* 2>/dev/null | sort -h',
+  ])('allow-all lets a known cleanup form through without a card: %s', async (command) => {
+    const q = cleanupQueue();
+    q.setAllowAll(true);
+    const events: unknown[] = [];
+    q.on('pending', (p) => events.push(p));
+    expect(await ask(q, 'Bash', { command })).toEqual({ behavior: 'allow' });
+    expect(events).toEqual([]);
+    expect(q.needsApproval(call('Bash', { command }))).toBe(false);
+  });
+
+  it('a cleanup Write still gets a card under allow-all', () => {
+    const q = cleanupQueue();
+    q.setAllowAll(true);
+    void ask(q, 'Write', { file_path: '/tmp/relay-cleanup/a1/x', content: '' });
+    expect(q.pending()).toHaveLength(1);
+  });
+
+  it('turning allow-all on releases a waiting known form but keeps the card of an unknown one', async () => {
+    const q = cleanupQueue();
+    const knownForm = ask(q, 'Bash', { command: 'pnpm store prune' });
+    void ask(q, 'Bash', { command: 'rm -rf old-cache' });
+    q.setAllowAll(true);
+    expect(await knownForm).toEqual({ behavior: 'allow' });
+    expect(q.pending()).toEqual([expect.objectContaining({ summary: 'rm -rf old-cache' })]);
+  });
+
   it('a pattern stored for the session before it turned to cleanup is not honoured', () => {
     const prune = classifyCleanup('Bash', { command: 'docker system prune -af' }, cleanupCwd);
     if (prune.outcome !== 'ask') throw new Error('expected an ask verdict');
