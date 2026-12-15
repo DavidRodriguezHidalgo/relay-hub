@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { DiskSpace } from '@relay/shared';
-import { LOW_DISK_BYTES, diskNotice, readDiskSpace } from './disk-space';
+import { LOW_DISK_BYTES, diskNotice, nextDiskState, readDiskSpace, sameDiskView } from './disk-space';
 
 const GB = 1024 ** 3;
 const statfsOf = (freeBytes: number) => async () => ({ bavail: Math.round(freeBytes), bsize: 1 });
@@ -40,5 +40,33 @@ describe('diskNotice', () => {
 
   it('does not notify when space comes back', () => {
     expect(diskNotice(space(12.3, true), space(30, false))).toBeNull();
+  });
+});
+
+describe('nextDiskState', () => {
+  it('does not notify again after a failed read between two low readings', () => {
+    const first = nextDiskState(null, space(12.3, true));
+    expect(first.notice).not.toBeNull();
+    const failed = nextDiskState(first.known, null);
+    expect(failed).toEqual({ known: first.known, notice: null });
+    expect(nextDiskState(failed.known, space(12.1, true)).notice).toBeNull();
+  });
+
+  it('notifies on a first read that is low', () => {
+    expect(nextDiskState(null, space(12.3, true)).notice).not.toBeNull();
+  });
+});
+
+describe('sameDiskView', () => {
+  it('ignores byte changes that do not change what is shown', () => {
+    expect(sameDiskView(space(12.31, true), space(12.34, true))).toBe(true);
+    expect(sameDiskView(space(12.3, true), space(12.4, true))).toBe(false);
+    expect(sameDiskView(space(30, false), space(30, true))).toBe(false);
+  });
+
+  it('tells unknown from known', () => {
+    expect(sameDiskView(null, null)).toBe(true);
+    expect(sameDiskView(null, space(30, false))).toBe(false);
+    expect(sameDiskView(space(30, false), null)).toBe(false);
   });
 });

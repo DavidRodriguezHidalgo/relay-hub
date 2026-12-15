@@ -18,7 +18,7 @@ import { meetingNotification } from './meeting-notification';
 import { prNotification } from './pr-notification';
 import { agentNotification } from './agent-notification';
 import { sessionNotification } from './session-notification';
-import { diskNotice, readDiskSpace } from './disk-space';
+import { nextDiskState, readDiskSpace, sameDiskView } from './disk-space';
 import { createTray } from './tray';
 import { calendarAlert, trayTitle } from './calendar-status';
 import { startCrashReporting, reportingChoice, setReportingChoice } from './telemetry';
@@ -172,13 +172,15 @@ function watchPrs(current: RelayEngine): void {
 /** Measures the home disk at start, every five minutes and when the window gains focus; warns once when it turns low. */
 function watchDisk(): void {
   let last: DiskSpace | null = null;
+  let known: DiskSpace | null = null;
   ipcMain.handle(IPC.getDiskSpace, () => last);
   const measure = async () => {
     const next = await readDiskSpace(homedir());
-    const notice = diskNotice(last, next);
-    const changed = next?.freeBytes !== last?.freeBytes || next?.low !== last?.low;
+    const state = nextDiskState(known, next);
+    const changed = !sameDiskView(last, next);
+    known = state.known;
     last = next;
-    if (notice) notify(notice.title, notice.body, showWindow);
+    if (state.notice) notify(state.notice.title, state.notice.body, showWindow);
     if (changed) for (const win of BrowserWindow.getAllWindows()) win.webContents.send(IPC.diskSpace, next);
   };
   void measure();

@@ -25,3 +25,14 @@ export function diskNotice(prev: DiskSpace | null, next: DiskSpace | null): { ti
     body: `${formatGb(next.freeBytes)} libres. Pulsa la papelera para que un agente proponga qué borrar.`,
   };
 }
+
+/** The last reading that succeeded, and the notice a new one earns; a failed read keeps the baseline. */
+export function nextDiskState(known: DiskSpace | null, next: DiskSpace | null): { known: DiskSpace | null; notice: ReturnType<typeof diskNotice> } {
+  return { known: next ?? known, notice: diskNotice(known, next) };
+}
+
+/** Whether two readings look the same to the user: same warning state and same gigabytes shown. */
+export function sameDiskView(a: DiskSpace | null, b: DiskSpace | null): boolean {
+  if (!a || !b) return a === b;
+  return a.low === b.low && formatGb(a.freeBytes) === formatGb(b.freeBytes);
+}
