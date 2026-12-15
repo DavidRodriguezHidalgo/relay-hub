@@ -165,6 +165,7 @@ function workingDirs(lines: string[][], cwd: string, home: string, realpath: (p:
     for (const dir of [...dirs]) {
       const moved = physical(isAbsolute(target) ? target : `${dir}/${target}`, realpath);
       dirs.add(moved);
+      dirs.add(resolve(dir, target));
       dirs.add(resolve(realpath(moved)));
     }
     if (dirs.size > MAX_WORKING_DIRS) return null;
@@ -331,6 +332,8 @@ function onlyReads(kept: string[], tokens: string[], assigns: boolean): boolean 
 function measures(tokens: string[]): boolean {
   const [cmd, ...args] = tokens;
   if (!cmd) return false;
+  // following links reads whatever they lead to, which the deny checks do not walk
+  if ((cmd === 'find' || cmd === 'du' || cmd === 'ls') && args.some((a) => LINK_FOLLOWING.has(a) || (cmd !== 'find' && /^-[^-]*[LH]/.test(a)))) return false;
   if (cmd === 'find') return !args.some((a) => FIND_ACTS.test(a));
   // sort accepts any unambiguous prefix of a long option, so `--out` is `--output`
   if (cmd === 'sort') return !args.some((a) => /^-[^-]*o/.test(a) || a.startsWith('--'));

@@ -699,3 +699,30 @@ describe('classifyCleanupToolUse, known forms round 3', () => {
     },
   );
 });
+
+describe('classifyCleanupToolUse, link-following reads and cd targets', () => {
+  const links: [string, string][] = [
+    ['/Users/demo/.cache/docslink', '/Users/demo/Documents'],
+    ['/Users/demo/.cache/deep', '/Users/demo/code/a/b'],
+  ];
+  const realpath = (p: string) => {
+    for (const [from, to] of links) if (p === from || p.startsWith(`${from}/`)) return to + p.slice(from.length);
+    return p;
+  };
+  const options = { readdir: (d: string) => (d === '/Users/demo/.cache' ? ['docslink', 'deep'] : []) };
+
+  it.each(['find ~/.cache -follow -name id_rsa', 'find -L ~/.cache -name id_rsa', 'find -H ~/.cache -name id_rsa', 'du -shL ~/.cache', 'du -H ~/.cache', 'ls -LR ~/.cache', 'ls -H ~/.cache'])(
+    'a read that follows links is never allowed: %s',
+    (command) => {
+      expect(classifyCleanupToolUse('Bash', { command }, cwd, home, realpath, options).outcome).not.toBe('allow');
+      expect(bash(command).outcome).not.toBe('allow');
+    },
+  );
+
+  it.each(['cd ~/.cache/deep/.. && cat ../.ssh/id_rsa', 'cd ~/.cache/deep/.. && rm -rf ../Documents'])(
+    'resolves a cd target as written too, alongside the physical walk: %s',
+    (command) => {
+      expect(classifyCleanupToolUse('Bash', { command }, cwd, home, realpath, options).outcome).toBe('deny');
+    },
+  );
+});
