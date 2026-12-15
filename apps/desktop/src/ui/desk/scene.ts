@@ -124,6 +124,8 @@ export const createDeskScene: CreateDeskScene = async (canvas) => {
   const BALL = new T.SphereGeometry(1, 16, 12);
   const PLANE = new T.PlaneGeometry(1, 1);
   const RING = new T.RingGeometry(0.82, 1, 32);
+  /** A cylinder narrower at its foot. */
+  const TAPER = new T.CylinderGeometry(1, 0.78, 1, 24);
   const HALO = texture(128, 128, (g, w, h) => {
     const fade = g.createRadialGradient(w / 2, h / 2, 0, w / 2, h / 2, w / 2);
     fade.addColorStop(0, 'rgba(255,255,255,.85)');
@@ -604,6 +606,20 @@ export const createDeskScene: CreateDeskScene = async (canvas) => {
     s.targets.set('inbox', tray);
   }
 
+  /** A paper bin on a light pad in the desk's front left corner, with a lit band under its rim. */
+  function bin(glow: Glow, s: Section) {
+    const slot = group(s.root, [-3.18, 0, 1.38]);
+    mesh(slot, TAPER, dark, [0, 0.18, 0], [0.16, 0.32, 0.16]);
+    tube(slot, solid(0x0b0b10), 0.14, 0.01, [0, 0.341, 0]);
+    const paper = solid(0xd8d4e8, { roughness: 0.9 });
+    const balls: [number, number, number][] = [[-0.04, 0.03, 0.065], [0.05, -0.02, 0.055]];
+    for (const [x, z, r] of balls) mesh(slot, BALL, paper, [x, 0.35, z], [r, r * 0.8, r]);
+    const band = glowing();
+    tube(slot, band, 0.162, 0.035, [0, 0.3, 0]);
+    lamp(s, 'bin', glow, false, [band, ...pad(s, slot)]);
+    s.targets.set('bin', slot);
+  }
+
   /** Frees what a part of the scene made for itself. Unit shapes and what is in `shared` go only with the whole scene. */
   function free(root: T.Object3D, everything: boolean) {
     root.traverse((o) => {
@@ -695,6 +711,7 @@ export const createDeskScene: CreateDeskScene = async (canvas) => {
         sync('mechs', model.mechs, mechs),
         sync('sessions', model.sessions, sessions),
         sync('inbox', model.inbox, inbox),
+        sync('bin', model.bin.glow, bin),
       ];
       if (redrawn.some(Boolean)) measure();
       return repainted || redrawn.some(Boolean);

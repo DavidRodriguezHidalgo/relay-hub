@@ -20,6 +20,7 @@ const agentApi = () => ({
   launchAgent: vi.fn(),
   launchPrAgent: vi.fn(),
   launchBriefAgent: vi.fn(),
+  launchCleanupAgent: vi.fn(),
   answerAgentWait: vi.fn(),
 });
 
@@ -37,6 +38,7 @@ function renderFloor(over: Partial<Parameters<typeof Floor>[0]> = {}) {
       onSelectAgent={vi.fn()}
       onSelectSession={vi.fn()}
         activityOf={() => null}
+      disk={null}
       agentApi={agentApi()}
       {...over}
     />,
@@ -135,6 +137,24 @@ describe('Floor', () => {
     expect(onSelectAgent).toHaveBeenCalledWith('ag8');
   });
 
+  it('the bin\'s button launches the cleanup agent once and opens its conversation', async () => {
+    const api = agentApi();
+    api.launchCleanupAgent.mockResolvedValue(agentFixture({ id: 'clean1', task: { kind: 'cleanup' } }));
+    const onSelectAgent = vi.fn();
+    renderFloor({ agentApi: api, onSelectAgent, disk: { low: true, freeBytes: 12.3 * 1024 ** 3 } });
+    await userEvent.click(screen.getByRole('button', { name: 'Liberar espacio: 12,3 GB libres, poco espacio' }));
+    expect(api.launchCleanupAgent).toHaveBeenCalledTimes(1);
+    expect(onSelectAgent).toHaveBeenCalledWith('clean1');
+  });
+
+  it('names the bin\'s button without a reading while the disk has not been measured, and says why a launch failed', async () => {
+    const api = agentApi();
+    api.launchCleanupAgent.mockRejectedValue(new Error('No se pudo crear la carpeta'));
+    renderFloor({ agentApi: api });
+    await userEvent.click(screen.getByRole('button', { name: 'Liberar espacio' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('No se pudo crear la carpeta');
+  });
+
   it('shows an agent’s permission once, as its wait, not also as a session approval', () => {
     const waits: AgentWait[] = [{ kind: 'approval', agentId: 'ag1', approval: approvalFixture }];
     renderFloor({ agents: [agentFixture()], waits, approvals: [approvalFixture] });
@@ -170,6 +190,7 @@ describe('Floor', () => {
         onSelectAgent={vi.fn()}
         onSelectSession={vi.fn()}
         activityOf={() => null}
+        disk={null}
         {...props}
       />,
     );

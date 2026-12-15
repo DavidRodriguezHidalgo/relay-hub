@@ -1,4 +1,5 @@
-import type { Agent, AgentWait, DeskPr, PendingApproval, RelayApi, SessionSummary } from '@relay/shared';
+import { formatGb } from '@relay/shared';
+import type { Agent, AgentWait, DeskPr, DiskSpace, PendingApproval, RelayApi, SessionSummary } from '@relay/shared';
 
 /** How many of your latest sessions the office lists. */
 const SHOWN = 30;
@@ -20,9 +21,15 @@ export function mySessions(sessions: SessionSummary[], agents: Agent[]): Session
     .slice(0, SHOWN);
 }
 
+/** The bin's name: what pressing it does and, once the disk is measured, how much of it is free. */
+export function cleanupLabel(disk: DiskSpace | null): string {
+  if (!disk) return 'Liberar espacio';
+  return `Liberar espacio: ${formatGb(disk.freeBytes)} libres${disk.low ? ', poco espacio' : ''}`;
+}
+
 /** What launching an agent from the office needs: the issues already taken, and each way to launch, which selects the new agent. */
 export function launchHandlers(
-  agentApi: Pick<RelayApi, 'launchAgent' | 'launchPrAgent' | 'launchBriefAgent'>,
+  agentApi: Pick<RelayApi, 'launchAgent' | 'launchPrAgent' | 'launchBriefAgent' | 'launchCleanupAgent'>,
   agents: Agent[],
   onSelectAgent: (id: string) => void,
 ) {
@@ -31,5 +38,6 @@ export function launchHandlers(
     onLaunch: async (key: string, note: string | null) => onSelectAgent((await agentApi.launchAgent(key, note)).id),
     onLaunchBrief: async (text: string) => onSelectAgent((await agentApi.launchBriefAgent(text)).id),
     onFix: async (pr: DeskPr) => onSelectAgent((await agentApi.launchPrAgent(pr.repo, pr.number)).id),
+    onCleanup: async () => onSelectAgent((await agentApi.launchCleanupAgent()).id),
   };
 }

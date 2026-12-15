@@ -1,13 +1,14 @@
 import { useEffect, useState } from 'react';
-import type { Agent, AgentWait, ApprovalDecision, MeetingsState, PendingApproval, PrDeskState, RelayApi, SessionSummary } from '@relay/shared';
+import type { Agent, AgentWait, ApprovalDecision, DiskSpace, MeetingsState, PendingApproval, PrDeskState, RelayApi, SessionSummary } from '@relay/shared';
 import { AgentZone } from './AgentZone';
 import { ApprovalsDrawer } from './ApprovalsDrawer';
 import { DeskPrs } from './DeskPrs';
 import { DeskWaits } from './DeskWaits';
 import { IssuePicker } from './IssuePicker';
 import { MeetingRoom } from './MeetingRoom';
-import { launchHandlers, sessionApprovals } from './officeData';
+import { cleanupLabel, launchHandlers, sessionApprovals } from './officeData';
 import { SessionList, type SessionActivity } from './SessionList';
+import { useCleanup } from './useCleanup';
 
 export interface FloorProps {
   meetings: MeetingsState | null;
@@ -21,14 +22,16 @@ export interface FloorProps {
   onSelectAgent: (id: string) => void;
   onSelectSession: (id: string) => void;
   activityOf: (sessionId: string) => SessionActivity | null;
+  /** Null until the disk is measured, or when it cannot be read. */
+  disk: DiskSpace | null;
   agentApi: Pick<
     RelayApi,
-    'issues' | 'launchAgent' | 'launchPrAgent' | 'launchBriefAgent' | 'answerAgentWait'
+    'issues' | 'launchAgent' | 'launchPrAgent' | 'launchBriefAgent' | 'launchCleanupAgent' | 'answerAgentWait'
   >;
 }
 
 /** The office floor: the meeting room and your desk side by side, the agents' area below. */
-export function Floor({ meetings, prs, approvals, sessions, onDecide, agents, waits, focusedId, onSelectAgent, onSelectSession, activityOf, agentApi }: FloorProps) {
+export function Floor({ meetings, prs, approvals, sessions, onDecide, agents, waits, focusedId, onSelectAgent, onSelectSession, activityOf, disk, agentApi }: FloorProps) {
   const [picking, setPicking] = useState(false);
   const deskApprovals = sessionApprovals(approvals, waits);
   // a notification click must show its agent even while the picker is open
@@ -39,6 +42,7 @@ export function Floor({ meetings, prs, approvals, sessions, onDecide, agents, wa
   };
   const deskPrs = prs?.prs ?? [];
   const launch = launchHandlers(agentApi, agents, select);
+  const cleanup = useCleanup({ agentApi, agents, onSelectAgent: select });
   return (
     <main className="floor" aria-label="Oficina">
       <MeetingRoom state={meetings} />
@@ -55,6 +59,14 @@ export function Floor({ meetings, prs, approvals, sessions, onDecide, agents, wa
           onFix={launch.onFix}
           onSelectAgent={select}
         />
+        <button type="button" className={`floor__bin${disk?.low ? ' floor__bin--low' : ''}`} onClick={() => void cleanup.press()}>
+          <span aria-hidden="true">🗑</span> {cleanupLabel(disk)}
+        </button>
+        {cleanup.error && (
+          <p role="alert" className="error">
+            {cleanup.error}
+          </p>
+        )}
       </section>
       <section className="floor__room floor__room--wide" aria-label="Zona de agentes">
         <h2 className="floor__heading">

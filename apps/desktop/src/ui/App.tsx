@@ -20,6 +20,7 @@ import { useRunState } from './useRunState';
 import { useMeetings } from './useMeetings';
 import { usePrs } from './usePrs';
 import { useAgents } from './useAgents';
+import { useDisk } from './useDisk';
 import { Office } from './Office';
 import { AgentConversation } from './AgentConversation';
 import { SessionConversation } from './SessionConversation';
@@ -195,6 +196,7 @@ export function App() {
   const run = useRunState();
   const meetings = useMeetings();
   const prs = usePrs();
+  const disk = useDisk();
   const { agents, waits, messages } = useAgents();
   const [focusedAgent, setFocusedAgent] = useState<string | null>(null);
   const focused = agents.find((a) => a.id === focusedAgent) ?? null;
@@ -368,6 +370,7 @@ export function App() {
         onSelectAgent={setFocusedAgent}
         onSelectSession={setOpenSessionId}
         activityOf={(id) => sessionActivity(id, run)}
+        disk={disk}
         agentApi={window.relay}
         onWindowShown={window.relay.onWindowShown}
       />

@@ -31,6 +31,7 @@ const agentApi = () => ({
   launchAgent: vi.fn(),
   launchPrAgent: vi.fn(),
   launchBriefAgent: vi.fn(),
+  launchCleanupAgent: vi.fn(),
   answerAgentWait: vi.fn(),
 });
 
@@ -86,6 +87,7 @@ function props(over: Partial<Props> = {}): Props {
     onSelectAgent: vi.fn(),
     onSelectSession: vi.fn(),
     activityOf: () => null,
+    disk: null,
     agentApi: agentApi(),
     onWindowShown: () => () => undefined,
     createScene: fakeScene().createScene,
@@ -227,6 +229,24 @@ describe('Office', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Lanzar con encargo' }));
     expect(api.launchBriefAgent).toHaveBeenCalledWith('Mira el error X');
     expect(given.onSelectAgent).toHaveBeenCalledWith('ag8');
+  });
+
+  it('pressing the bin launches the cleanup agent once and opens its conversation', async () => {
+    const api = agentApi();
+    api.launchCleanupAgent.mockResolvedValue(agentFixture({ id: 'clean1', task: { kind: 'cleanup' } }));
+    const { given } = await renderDesk({ agentApi: api, disk: { low: true, freeBytes: 12.3 * 1024 ** 3 } });
+    await userEvent.click(screen.getByRole('button', { name: 'Liberar espacio: 12,3 GB libres, poco espacio' }));
+    expect(api.launchCleanupAgent).toHaveBeenCalledTimes(1);
+    expect(given.onSelectAgent).toHaveBeenCalledWith('clean1');
+    expect(screen.queryByRole('complementary')).not.toBeInTheDocument();
+  });
+
+  it('says why the cleanup agent could not start', async () => {
+    const api = agentApi();
+    api.launchCleanupAgent.mockRejectedValue(new Error('No se pudo crear la carpeta'));
+    await renderDesk({ agentApi: api });
+    await userEvent.click(screen.getByRole('button', { name: 'Liberar espacio' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('No se pudo crear la carpeta');
   });
 
   it('closes a panel with Escape or «Cerrar», and the focus goes back to its object', async () => {
