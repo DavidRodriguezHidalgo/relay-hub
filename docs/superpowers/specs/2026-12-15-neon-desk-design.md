@@ -145,8 +145,11 @@ hologramas limpios).
   comprueba la mesa.
 - **three.js** a la última versión estable, como dependencia de `apps/desktop`, cargada solo al
   mostrar la mesa (import dinámico).
-- **Parar la escena**: `visibilitychange`, porque Electron marca como oculta una ventana minimizada
-  u oculta en la bandeja; también mientras hay una conversación abierta. La luz de la hora se
+- **Parar la escena**: con `visibilitychange` y con el aviso `windowShown` que el proceso principal
+  manda al minimizar, ocultar, restaurar o mostrar la ventana, porque una ventana minimizada no
+  siempre queda marcada como oculta; también mientras hay una conversación abierta. Mientras anima
+  dibuja como mucho 30 fotogramas por segundo. `prefers-reduced-motion` se sigue mientras la app
+  está abierta: al activarse, la escena se para con todas las luces fijas. La luz de la hora se
   recalcula una vez por minuto con un único fotograma.
 
 ## Lo que queda para quien lo construya

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import type { RelayApi } from '@relay/shared';
 import { deskModel, type DeskPanel, type DeskTarget } from './desk/deskModel';
 import { DeskPanelView } from './desk/DeskPanelView';
 import type { CreateDeskScene } from './desk/deskScene';
@@ -14,10 +15,11 @@ type Props = FloorProps & {
   /** True while a conversation covers the office. */
   hidden: boolean;
   createScene?: CreateDeskScene;
+  onWindowShown: RelayApi['onWindowShown'];
 };
 
 /** The office: the desk with a panel per object, or the list of cards when chosen or when the desk cannot be drawn. */
-export function Office({ hidden, createScene, ...floor }: Props) {
+export function Office({ hidden, createScene, onWindowShown, ...floor }: Props) {
   const [view, setView] = useState<OfficeView>(loadOfficeView);
   const [fallback, setFallback] = useState(false);
   const [panel, setPanel] = useState<DeskPanel | null>(null);
@@ -64,7 +66,7 @@ export function Office({ hidden, createScene, ...floor }: Props) {
         <Floor {...floor} />
       ) : (
         <main className="desk" aria-label="Oficina">
-          <DeskView model={deskModel({ ...floor, now })} active={!hidden} createScene={createScene} onActivate={activate} onUnavailable={onUnavailable} />
+          <DeskView model={deskModel({ ...floor, now })} active={!hidden} createScene={createScene} onWindowShown={onWindowShown} onActivate={activate} onUnavailable={onUnavailable} />
           {panel && <DeskPanelView {...floor} panel={panel} onPanel={onPanel} />}
         </main>
       )}

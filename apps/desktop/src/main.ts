@@ -118,6 +118,13 @@ function createWindow(): BrowserWindow {
     webPreferences: { preload: join(__dirname, 'preload.js') },
   });
   keepNavigationInside(win);
+  const tellShown = (shown: boolean) => () => {
+    if (!win.isDestroyed()) win.webContents.send(IPC.windowShown, shown);
+  };
+  win.on('minimize', tellShown(false));
+  win.on('hide', tellShown(false));
+  win.on('restore', tellShown(true));
+  win.on('show', tellShown(true));
   if (MAIN_WINDOW_VITE_DEV_SERVER_URL) {
     // Forge starts Electron before Vite is listening; a load that fails once must not stay blank
     void loadWhenServing(win, MAIN_WINDOW_VITE_DEV_SERVER_URL).catch((err: unknown) =>

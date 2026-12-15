@@ -67,7 +67,7 @@ describe('deskModel prs', () => {
       pr({ kind: 'ci-passing', number: 3 }), pr({ kind: 'review-requested', number: 4 }),
     ];
     const { shown } = deskModel(input({ prs: prState(prs) })).prs;
-    expect(shown.map((p) => p.glow)).toEqual(['failed', 'working', 'review', 'done']);
+    expect(shown.map((p) => p.glow)).toEqual(['failed', 'running', 'review', 'done']);
     expect(shown[0]).toMatchObject({ ciRed: true, label: 'demo/relay #1: Una PR' });
     expect(shown.filter((p) => p.ciRed)).toHaveLength(1);
   });
@@ -83,6 +83,26 @@ describe('deskModel prs', () => {
     expect(deskModel(input()).prs.glow).toBe('idle');
     expect(deskModel(input({ prs: prState([pr()]) })).prs.label).toBe('PRs: 1');
     expect(deskModel(input({ prs: prState([pr()], 'sin red') })).prs).toMatchObject({ glow: 'warning', label: 'PRs: error al leer' });
+  });
+
+  it("gives running CI its own glow, apart from a working agent's", () => {
+    const model = deskModel(input({ agents: [agentIn('a', 'working')], prs: prState([pr({ kind: 'ci-running' })]) }));
+    expect(model.prs.glow).toBe('running');
+    expect(model.mechs.shown[0]?.glow).toBe('working');
+  });
+
+  it('names the rack by how many PRs it holds and how many are in each state that is not green', () => {
+    const label = (...kinds: DeskPr['kind'][]) => deskModel(input({ prs: prState(kinds.map((kind, number) => pr({ kind, number }))) })).prs.label;
+    expect(label()).toBe('PRs: 0');
+    expect(label('ci-passing', 'ci-passing', 'ci-failed')).toBe('PRs: 3, 1 con CI rojo');
+    expect(label('ci-running', 'ci-running')).toBe('PRs: 2, 2 con CI en curso');
+    expect(label('review-requested')).toBe('PRs: 1, 1 con revisión pedida');
+    expect(label('review-requested', 'ci-running', 'ci-failed', 'ci-failed', 'ci-passing')).toBe('PRs: 5, 2 con CI rojo, 1 con CI en curso, 1 con revisión pedida');
+  });
+
+  it('counts every PR in the name, also those that do not fit on the rack', () => {
+    const prs = Array.from({ length: CAPACITY.prs + 2 }, (_, number) => pr({ kind: 'ci-failed', number }));
+    expect(deskModel(input({ prs: prState(prs) })).prs.label).toBe(`PRs: ${CAPACITY.prs + 2}, ${CAPACITY.prs + 2} con CI rojo`);
   });
 });
 

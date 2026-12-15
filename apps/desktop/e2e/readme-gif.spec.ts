@@ -187,7 +187,7 @@ async function walkThrough(page: Page): Promise<void> {
   await conversation.getByRole('button', { name: '← Oficina' }).click();
   await object('DEMO-5: Arrancando').waitFor();
   await page.waitForTimeout(2000);
-  await object('PRs: 1').click();
+  await object('PRs: 1, 1 con CI rojo').click();
   await panel.getByText('demo/relay#7 DEMO-12 Fix flaky login').waitFor();
   await page.waitForTimeout(2500);
   await object('Vista lista').click();
@@ -279,7 +279,7 @@ test('records the office walkthrough for the README', async () => {
   await page.reload();
   // every object the walkthrough clicks is drawn and holds its demo data
   const placed = page.locator('.desk-view__target:not(.desk-view__target--unplaced)');
-  for (const name of [/^Calendario: Daily del equipo/, 'PRs: 1', 'DEMO-2: Te necesita', 'Lanzar agente', 'Revisar el informe de ventas: Te espera', 'Bandeja: 1 pendiente']) {
+  for (const name of [/^Calendario: Daily del equipo/, 'PRs: 1, 1 con CI rojo', 'DEMO-2: Te necesita', 'Lanzar agente', 'Revisar el informe de ventas: Te espera', 'Bandeja: 1 pendiente']) {
     await placed.and(page.getByRole('button', { name })).waitFor({ timeout: 15_000 });
   }
 

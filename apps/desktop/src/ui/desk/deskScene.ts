@@ -8,6 +8,8 @@ export interface DeskScene {
   /** Where a target's object is on the canvas in CSS pixels, from deskTargets keys; null when not drawn. */
   rectOf(key: string): { x: number; y: number; width: number; height: number } | null;
   resize(width: number, height: number): void;
+  /** With reduced motion every frame shows the same instant, and a change of it is drawn at once. */
+  setReducedMotion(reduced: boolean): void;
   /** Runs or stops the animation loop; stopped, nothing is drawn until renderOnce or setRunning(true). */
   setRunning(running: boolean): void;
   renderOnce(): void;
@@ -17,4 +19,18 @@ export interface DeskScene {
 }
 
 /** Throws when WebGL is not available. */
-export type CreateDeskScene = (canvas: HTMLCanvasElement, options: { reducedMotion: boolean }) => Promise<DeskScene>;
+export type CreateDeskScene = (canvas: HTMLCanvasElement) => Promise<DeskScene>;
+
+/** How early a display's frame may come and still be drawn. */
+const FRAME_SLACK_MS = 1;
+
+/** Says of each animation frame's time, in ms, whether to draw it, so that no more than `fps` are drawn a second. */
+export function frameGate(fps: number): (now: number) => boolean {
+  const every = 1000 / fps;
+  let due = 0;
+  return (now) => {
+    if (now < due - FRAME_SLACK_MS) return false;
+    due = Math.max(due, now - FRAME_SLACK_MS) + every;
+    return true;
+  };
+}

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   IPC,
+  PUSH_CHANNELS,
   type SessionSummary,
   type UpdateCheck,
   type ModelChoice,
@@ -116,8 +117,7 @@ export function App() {
   }, []);
 
   useEffect(() => {
-    const push: string[] = [IPC.sessionsChanged, IPC.runnerEvent, IPC.meetingsChanged, IPC.prsChanged, IPC.agentsChanged, IPC.focusAgent];
-    const wanted = Object.values(IPC).filter((c) => !push.includes(c));
+    const wanted = Object.values(IPC).filter((c) => !PUSH_CHANNELS.includes(c));
     window.relay.channels().then(
       (have) => {
         setMissingChannels(wanted.filter((c) => !have.includes(c)).length);
@@ -369,6 +369,7 @@ export function App() {
         onSelectSession={setOpenSessionId}
         activityOf={(id) => sessionActivity(id, run)}
         agentApi={window.relay}
+        onWindowShown={window.relay.onWindowShown}
       />
     </div>
   );

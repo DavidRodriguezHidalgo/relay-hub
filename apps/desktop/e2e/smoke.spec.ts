@@ -4,7 +4,7 @@ import { execFileSync } from 'node:child_process';
 import { copyFile, mkdir, mkdtemp } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
-import { env, fixtures, launchWithFixtures, useListView } from './office';
+import { answerWithDemo, env, fixtures, launchWithFixtures, useListView } from './office';
 
 test('opens on the office floor, with no way into the old sessions view', async () => {
   const app = await launchWithFixtures(['no-prompt.jsonl']);
@@ -67,19 +67,10 @@ test('a seat opens its agent\'s conversation, and «← Oficina» goes back', as
     { uuid: 'f1', role: 'assistant', timestamp: now, isSidechain: false, isMeta: false, blocks: [{ kind: 'text', text: 'La lista ya pagina de 50 en 50.' }] },
   ];
   // the engine runs no agent here, so the window is answered with a demo one
-  await app.evaluate(
-    ({ BrowserWindow, ipcMain }, demo) => {
-      const answer = (channel: string, value: unknown) => {
-        ipcMain.removeHandler(channel);
-        ipcMain.handle(channel, () => value);
-      };
-      answer(demo.ipc.agents, [demo.agent]);
-      answer(demo.ipc.agentWaits, []);
-      answer(demo.ipc.agentMessages, []);
-      answer(demo.ipc.agentConversation, demo.file);
-      BrowserWindow.getAllWindows()[0]!.webContents.send(demo.ipc.agentsChanged, { agents: [demo.agent], waits: [], messages: [] });
-    },
-    { agent, file, ipc: IPC },
+  await answerWithDemo(
+    app,
+    { [IPC.agents]: [agent], [IPC.agentWaits]: [], [IPC.agentMessages]: [], [IPC.agentConversation]: file },
+    { [IPC.agentsChanged]: { agents: [agent], waits: [], messages: [] } },
   );
   await page.getByRole('region', { name: 'Zona de agentes' }).getByRole('button', { name: /DEMO-2/ }).click();
   const conversation = page.getByRole('region', { name: 'Conversación de DEMO-2' });
