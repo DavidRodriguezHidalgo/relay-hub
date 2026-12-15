@@ -166,7 +166,9 @@ export function Settings(p: Props) {
           <p className="settings__note">
             Las sesiones que maneja Relay ejecutarán todo, incluidos los comandos destructivos y el trabajo fuera de
             su propia carpeta, sin detenerse a preguntarte. No cambia una sesión que ejecutes tú en una terminal ni
-            anula los ajustes propios de una sesión. Se aplica a todas las sesiones que maneja Relay.
+            anula los ajustes propios de una sesión. Se aplica a todas las sesiones que maneja Relay. El agente de
+            «Liberar espacio» sigue preguntándote antes de borrar, salvo dentro de las cachés y en los worktrees de
+            agentes retirados.
           </p>
         </section>
         <section className="settings__section">

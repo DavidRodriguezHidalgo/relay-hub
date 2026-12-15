@@ -6,6 +6,7 @@ import type { CreateDeskScene } from './desk/deskScene';
 import { DeskView } from './desk/DeskView';
 import { Floor, type FloorProps } from './Floor';
 import { loadOfficeView, saveOfficeView, type OfficeView } from './officeView';
+import { useCleanup } from './useCleanup';
 import { useNow } from './useNow';
 
 /** The sky and the calendar's glow follow the clock. */
@@ -26,6 +27,7 @@ export function Office({ hidden, createScene, onWindowShown, ...floor }: Props) 
   const now = useNow(TICK_MS);
   const { focusedId, onSelectAgent, onSelectSession } = floor;
   useEffect(() => setPanel(null), [focusedId, hidden]);
+  const cleanup = useCleanup(floor);
   const onUnavailable = useCallback(() => setFallback(true), []);
   /** The desk button that opened the panel; closing the panel gives it the focus back. */
   const opener = useRef<HTMLElement | null>(null);
@@ -42,6 +44,7 @@ export function Office({ hidden, createScene, onWindowShown, ...floor }: Props) 
   const activate = (target: DeskTarget) => {
     if (target.kind === 'agent') onSelectAgent(target.id);
     else if (target.kind === 'session') onSelectSession(target.id);
+    else if (target.kind === 'cleanup') void cleanup.press();
     else {
       opener.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
       setPanel(target.panel);
@@ -60,6 +63,11 @@ export function Office({ hidden, createScene, onWindowShown, ...floor }: Props) 
           <button type="button" onClick={() => choose(list ? 'desk' : 'list')}>
             {list ? 'Mesa' : 'Vista lista'}
           </button>
+          {!list && cleanup.error && (
+            <p role="alert" className="error office__error">
+              {cleanup.error}
+            </p>
+          )}
         </header>
       )}
       {list ? (

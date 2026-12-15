@@ -133,7 +133,8 @@
 @layer components {
   /* the office: the desk fills it, with the open panel beside; the list is the floor below */
   .office { @apply flex min-h-0 flex-1 flex-col; }
-  .office__header { @apply flex shrink-0 justify-end px-5 pt-3; }
+  .office__header { @apply flex shrink-0 items-center justify-end gap-2 px-5 pt-3; }
+  .office__error { @apply m-0 rounded-lg bg-surface px-2.5 py-1 text-[13px]; }
   .office__notice { @apply m-0 shrink-0 px-5 pt-3 text-[13px] text-muted; }
   /* over the desk the view switch floats in a corner, so the scene reaches the office's edges */
   .office:has(> .desk) { @apply relative; }
@@ -170,6 +171,7 @@
   .floor__seat--stuck .floor__seat-state, .floor__seat--stuck .floor__seat-icon { @apply border-danger text-danger; }
   .floor__seat--done .floor__seat-state, .floor__seat--done .floor__seat-icon, .floor__seat--merged .floor__seat-state { @apply border-success text-success; }
   .floor__seat-ci { @apply m-0 font-semibold text-danger; }
+  .floor__bin--low { @apply border-accent font-semibold text-accent-fg; }
   .desk-prs { @apply flex w-full flex-col gap-2; }
   .desk-prs__item { @apply flex flex-col gap-0.5 text-[13px]; }
   .desk-prs__badge { @apply self-start rounded-full border px-2 text-[11px] font-semibold; }

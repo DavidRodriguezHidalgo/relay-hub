@@ -12,44 +12,75 @@ export type Verdict =
       summary: string;
       /** Names the offending step or directory, so "allow this kind" covers exactly that. */
       patternKey: string;
-    };
+      /** A cleanup line the rules fully understand, which «Permitir todas las acciones» lets through without a card. */
+      known?: boolean;
+    }
+  | { outcome: 'deny'; message: string };
 
 const FILE_TOOLS = new Set(['Edit', 'Write', 'Read', 'MultiEdit', 'NotebookEdit']);
-const PATH_KEYS = ['file_path', 'path', 'notebook_path'];
+export const PATH_KEYS = ['file_path', 'path', 'notebook_path'];
 /** Absolute roots a command may touch without asking. */
 const SAFE_ROOTS = ['/tmp', '/private/tmp', '/dev', '/usr', '/bin', '/sbin', '/opt/homebrew'];
 /** Programs that only run the command that follows them. */
 const WRAPPERS = new Set(['sudo', 'command', 'env', 'nohup', 'time', 'xargs', 'exec', 'nice', 'doas']);
 const SHELLS = new Set(['sh', 'bash', 'zsh', 'dash', 'ksh']);
 
-/** Splits on shell separators outside quotes; each piece is one command. */
-function splitCommands(line: string): string[] {
-  const out: string[] = [];
-  let cur = '';
-  let quote: '"' | "'" | null = null;
+/**
+ * How the shell reads each character of a line: `syntax` outside any quote, `delim` for what the
+ * shell removes (a quote, an escaping backslash, and a newline after a backslash, which continues
+ * the line), `single` inside `'…'` or `$'…'`, `double` inside `"…"`, and `escaped` for a
+ * character after a backslash.
+ */
+type Quoting = 'syntax' | 'delim' | 'single' | 'double' | 'escaped';
+
+function quoting(line: string): Quoting[] {
+  const kinds: Quoting[] = [];
+  let quote: 'single' | 'ansi' | 'double' | null = null;
   for (let i = 0; i < line.length; i += 1) {
     const ch = line[i]!;
-    if (quote) {
-      cur += ch;
-      if (ch === quote) quote = null;
-      continue;
-    }
-    if (ch === '"' || ch === "'") {
-      quote = ch;
-      cur += ch;
-      continue;
-    }
-    const two = line.slice(i, i + 2);
-    if (two === '&&' || two === '||') {
-      out.push(cur);
-      cur = '';
+    if (quote === 'single' || (quote === 'ansi' && ch !== '\\')) {
+      kinds.push(ch === "'" ? 'delim' : 'single');
+      if (ch === "'") quote = null;
+    } else if (ch === '\\' && i + 1 < line.length) {
+      kinds.push('delim', line[i + 1] === '\n' ? 'delim' : 'escaped');
       i += 1;
-      continue;
+    } else if (quote === 'double') {
+      kinds.push(ch === '"' ? 'delim' : 'double');
+      if (ch === '"') quote = null;
+    } else if (ch === "'" || ch === '"') {
+      kinds.push('delim');
+      quote = ch === "'" ? 'single' : 'double';
+    } else if (ch === '$' && line[i + 1] === "'") {
+      kinds.push('delim', 'delim');
+      quote = 'ansi';
+      i += 1;
+    } else {
+      kinds.push('syntax');
     }
-    if (ch === ';' || ch === '|' || ch === '&' || ch === '\n') {
-      out.push(cur);
-      cur = '';
-      continue;
+  }
+  return kinds;
+}
+
+/** Splits on shell separators outside quotes and escapes; each piece is one command. */
+function splitCommands(line: string): string[] {
+  const kinds = quoting(line);
+  const out: string[] = [];
+  let cur = '';
+  for (let i = 0; i < line.length; i += 1) {
+    const ch = line[i]!;
+    if (kinds[i] === 'syntax') {
+      const two = line.slice(i, i + 2);
+      if (two === '&&' || two === '||') {
+        out.push(cur);
+        cur = '';
+        i += 1;
+        continue;
+      }
+      if (ch === ';' || ch === '|' || ch === '&' || ch === '\n') {
+        out.push(cur);
+        cur = '';
+        continue;
+      }
     }
     cur += ch;
   }
@@ -57,72 +88,82 @@ function splitCommands(line: string): string[] {
   return out.map((s) => s.trim()).filter(Boolean);
 }
 
-/** Whitespace tokens with surrounding quotes removed; a quoted string stays one token. */
+/** Whitespace tokens with quotes and escaping backslashes removed; a quoted string stays one token. */
 function tokenize(segment: string): string[] {
+  const kinds = quoting(segment);
   const tokens: string[] = [];
   let cur = '';
-  let quote: '"' | "'" | null = null;
   let had = false;
-  for (const ch of segment) {
-    if (quote) {
-      if (ch === quote) quote = null;
-      else cur += ch;
-      had = true;
-      continue;
-    }
-    if (ch === '"' || ch === "'") {
-      quote = ch;
-      had = true;
-      continue;
-    }
-    if (/\s/.test(ch)) {
+  for (let i = 0; i < segment.length; i += 1) {
+    const ch = segment[i]!;
+    if (kinds[i] === 'syntax' && /\s/.test(ch)) {
       if (had) tokens.push(cur);
       cur = '';
       had = false;
       continue;
     }
-    cur += ch;
+    if (kinds[i] !== 'delim') cur += ch;
     had = true;
   }
   if (had) tokens.push(cur);
   return tokens;
 }
 
-/** Pulls `$(...)` and backtick bodies out of a line, returning them plus the line with them blanked. */
-function extractSubshells(line: string): { outer: string; inner: string[] } {
+/** True when a `$(`, `<(` or `>(` subshell opens at `i`. */
+const opensSubshell = (line: string, i: number): boolean => line[i + 1] === '(' && '$<>'.includes(line[i] ?? ' ');
+
+/**
+ * Pulls `$(...)`, `<(...)`, `>(...)` and backtick bodies out of a line, returning them plus the line
+ * with them blanked. Openers that are quoted text or escaped are not subshells. `unclosed` is true
+ * when one never closes: its body then runs to the end of the line.
+ */
+function extractSubshells(line: string): { outer: string; inner: string[]; unclosed: boolean } {
+  const kinds = quoting(line);
+  // the shell still expands subshells inside double quotes
+  const live = (j: number) => kinds[j] === 'syntax' || kinds[j] === 'double';
   const inner: string[] = [];
   let outer = '';
+  let unclosed = false;
   let i = 0;
   while (i < line.length) {
-    if (line.startsWith('$(', i)) {
+    if (live(i) && opensSubshell(line, i)) {
       let depth = 1;
       let j = i + 2;
       while (j < line.length && depth > 0) {
-        if (line.startsWith('$(', j)) depth += 1;
-        else if (line[j] === ')') depth -= 1;
+        if (live(j) && opensSubshell(line, j)) depth += 1;
+        else if (live(j) && line[j] === ')') depth -= 1;
         j += 1;
       }
-      inner.push(line.slice(i + 2, j - 1));
+      if (depth > 0) unclosed = true;
+      inner.push(line.slice(i + 2, depth > 0 ? j : j - 1));
       outer += ' ';
       i = j;
       continue;
     }
-    if (line[i] === '`') {
-      const j = line.indexOf('`', i + 1);
-      const end = j === -1 ? line.length : j;
-      inner.push(line.slice(i + 1, end));
+    if (live(i) && line[i] === '`') {
+      let j = i + 1;
+      while (j < line.length && !(live(j) && line[j] === '`')) j += 1;
+      if (j === line.length) unclosed = true;
+      inner.push(line.slice(i + 1, j));
       outer += ' ';
-      i = end + 1;
+      i = j + 1;
       continue;
     }
     outer += line[i];
     i += 1;
   }
-  return { outer, inner };
+  return { outer, inner, unclosed };
+}
+
+/** True when a subshell anywhere in the line, nested ones included, never closes. */
+export function hasUnclosedSubshell(line: string, depth = 0): boolean {
+  if (depth > 4) return false;
+  const { inner, unclosed } = extractSubshells(line);
+  return unclosed || inner.some((s) => hasUnclosedSubshell(s, depth + 1));
 }
 
 /** Every command in the line, including those nested in subshells and `sh -c` strings, as tokens. */
-function commands(line: string, depth = 0): string[][] {
+export function commands(line: string, depth = 0): string[][] {
   if (depth > 4) return [];
   const { outer, inner } = extractSubshells(line);
   const result: string[][] = inner.flatMap((s) => commands(s, depth + 1));
@@ -139,7 +180,7 @@ function commands(line: string, depth = 0): string[][] {
 }
 
 /** Drops env assignments and wrappers so the real program is first; lowercases its name. */
-function normalize(tokens: string[]): string[] {
+export function normalize(tokens: string[]): string[] {
   let i = 0;
   while (i < tokens.length && (/^[A-Za-z_][A-Za-z0-9_]*=/.test(tokens[i]!) || WRAPPERS.has(basename(tokens[i]!).toLowerCase()))) {
     i += 1;
@@ -150,7 +191,7 @@ function normalize(tokens: string[]): string[] {
 }
 
 /** Skips git's global options (`-c k=v`, `-C dir`, `--git-dir=…`) so the subcommand comes first. */
-function gitSubcommand(tokens: string[]): { sub: string | undefined; rest: string[] } {
+export function gitSubcommand(tokens: string[]): { sub: string | undefined; rest: string[] } {
   let i = 1;
   while (i < tokens.length && tokens[i]!.startsWith('-')) {
     i += tokens[i] === '-c' || tokens[i] === '-C' ? 2 : 1;
@@ -235,7 +276,7 @@ export function destructiveSteps(command: string): DestructiveStep[] {
   return steps;
 }
 
-function isUnder(path: string, root: string): boolean {
+export function isUnder(path: string, root: string): boolean {
   const rel = relative(root, path);
   return rel === '' || (!rel.startsWith('..') && !isAbsolute(rel));
 }
@@ -248,13 +289,20 @@ function isUnder(path: string, root: string): boolean {
  */
 const PROGRAM_LIKE = /[{}()^|\\]/;
 
+/** Replaces a leading `~`, `$HOME` or `${HOME}` with the home directory, as the shell would. */
+export function expandHome(path: string, home: string = homedir()): string {
+  if (path === '~' || path.startsWith('~/')) return home + path.slice(1);
+  if (path.startsWith('${HOME}')) return home + path.slice(7);
+  if (path.startsWith('$HOME')) return home + path.slice(5);
+  return path;
+}
+
 /** Resolves a token that looks like a path to an absolute one, or null when it is not a path. */
-function pathOf(token: string, cwd: string, exists: (p: string) => boolean = existsSync): string | null {
+export function pathOf(token: string, cwd: string, exists: (p: string) => boolean = existsSync, home: string = homedir()): string | null {
   let t = token;
   const eq = t.indexOf('=');
   if (t.startsWith('-') && eq !== -1) t = t.slice(eq + 1);
-  if (t === '~' || t.startsWith('~/')) t = homedir() + t.slice(1);
-  if (t.startsWith('$HOME')) t = homedir() + t.slice(5);
+  t = expandHome(t, home);
   // a real file wins over the shape of the text: a path may legitimately contain brackets
   if (PROGRAM_LIKE.test(t) && !exists(t)) return null;
   if (isAbsolute(t)) return t;
@@ -303,6 +351,8 @@ export function classifyToolUse(
 
   if (toolName === 'Bash' && typeof input.command === 'string') {
     const command = input.command;
+    // what such a line runs cannot be read from its text, so only this exact line can be allowed
+    if (hasUnclosedSubshell(command)) return { outcome: 'ask', reason: 'destructive-git', summary: command, patternKey: `Bash ${command}` };
     const all = commands(command);
     for (const tokens of all) {
       const key = destructiveKey(normalize(tokens));

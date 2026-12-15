@@ -1,10 +1,14 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { mkdir, mkdtemp, readFile, realpath, rm, utimes, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { mkdir, mkdtemp, readdir, readFile, realpath, rm, utimes, writeFile } from 'node:fs/promises';
+import { existsSync } from 'node:fs';
+import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { Agent, PendingQuestion } from '@relay/shared';
-import { RelayEngine } from '../../src/relay-engine';
+import { DEFAULT_CLEANUP_DIR, RelayEngine } from '../../src/relay-engine';
+import { classifyCleanupToolUse } from '../../src/approvals/cleanup-rules';
+import { ApprovalQueue } from '../../src/approvals/approval-queue';
+import { cleanupPrompt } from '../../src/agents/agent-prompt';
 import type { AgentMessage } from '../../src/runner/agent-client';
 import { JiraClient } from '../../src/jira/jira-client';
 import type { GhClient, PrData, PrRef } from '../../src/pr/gh-client';
@@ -62,7 +66,7 @@ describe('agent lifecycle', () => {
     await rm(root, { recursive: true, force: true });
   });
 
-  async function start(opts: { agentPrPollMs?: number; fresh?: boolean; origin?: string; branchGone?: boolean; clones?: Record<string, string> } = {}) {
+  async function start(opts: { agentPrPollMs?: number; fresh?: boolean; origin?: string; branchGone?: boolean; clones?: Record<string, string>; cleanupDir?: string } = {}) {
     if (opts.fresh !== false) {
       root = await realpath(await mkdtemp(join(tmpdir(), 'relay-agents-')));
       repo = join(root, 'repo');
@@ -95,6 +99,7 @@ describe('agent lifecycle', () => {
         removeWorktree,
       },
       agentPrPollMs: opts.agentPrPollMs,
+      cleanupDir: opts.cleanupDir ?? join(root, 'cleanup'),
     });
     return engine;
   }
@@ -125,9 +130,9 @@ describe('agent lifecycle', () => {
   }
 
 
-  async function restart() {
+  async function restart(opts: { cleanupDir?: string } = {}) {
     await engine!.close();
-    return start({ fresh: false });
+    return start({ fresh: false, ...opts });
   }
 
   it('refuses to launch until a repo is chosen, without creating an agent', async () => {
@@ -459,6 +464,17 @@ describe('agent lifecycle', () => {
     expect(removeWorktree).toHaveBeenLastCalledWith(agent.cwd);
   });
 
+  it('treats a worktree already gone from disk as deleted', async () => {
+    await start();
+    engine!.setAgentRepo(repo);
+    const agent = await launch();
+    await engine!.retireAgent(agent.id);
+    await rm(agent.cwd!, { recursive: true });
+    await engine!.deleteAgentWorktree(agent.id);
+    expect(removeWorktree).not.toHaveBeenCalled();
+    expect(engine!.agents()[0]!.cwd).toBeNull();
+  });
+
   it('retiring an agent that asks you interrupts its run and drops its waits; it stays retired', async () => {
     await start();
     engine!.setAgentRepo(repo);
@@ -670,5 +686,162 @@ describe('agent lifecycle', () => {
     expect(await engine!.issues()).toMatchObject({ issues: [], error: expect.stringContaining('Jira no responde') });
     jiraRun = async () => JSON.stringify([{ key: 'FCT-1', fields: { summary: 'S', status: { name: 'X' } } }]);
     expect((await engine!.issues()).issues.map((i) => i.key)).toEqual(['FCT-1']);
+  });
+
+  describe('cleanup agent', () => {
+    /** What the session's permission check answers, or `pending` when it shows a card instead. */
+    const verdict = (input: Record<string, unknown>) =>
+      Promise.race([
+        client.askTool('Read', input).then((o) => o.behavior),
+        new Promise<'pending'>((r) => setTimeout(() => r('pending'), 1_000)),
+      ]);
+
+    it('launches a cleanup agent in its own empty folder', async () => {
+      await start();
+      const agent = await launchWith(() => engine!.launchCleanupAgent(), 's-clean');
+      expect(agent).toMatchObject({ key: 'Limpieza', title: 'Liberar espacio', task: { kind: 'cleanup' }, state: 'working', sessionId: 's-clean' });
+      expect(agent.cwd).toBe(join(root, 'cleanup', agent.id));
+      expect(await readdir(agent.cwd!)).toEqual([]);
+      expect(worktreeArgs).toEqual([]);
+      expect(client.lastOpts).toMatchObject({ sessionId: null, cwd: agent.cwd });
+      expect(client.received[0]?.text).toBe(cleanupPrompt([]));
+    });
+
+    it('the session gets the cleanup rules', async () => {
+      await start();
+      await launchWith(() => engine!.launchCleanupAgent(), 's-clean');
+      expect(await verdict({ file_path: '~/.ssh/x' })).toBe('deny');
+    });
+
+    it('reopens a live cleanup agent instead of launching another', async () => {
+      await start();
+      const agent = await launchWith(() => engine!.launchCleanupAgent(), 's-clean');
+      const again = async (state: string) => {
+        expect(engine!.agents()[0]!.state).toBe(state);
+        const starts = client.starts.length;
+        expect((await engine!.launchCleanupAgent()).id).toBe(agent.id);
+        expect(client.starts).toHaveLength(starts);
+      };
+      await again('working');
+      void client.askTool('AskUserQuestion', ASK);
+      await until(() => engine!.agents()[0]!.state === 'needs-you', 'needs-you');
+      await again('needs-you');
+      await restart();
+      await again('interrupted');
+      expect(engine!.agents()).toHaveLength(1);
+    });
+
+    it('reopens a stuck cleanup agent instead of launching another', async () => {
+      await start();
+      const agent = await launchWith(() => engine!.launchCleanupAgent(), 's-clean');
+      client.result('boom');
+      await until(() => engine!.agents()[0]!.state === 'stuck', 'stuck');
+      expect((await engine!.launchCleanupAgent()).id).toBe(agent.id);
+      expect(client.starts).toHaveLength(1);
+      expect(engine!.agents()).toHaveLength(1);
+    });
+
+    it('a finished cleanup agent is retired and replaced', async () => {
+      await start();
+      const first = await launchWith(() => engine!.launchCleanupAgent(), 's-clean');
+      client.assistant('m1', 'He liberado 3 GB.');
+      client.result();
+      await until(() => engine!.agents()[0]!.state === 'done', 'done');
+      const second = await launchWith(() => engine!.launchCleanupAgent(), 's-clean-2');
+      expect(second.id).not.toBe(first.id);
+      expect(engine!.agents().find((a) => a.id === first.id)!.state).toBe('retired');
+      expect(existsSync(first.cwd!)).toBe(false);
+      expect(existsSync(second.cwd!)).toBe(true);
+    });
+
+    it('two launches at once after a finished cleanup agent start one new agent', async () => {
+      await start();
+      const first = await launchWith(() => engine!.launchCleanupAgent(), 's-clean');
+      client.assistant('m1', 'He liberado 3 GB.');
+      client.result();
+      await until(() => engine!.agents()[0]!.state === 'done', 'done');
+      const before = client.starts.length;
+      const launching = Promise.all([engine!.launchCleanupAgent(), engine!.launchCleanupAgent()]);
+      await until(() => client.starts.length > before, 'the session to start');
+      await new Promise((r) => setTimeout(r, 200));
+      expect(client.starts).toHaveLength(before + 1);
+      client.init('s-clean-2');
+      const [a, b] = await launching;
+      expect(a.id).toBe(b.id);
+      expect(a.id).not.toBe(first.id);
+      expect(engine!.agents().filter((x) => x.task.kind === 'cleanup' && x.state !== 'retired')).toHaveLength(1);
+    });
+
+    it('a cleanup agent keeps its rules after a restart', async () => {
+      await start();
+      const agent = await launchWith(() => engine!.launchCleanupAgent(), 's-clean');
+      await transcript('s-clean', agent.cwd!);
+      await restart();
+      await engine!.resumeAgent(agent.id);
+      await until(() => client.received.length > 0, 'the session to resume');
+      expect(client.starts[0]).toMatchObject({ sessionId: 's-clean' });
+      expect(await verdict({ file_path: '~/.ssh/x' })).toBe('deny');
+    });
+
+    it('retiring a cleanup agent removes its folder', async () => {
+      await start();
+      const agent = await launchWith(() => engine!.launchCleanupAgent(), 's-clean');
+      await engine!.retireAgent(agent.id);
+      expect(existsSync(agent.cwd!)).toBe(false);
+      expect(removeWorktree).not.toHaveBeenCalled();
+    });
+
+    it('keeps its default folder outside every folder the cleanup rules protect', () => {
+      expect(classifyCleanupToolUse('Read', { file_path: join(DEFAULT_CLEANUP_DIR, 'a1', 'x') }, DEFAULT_CLEANUP_DIR, homedir()).outcome).not.toBe('deny');
+    });
+
+    it('leaves a folder outside its cleanup folder on disk when retired', async () => {
+      await start();
+      const agent = await launchWith(() => engine!.launchCleanupAgent(), 's-clean');
+      await restart({ cleanupDir: join(root, 'elsewhere') });
+      await engine!.retireAgent(agent.id);
+      expect(existsSync(agent.cwd!)).toBe(true);
+    });
+
+    it('leaves out retired worktrees that are gone from disk', async () => {
+      await start();
+      engine!.setAgentRepo(repo);
+      const gone = await launch('s-a', 'FCT-1');
+      await engine!.retireAgent(gone.id);
+      await rm(gone.cwd!, { recursive: true });
+      await launchWith(() => engine!.launchCleanupAgent(), 's-clean');
+      expect(client.received.at(-1)?.text).toBe(cleanupPrompt([]));
+    });
+
+    it('leaves out the worktrees of factorial', async () => {
+      await start();
+      vi.stubEnv('HOME', root);
+      try {
+        const factorial = join(root, 'code', 'factorial');
+        await mkdir(join(factorial, '.git'), { recursive: true });
+        engine!.setAgentRepo(factorial);
+        const agent = await launch('s-a', 'FCT-1');
+        expect(agent.cwd!.startsWith(join(root, 'code', 'factorial-worktrees'))).toBe(true);
+        await engine!.retireAgent(agent.id);
+        await launchWith(() => engine!.launchCleanupAgent(), 's-clean');
+        expect(client.received.at(-1)?.text).toBe(cleanupPrompt([]));
+      } finally {
+        vi.unstubAllEnvs();
+      }
+    });
+
+    it('tells the cleanup agent the worktrees of retired agents, and only those', async () => {
+      await start();
+      engine!.setAgentRepo(repo);
+      const retired = await launch('s-a', 'FCT-1');
+      const live = await launch('s-b', 'FCT-2');
+      await engine!.retireAgent(retired.id);
+      const rules = vi.spyOn(ApprovalQueue.prototype, 'useCleanupRules');
+      await launchWith(() => engine!.launchCleanupAgent(), 's-clean');
+      expect(client.received.at(-1)?.text).toBe(cleanupPrompt([retired.cwd!]));
+      expect(rules).toHaveBeenCalledWith('s-clean', [retired.cwd!]);
+      rules.mockRestore();
+      expect(client.received.at(-1)?.text).not.toContain(live.cwd!);
+    });
   });
 });

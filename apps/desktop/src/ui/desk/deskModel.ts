@@ -1,14 +1,14 @@
 import { clockTime } from '@relay/shared';
-import type { Agent, AgentWait, DeskPr, MeetingsState, PendingApproval, PrDeskState, SessionSummary } from '@relay/shared';
+import type { Agent, AgentWait, DeskPr, DiskSpace, MeetingsState, PendingApproval, PrDeskState, SessionSummary } from '@relay/shared';
 import { AGENT_STATE, agentCiFailed } from '../agentStates';
-import { sessionApprovals, mySessions } from '../officeData';
+import { cleanupLabel, sessionApprovals, mySessions } from '../officeData';
 import { roomState } from '../roomState';
 import { SESSION_ACTIVITY, type SessionActivity } from '../SessionList';
 
 export type Glow = 'waits' | 'failed' | 'running' | 'working' | 'review' | 'done' | 'idle' | 'warning';
 export type SkyPhase = 'day' | 'dusk' | 'night';
 export type DeskPanel = 'calendar' | 'prs' | 'inbox' | 'agents' | 'sessions' | 'launch';
-export type DeskTarget = { kind: 'agent'; id: string } | { kind: 'session'; id: string } | { kind: 'panel'; panel: DeskPanel };
+export type DeskTarget = { kind: 'agent'; id: string } | { kind: 'session'; id: string } | { kind: 'panel'; panel: DeskPanel } | { kind: 'cleanup' };
 export interface DeskItem {
   id: string; label: string; glow: Glow; ciRed: boolean; focused: boolean;
   /** What is written on the object, when that is not its label. */
@@ -20,11 +20,12 @@ export interface DeskModel {
   mechs: { shown: DeskItem[]; more: number };
   sessions: { shown: DeskItem[]; more: number };
   inbox: { notes: number; count: number; label: string };
+  bin: { glow: Glow; label: string };
   sky: SkyPhase;
 }
 export interface DeskInput {
   meetings: MeetingsState | null; prs: PrDeskState | null; approvals: PendingApproval[]; sessions: SessionSummary[];
-  agents: Agent[]; waits: AgentWait[]; focusedId: string | null; activityOf: (id: string) => SessionActivity | null; now: Date;
+  agents: Agent[]; waits: AgentWait[]; focusedId: string | null; activityOf: (id: string) => SessionActivity | null; disk: DiskSpace | null; now: Date;
 }
 
 export const CAPACITY = { mechs: 6, prs: 6, sessions: 6, notes: 5 } as const;
@@ -118,6 +119,7 @@ export function deskModel(input: DeskInput): DeskModel {
       notes: Math.min(count, CAPACITY.notes),
       label: count === 0 ? 'Bandeja: nada pendiente' : `Bandeja: ${count} pendiente${count === 1 ? '' : 's'}`,
     },
+    bin: { glow: input.disk?.low ? 'waits' : 'idle', label: cleanupLabel(input.disk) },
     sky: skyPhase(now),
   };
 }
@@ -129,7 +131,7 @@ export function skyPhase(now: Date): SkyPhase {
   return (h >= 6 && h < 8) || (h >= 19 && h < 21) ? 'dusk' : 'night';
 }
 
-/** One accessible hit target per drawn object, in reading order: calendar, prs, mechs, mechs-more, dock, sessions, sessions-more, inbox. */
+/** One accessible hit target per drawn object, in reading order: calendar, prs, mechs, mechs-more, dock, sessions, sessions-more, inbox, bin. */
 export function deskTargets(model: DeskModel): { key: string; label: string; target: DeskTarget }[] {
   const panel = (p: DeskPanel): DeskTarget => ({ kind: 'panel', panel: p });
   return [
@@ -141,5 +143,6 @@ export function deskTargets(model: DeskModel): { key: string; label: string; tar
     ...model.sessions.shown.map((s) => ({ key: `session:${s.id}`, label: s.label, target: { kind: 'session', id: s.id } as DeskTarget })),
     ...(model.sessions.more > 0 ? [{ key: 'sessions-more', label: `${model.sessions.more} sesiones más`, target: panel('sessions') }] : []),
     { key: 'inbox', label: model.inbox.label, target: panel('inbox') },
+    { key: 'bin', label: model.bin.label, target: { kind: 'cleanup' } },
   ];
 }

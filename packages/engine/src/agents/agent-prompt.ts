@@ -60,3 +60,42 @@ export function briefPrompt(text: string): string {
     'Si no sabes cómo seguir, pregúntame con la herramienta de preguntas (AskUserQuestion) en lugar de suponer.',
   ].join('\n');
 }
+
+/** The first message of the cleanup agent: measure, propose, delete only what is approved; `retiredWorktrees` are the only worktrees it may remove. */
+export function cleanupPrompt(retiredWorktrees: string[]): string {
+  return [
+    'Tu encargo: liberar espacio en el disco de este Mac.',
+    '',
+    'Primero mide, sin borrar nada: cachés de npm y pnpm, Docker, simuladores de iOS sin usar, worktrees de Relay de',
+    'agentes retirados y lo que encuentres. Mide carpetas concretas por ruta absoluta, por ejemplo',
+    '`du -sh ~/Library/Caches/* ~/.npm ~/.pnpm-store ~/Library/Developer/* 2>/dev/null | sort -h`, `docker system df`',
+    'y `xcrun simctl list devices`. Nunca midas `~` ni `~/Library` enteros, y no hagas `cd` a carpetas de tu usuario.',
+    '',
+    'Entrégame una lista con lo que ocupa cada cosa y lo que liberaría borrarla.',
+    'Termina la lista con la pregunta «¿Qué quieres que borre?» como última línea de tu mensaje, y espera mi respuesta.',
+    'Luego borra solo lo que apruebe, cada borrado en un comando aparte y en su forma más sencilla: un `rm -rf` por ruta absoluta',
+    '(por ejemplo `rm -rf ~/Library/Caches/<carpeta>`), sin `cd`, variables, `sudo` ni `xargs`, o el comando de limpieza de la',
+    'propia herramienta: `docker system prune -af`, `pnpm store prune`, `npm cache clean --force`, `brew cleanup -s`,',
+    '`xcrun simctl delete unavailable`.',
+    'Borra con `rm -rf` solo dentro de `~/Library/Caches`, `~/Library/Developer`, `~/Library/Logs`, `~/.npm`, `~/.pnpm-store`,',
+    '`~/.cache`, `~/.yarn/cache` o `~/Library/pnpm/store`, cada cosa con su ruta: nunca una de esas carpetas entera ni todo',
+    'su contenido con `*`. Cualquier otra cosa propónmela:',
+    'necesitará mi aprobación.',
+    '',
+    ...(retiredWorktrees.length > 0
+      ? [
+          'Worktrees de Relay de agentes retirados de la mesa; son los únicos worktrees que puedes proponer:',
+          ...retiredWorktrees.map((p) => `- ${p}`),
+          'Bórralos con `git -C <ruta> worktree remove <ruta>`, sin `--force`: si git se niega porque hay cambios sin',
+          'guardar, déjalo y dímelo.',
+        ]
+      : ['No hay worktrees de agentes retirados: no propongas borrar ningún worktree.']),
+    '',
+    'Nunca toques documentos ni archivos personales (Documentos, Escritorio, Descargas, fotos, música, vídeos),',
+    '`~/Library/Application Support`, claves ni credenciales (SSH, GPG, el llavero, las sesiones de Claude), ni nada de',
+    'factorial. No las nombres en ningún comando: Relay los deniega.',
+    '',
+    'Al terminar, dime cuánto has liberado en total; ese informe final no termina en pregunta.',
+    'Si no sabes cómo seguir, pregúntame con la herramienta de preguntas (AskUserQuestion) en lugar de suponer.',
+  ].join('\n');
+}

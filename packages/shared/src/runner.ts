@@ -14,7 +14,7 @@ export interface LiveEntry extends TranscriptEntry {
   notice?: string;
 }
 
-export type ApprovalReason = 'destructive-git' | 'outside-cwd' | 'blocked-path';
+export type ApprovalReason = 'destructive-git' | 'outside-cwd' | 'blocked-path' | 'cleanup';
 
 export interface PendingApproval {
   id: string;
@@ -26,6 +26,8 @@ export interface PendingApproval {
   reason: ApprovalReason;
   cwd: string;
   createdAt: string;
+  /** Answers only this call: the card offers no "allow this kind". */
+  once?: boolean;
 }
 
 /** An `AskUserQuestion` call from the agent, waiting for the user's answers. */

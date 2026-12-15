@@ -17,7 +17,7 @@ are your own Claude Code sessions, and the tray is the inbox of questions and pe
 on you. An object's light is its state: amber needs you, red failed, blue is working, green is
 done. On a pull request's folder, a slow amber blink is CI still running. Click an object, or reach
 it with the keyboard, to open its panel beside the desk; a robot or a monitor opens its
-conversation.
+conversation. The bin launches an agent that frees disk space, and blinks amber under 20 GB free.
 
 **Vista lista**, in the desk's top-left corner, shows the same day as cards, in the rooms described
 below, and **Mesa** brings the desk back. Each panel of the desk holds the cards of its room, so

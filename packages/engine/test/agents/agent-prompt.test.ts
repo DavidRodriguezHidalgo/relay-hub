@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { agentBranch, agentPrompt, briefPrompt, prFixPrompt } from '../../src/agents/agent-prompt';
+import { agentBranch, agentPrompt, briefPrompt, cleanupPrompt, prFixPrompt } from '../../src/agents/agent-prompt';
+import { knownCleanupForm } from '../../src/approvals/cleanup-rules';
 
 const issue = { key: 'FCT-12', summary: 'Arreglar el PO', status: 'To Do', url: 'u', description: 'El PO falla al guardar.' };
 
@@ -47,5 +48,51 @@ describe('briefPrompt', () => {
 describe('agentBranch', () => {
   it('names the branch after the key and the agent', () => {
     expect(agentBranch('FCT-12', 'abcdef123456')).toBe('agent/fct-12-abcdef');
+  });
+});
+
+describe('cleanupPrompt', () => {
+  const p = cleanupPrompt(['/r-worktrees/agent-fct-1-abc']);
+
+  it('measures first, lists the usual suspects, deletes only what is approved and ends with the total', () => {
+    expect(p).toMatch(/[Pp]rimero mide.*sin borrar/s);
+    for (const s of ['npm', 'pnpm', 'Docker', 'simuladores', 'worktrees de Relay', 'solo lo que apruebe', 'cuánto has liberado']) {
+      expect(p).toContain(s);
+    }
+  });
+
+  it('never touches documents, Application Support, keys or factorial', () => {
+    for (const s of ['documentos', '~/Library/Application Support', 'claves', 'factorial']) expect(p).toContain(s);
+    expect(p).toMatch(/[Nn]unca toques/);
+  });
+
+  it('measures named folders by absolute path, never the whole home or Library, and never cds', () => {
+    expect(p).toContain('du -sh ~/Library/Caches/* ~/.npm ~/.pnpm-store ~/Library/Developer/* 2>/dev/null | sort -h');
+    expect(p).toMatch(/[Nn]unca midas `~` ni `~\/Library` enteros/);
+    expect(p).toMatch(/[Nn]o hagas `cd`/);
+  });
+
+  it('removes only the worktrees of retired agents it is given, without --force', () => {
+    expect(p).toContain('/r-worktrees/agent-fct-1-abc');
+    expect(p).toContain('git -C <ruta> worktree remove <ruta>');
+    expect(p).toMatch(/sin `--force`/);
+    expect(cleanupPrompt([])).toMatch(/[Nn]o hay worktrees de agentes retirados/);
+  });
+
+  it('ends the proposal with a question, so the agent waits for the choice, and the final report without one', () => {
+    expect(p).toContain('Termina la lista con la pregunta «¿Qué quieres que borre?»');
+    expect(p).toMatch(/[Ii]nforme final.*no termina en pregunta/s);
+  });
+
+  it('asks for deletes in the plain forms the cleanup rules recognise', () => {
+    expect(p).toMatch(/un `rm -rf` por ruta absoluta.*sin `cd`/s);
+    expect(p).toMatch(/Borra con `rm -rf` solo dentro de `~\/Library\/Caches`.*`~\/\.npm`.*Cualquier otra cosa.*mi aprobación/s);
+    expect(p).not.toContain('--volumes');
+    expect(p).not.toContain('temporal del sistema');
+    expect(p).toContain('nunca una de esas carpetas entera');
+    for (const c of ['docker system prune -af', 'pnpm store prune', 'npm cache clean --force', 'brew cleanup -s', 'xcrun simctl delete unavailable']) {
+      expect(p).toContain(`\`${c}\``);
+      expect(knownCleanupForm(c)).toBe(true);
+    }
   });
 });

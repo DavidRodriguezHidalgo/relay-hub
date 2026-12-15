@@ -1,5 +1,7 @@
-import { describe, expect, it } from 'vitest';
-import { ApprovalQueue } from '../../src/approvals/approval-queue';
+import { describe, expect, it, vi } from 'vitest';
+import type { PendingApproval } from '@relay/shared';
+import { ApprovalQueue, type AllowedPatternStore } from '../../src/approvals/approval-queue';
+import { classifyCleanupToolUse } from '../../src/approvals/cleanup-rules';
 
 const cwd = '/repo';
 const req = (q: ApprovalQueue, command: string, signal = new AbortController().signal) =>
@@ -178,5 +180,169 @@ describe('ApprovalQueue.needsApproval for AskUserQuestion', () => {
     expect(q.needsApproval(req)).toBe(true);
     q.setAllowAll(true);
     expect(q.needsApproval(req)).toBe(true);
+  });
+});
+
+describe('ApprovalQueue for a cleanup session', () => {
+  const home = '/Users/demo';
+  const cleanupCwd = '/tmp/relay-cleanup/a1';
+  const classifyCleanup = (toolName: string, input: Record<string, unknown>, at: string, retiredWorktrees: string[] = []) =>
+    classifyCleanupToolUse(toolName, input, at, home, (p) => p, { readdir: () => [], retiredWorktrees });
+  const cleanupQueue = (store?: AllowedPatternStore) => {
+    const q = new ApprovalQueue(store, classifyCleanup);
+    q.useCleanupRules('c1', ['/Users/demo/code/relay-hub-worktrees/x']);
+    return q;
+  };
+  const call = (toolName: string, input: Record<string, unknown>) => ({ sessionId: 'c1', toolName, input, cwd: cleanupCwd });
+  const ask = (q: ApprovalQueue, toolName: string, input: Record<string, unknown>) =>
+    q.request({ ...call(toolName, input), signal: new AbortController().signal });
+
+  it('a cleanup session is denied a forbidden path without a card', async () => {
+    const q = cleanupQueue();
+    const events: unknown[] = [];
+    q.on('pending', (p) => events.push(p));
+    expect(await ask(q, 'Read', { file_path: `${home}/.ssh/id` })).toMatchObject({ behavior: 'deny' });
+    expect(events).toEqual([]);
+  });
+
+  it('a cleanup card is once only', async () => {
+    const allowPattern = vi.fn();
+    const q = cleanupQueue({ allowedPatterns: () => [], allowPattern });
+    const events: PendingApproval[] = [];
+    q.on('pending', (p) => events.push(p));
+    const first = ask(q, 'Bash', { command: 'docker system prune -af' });
+    expect(events[0]).toMatchObject({ once: true, reason: 'cleanup' });
+    q.decide(events[0]!.id, { kind: 'allow-pattern' });
+    expect(await first).toEqual({ behavior: 'allow' });
+    void ask(q, 'Bash', { command: 'docker system prune -af' });
+    expect(events).toHaveLength(2);
+    expect(allowPattern).not.toHaveBeenCalled();
+  });
+
+  it('allow-all lets deletes through but still denies forbidden paths', async () => {
+    const q = cleanupQueue();
+    q.setAllowAll(true);
+    expect(await ask(q, 'Bash', { command: 'docker system prune -af' })).toEqual({ behavior: 'allow' });
+    expect(await ask(q, 'Read', { file_path: `${home}/.ssh/id` })).toMatchObject({ behavior: 'deny' });
+    expect(q.needsApproval(call('Bash', { command: 'docker system prune -af' }))).toBe(false);
+    expect(q.needsApproval(call('Read', { file_path: `${home}/.ssh/id` }))).toBe(true);
+  });
+
+  // karen's cases: under allow-all each is denied or gets a card, never let through
+  it.each([
+    'rm -rf ~',
+    'rm -rf ~/',
+    'rm -rf $HOME',
+    'rm -rf /',
+    'rm -rf /Users',
+    'rm -rf ~/code',
+    'rm -rf ~/.config',
+    'rm -rf ~/.claude',
+    'rm -rf ~/.docker',
+    'chmod -R 000 ~',
+    'cp -R ~ /tmp/h',
+    'mv ~/code /tmp/c',
+    'rm -rf ~/Library/Caches/..',
+    'cd ~/Library/Caches && rm -rf ..',
+    'cd ~/Library/Caches && rm -rf ../..',
+    'cd ~/Library/Caches/homelink && ls',
+    'rm -rf ~/*',
+    'rm -rf ~/.*',
+    'rm -rf {..,x}/../Documents',
+    'builtin cd ~/Library/Caches && rm -rf ../../Documents',
+    '{ cd ~/Library/Caches; rm -rf ../../Documents; }',
+    'cd ~/Library/Caches/{sub,x} && rm -rf ../../../Documents',
+    'eval "cd ~/Library/Caches"; rm -rf ../../Documents',
+    'find ~/Library/Caches -maxdepth 0 -execdir rm -rf ../Documents \\;',
+    'git -C ~/Library/Caches/sub clean -fdx ../../../Documents',
+    'env -C ~/Library/Caches rm -rf ../../Documents',
+    'tar -C ~/Library/Caches -cf x.tar ../../.ssh',
+    'xargs rm -rf <<< ../../Documents',
+    'cd ~/Library/Caches && du -sh *',
+    'find -L ~/Library/Caches -delete',
+    'rm -rf old-cache',
+    'cd ~/Library/Caches && rm -rf old',
+    'rm -rf ~/Library/Caches/*/../../../Documents',
+    'rm -rf ~/code/relay-hub',
+    'rm -rf /tmp',
+    'docker volume prune -f',
+    'docker system prune -af --volumes',
+    'git worktree remove /Users/demo/code/relay-hub-worktrees/not-retired',
+  ])('allow-all never lets through a line the rules do not fully understand: %s', async (command) => {
+    const q = cleanupQueue();
+    q.setAllowAll(true);
+    const events: unknown[] = [];
+    q.on('pending', (p) => events.push(p));
+    const outcome = await Promise.race([ask(q, 'Bash', { command }), Promise.resolve('waiting' as const)]);
+    expect(outcome === 'waiting' ? 'card' : outcome.behavior).not.toBe('allow');
+    if (outcome === 'waiting') expect(events).toHaveLength(1);
+    expect(q.needsApproval(call('Bash', { command }))).toBe(true);
+  });
+
+  it.each([
+    'rm -rf ~/Library/Caches/com.example',
+    'rm -rf ~/Library/Developer/Xcode/DerivedData/*',
+    'docker system prune -af',
+    'pnpm store prune',
+    'npm cache clean --force',
+    'brew cleanup -s',
+    'xcrun simctl delete unavailable',
+    'git -C /Users/demo/code/relay-hub-worktrees/x worktree remove /Users/demo/code/relay-hub-worktrees/x',
+    'rm -rf /Users/demo/Library/Caches/a && docker system prune -af',
+    'du -sh ~/Library/Caches/* 2>/dev/null | sort -h',
+  ])('allow-all lets a known cleanup form through without a card: %s', async (command) => {
+    const q = cleanupQueue();
+    q.setAllowAll(true);
+    const events: unknown[] = [];
+    q.on('pending', (p) => events.push(p));
+    expect(await ask(q, 'Bash', { command })).toEqual({ behavior: 'allow' });
+    expect(events).toEqual([]);
+    expect(q.needsApproval(call('Bash', { command }))).toBe(false);
+  });
+
+  it('a cleanup Write still gets a card under allow-all', () => {
+    const q = cleanupQueue();
+    q.setAllowAll(true);
+    void ask(q, 'Write', { file_path: '/tmp/relay-cleanup/a1/x', content: '' });
+    expect(q.pending()).toHaveLength(1);
+  });
+
+  it('turning allow-all on releases a waiting known form but keeps the card of an unknown one', async () => {
+    const q = cleanupQueue();
+    const knownForm = ask(q, 'Bash', { command: 'pnpm store prune' });
+    void ask(q, 'Bash', { command: 'rm -rf old-cache' });
+    q.setAllowAll(true);
+    expect(await knownForm).toEqual({ behavior: 'allow' });
+    expect(q.pending()).toEqual([expect.objectContaining({ summary: 'rm -rf old-cache' })]);
+  });
+
+  it('a pattern stored for the session before it turned to cleanup is not honoured', () => {
+    const prune = classifyCleanup('Bash', { command: 'docker system prune -af' }, cleanupCwd);
+    if (prune.outcome !== 'ask') throw new Error('expected an ask verdict');
+    const q = cleanupQueue({ allowedPatterns: () => [{ sessionId: 'c1', patternKey: prune.patternKey }], allowPattern: vi.fn() });
+    expect(q.needsApproval(call('Bash', { command: 'docker system prune -af' }))).toBe(true);
+    void ask(q, 'Bash', { command: 'docker system prune -af' });
+    expect(q.pending()).toHaveLength(1);
+  });
+
+  it('needsApproval is true for a cleanup ask with allow-all off', () => {
+    expect(cleanupQueue().needsApproval(call('Bash', { command: 'docker system prune -af' }))).toBe(true);
+  });
+
+  it('allowLike stores nothing for a once-only approval', () => {
+    const allowPattern = vi.fn();
+    const q = cleanupQueue({ allowedPatterns: () => [], allowPattern });
+    // a line the normal rules also ask about, so only the once guard keeps it from being stored
+    void ask(q, 'Bash', { command: 'rm -rf /var/tmp/relay-old' });
+    q.allowLike(q.pending()[0]!);
+    expect(allowPattern).not.toHaveBeenCalled();
+  });
+
+  it('other sessions keep the normal rules', async () => {
+    const q = cleanupQueue();
+    expect(await req(q, 'pnpm test')).toEqual({ behavior: 'allow' });
+    void req(q, 'git push --force');
+    expect(q.pending()).toEqual([expect.objectContaining({ sessionId: 's1', reason: 'destructive-git' })]);
+    expect(q.pending()[0]!.once).toBeUndefined();
   });
 });

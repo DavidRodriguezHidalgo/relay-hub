@@ -120,6 +120,36 @@ test('a mech opens its agent\'s conversation, and «← Oficina» comes back to 
   await app.close();
 });
 
+test('the bin is on the desk and in «Vista lista», named by the free space', async () => {
+  const app = await launchWithFixtures(['no-prompt.jsonl']);
+  const page = await app.firstWindow();
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await expect(placed(page, 'Lanzar agente')).toBeVisible({ timeout: 15_000 });
+
+  // the window is told of a demo reading, so the name does not depend on the disk the test runs on
+  const disk = { freeBytes: 12.3 * 1024 ** 3, low: true };
+  await answerWithDemo(app, { [IPC.getDiskSpace]: disk }, { [IPC.diskSpace]: disk });
+  const name = 'Liberar espacio: 12,3 GB libres, poco espacio';
+  await expect(placed(page, name)).toBeVisible();
+
+  // a stub in place of the engine counts the presses and never starts an agent
+  await app.evaluate(({ ipcMain }, channel) => {
+    const stub = globalThis as { cleanupLaunches?: number };
+    stub.cleanupLaunches = 0;
+    ipcMain.removeHandler(channel);
+    ipcMain.handle(channel, () => {
+      stub.cleanupLaunches! += 1;
+      return new Promise(() => {});
+    });
+  }, IPC.launchCleanupAgent);
+  await placed(page, name).click();
+  await expect.poll(() => app.evaluate(() => (globalThis as { cleanupLaunches?: number }).cleanupLaunches)).toBe(1);
+
+  await page.getByRole('button', { name: 'Vista lista' }).click();
+  await expect(page.locator('.floor').getByRole('button', { name, exact: true })).toBeVisible();
+  await app.close();
+});
+
 test('«Vista lista» is still the view after the app starts again', async () => {
   const root = await mkdtemp(join(tmpdir(), 'relay-e2e-'));
   const app = await launchWithFixtures(['no-prompt.jsonl'], root);

@@ -41,6 +41,7 @@ export function registerEngineIpc(engine: RelayEngine): () => void {
     IPC.launchAgent,
     IPC.launchPrAgent,
     IPC.launchBriefAgent,
+    IPC.launchCleanupAgent,
     IPC.resumeAgent,
     IPC.answerAgentWait,
     IPC.retireAgent,
@@ -82,6 +83,7 @@ export function registerEngineIpc(engine: RelayEngine): () => void {
   handle(IPC.launchAgent, (issueKey: string, note: string | null) => engine.launchAgent(issueKey, note));
   handle(IPC.launchPrAgent, (repo: string, number: number) => engine.launchPrAgent(repo, number));
   handle(IPC.launchBriefAgent, (text: string) => engine.launchBriefAgent(text));
+  handle(IPC.launchCleanupAgent, () => engine.launchCleanupAgent());
   handle(IPC.resumeAgent, (agentId: string) => engine.resumeAgent(agentId));
   handle(IPC.answerAgentWait, (waitId: string, answer: Parameters<RelayEngine['answerAgentWait']>[1]) => engine.answerAgentWait(waitId, answer));
   handle(IPC.retireAgent, (agentId: string) => engine.retireAgent(agentId));

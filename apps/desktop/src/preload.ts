@@ -1,5 +1,5 @@
 import { contextBridge, ipcRenderer } from 'electron';
-import { IPC, type Agent, type AgentMessage, type AgentWait, type MeetingsState, type PrDeskState, type RelayApi, type RunnerEvent, type SessionSummary } from '@relay/shared';
+import { IPC, type Agent, type DiskSpace, type AgentMessage, type AgentWait, type MeetingsState, type PrDeskState, type RelayApi, type RunnerEvent, type SessionSummary } from '@relay/shared';
 
 function subscribe<T>(channel: string, listener: (payload: T) => void): () => void {
   const handler = (_e: unknown, payload: T) => listener(payload);
@@ -48,6 +48,9 @@ const api: RelayApi = {
   launchAgent: (issueKey, note) => ipcRenderer.invoke(IPC.launchAgent, issueKey, note),
   launchPrAgent: (repo, number) => ipcRenderer.invoke(IPC.launchPrAgent, repo, number),
   launchBriefAgent: (text) => ipcRenderer.invoke(IPC.launchBriefAgent, text),
+  launchCleanupAgent: () => ipcRenderer.invoke(IPC.launchCleanupAgent),
+  getDiskSpace: () => ipcRenderer.invoke(IPC.getDiskSpace),
+  onDiskSpace: (listener) => subscribe<DiskSpace | null>(IPC.diskSpace, listener),
   resumeAgent: (agentId) => ipcRenderer.invoke(IPC.resumeAgent, agentId),
   answerAgentWait: (waitId, answer) => ipcRenderer.invoke(IPC.answerAgentWait, waitId, answer),
   retireAgent: (agentId) => ipcRenderer.invoke(IPC.retireAgent, agentId),

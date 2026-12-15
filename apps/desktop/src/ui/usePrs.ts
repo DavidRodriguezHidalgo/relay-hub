@@ -1,23 +1,8 @@
-import { useEffect, useState } from 'react';
-import type { PrDeskState } from '@relay/shared';
+import type { PrDeskState, RelayApi } from '@relay/shared';
+import { usePushed } from './usePushed';
+
+const read = () => window.relay.prs();
+const subscribe: RelayApi['onPrsChanged'] = (listener) => window.relay.onPrsChanged(listener);
 
 /** The PRs that need you, from the main process: null until the first answer arrives. */
-export function usePrs(): PrDeskState | null {
-  const [state, setState] = useState<PrDeskState | null>(null);
-  useEffect(() => {
-    // a change that lands before the snapshot is newer than it, so the snapshot must not replace it
-    let changed = false;
-    const stop = window.relay.onPrsChanged((s) => {
-      changed = true;
-      setState(s);
-    });
-    void window.relay.prs().then(
-      (s) => {
-        if (!changed) setState(s);
-      },
-      () => undefined,
-    );
-    return stop;
-  }, []);
-  return state;
-}
+export const usePrs = (): PrDeskState | null => usePushed(read, subscribe);

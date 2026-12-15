@@ -70,6 +70,9 @@ describe('App', () => {
       launchAgent: vi.fn(),
       launchPrAgent: vi.fn(),
       launchBriefAgent: vi.fn(),
+      launchCleanupAgent: vi.fn(),
+      getDiskSpace: vi.fn().mockResolvedValue(null),
+      onDiskSpace: vi.fn(() => () => undefined),
       resumeAgent: vi.fn(),
       answerAgentWait: vi.fn(),
       retireAgent: vi.fn(),
@@ -91,6 +94,16 @@ describe('App', () => {
     expect(screen.getByRole('heading', { name: /Tu mesa/ })).toBeInTheDocument();
     expect(screen.getByText('Nada pendiente')).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: /Zona de agentes/ })).toBeInTheDocument();
+  });
+
+  it('names the bin by the free space the app last read, and by each reading after it', async () => {
+    const GB = 1024 ** 3;
+    relay.getDiskSpace.mockResolvedValue({ freeBytes: 80 * GB, low: false });
+    render(<App />);
+    expect(await screen.findByRole('button', { name: 'Liberar espacio: 80,0 GB libres' })).toBeInTheDocument();
+    const push = relay.onDiskSpace.mock.calls[0]![0] as Parameters<RelayApi['onDiskSpace']>[0];
+    act(() => push({ freeBytes: 12.3 * GB, low: true }));
+    expect(screen.getByRole('button', { name: 'Liberar espacio: 12,3 GB libres, poco espacio' })).toBeInTheDocument();
   });
 
   it('gives the window a strip to drag it by', async () => {

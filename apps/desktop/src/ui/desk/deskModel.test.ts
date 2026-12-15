@@ -15,7 +15,7 @@ const session = (id: string, over: Partial<SessionSummary> = {}) =>
 const meetings = (over: Partial<MeetingsState> = {}): MeetingsState => ({ access: 'granted', next: null, leadMinutes: 5, error: null, ...over });
 const meeting = (startIso: string, endIso: string) => ({ id: 'm', title: 'Daily', start: startIso, end: endIso, link: null });
 const input = (over: Partial<DeskInput> = {}): DeskInput => ({
-  meetings: null, prs: null, approvals: [], sessions: [], agents: [], waits: [], focusedId: null, activityOf: () => null, now: NOW, ...over,
+  meetings: null, prs: null, approvals: [], sessions: [], agents: [], waits: [], focusedId: null, activityOf: () => null, disk: null, now: NOW, ...over,
 });
 const agentIn = (id: string, state: AgentState, updatedAt = '2026-12-09T09:00:00.000Z') =>
   agentFixture({ id, key: `FCT-${id}`, sessionId: `s-${id}`, state, updatedAt });
@@ -174,6 +174,17 @@ describe('deskModel inbox', () => {
   });
 });
 
+const GB = 1024 ** 3;
+
+describe('deskModel bin', () => {
+  it('the bin glows amber when the disk is low', () => {
+    const bin = (disk: DeskInput['disk']) => deskModel(input({ disk })).bin;
+    expect(bin({ low: true, freeBytes: 12.3 * GB })).toEqual({ glow: 'waits', label: 'Liberar espacio: 12,3 GB libres, poco espacio' });
+    expect(bin({ low: false, freeBytes: 80 * GB })).toEqual({ glow: 'idle', label: 'Liberar espacio: 80,0 GB libres' });
+    expect(bin(null)).toEqual({ glow: 'idle', label: 'Liberar espacio' });
+  });
+});
+
 describe('skyPhase', () => {
   it.each([
     ['07:59', 'dusk'], ['08:00', 'day'], ['18:59', 'day'], ['19:00', 'dusk'], ['20:59', 'dusk'], ['21:00', 'night'],
@@ -186,7 +197,7 @@ describe('skyPhase', () => {
 describe('deskTargets', () => {
   it('lists every object in reading order, with the more-targets only on overflow', () => {
     const few = deskModel(input({ agents: [agentIn('a', 'working')], sessions: [session('s1')], prs: prState([pr()]) }));
-    expect(deskTargets(few).map((t) => t.key)).toEqual(['calendar', 'prs', 'mech:a', 'dock', 'session:s1', 'inbox']);
+    expect(deskTargets(few).map((t) => t.key)).toEqual(['calendar', 'prs', 'mech:a', 'dock', 'session:s1', 'inbox', 'bin']);
 
     const many = deskModel(input({
       agents: Array.from({ length: 7 }, (_, i) => agentIn(`a${i}`, 'working')),
@@ -196,7 +207,7 @@ describe('deskTargets', () => {
     expect(keys).toContain('mechs-more');
     expect(keys.indexOf('mechs-more')).toBeLessThan(keys.indexOf('dock'));
     expect(keys.indexOf('sessions-more')).toBeGreaterThan(keys.indexOf('session:' + many.sessions.shown[5]!.id));
-    expect(keys.at(-1)).toBe('inbox');
+    expect(keys.slice(-2)).toEqual(['inbox', 'bin']);
   });
 
   it('targets agents, sessions and panels with their labels', () => {
@@ -208,5 +219,10 @@ describe('deskTargets', () => {
     expect(by['prs']!.target).toEqual({ kind: 'panel', panel: 'prs' });
     expect(by['inbox']!.target).toEqual({ kind: 'panel', panel: 'inbox' });
     expect(by['mech:a0']!.target).toEqual({ kind: 'agent', id: 'a0' });
+  });
+
+  it('targets the cleanup with the bin\'s label', () => {
+    const model = deskModel(input({ disk: { low: true, freeBytes: 12.3 * GB } }));
+    expect(deskTargets(model)).toContainEqual({ key: 'bin', label: 'Liberar espacio: 12,3 GB libres, poco espacio', target: { kind: 'cleanup' } });
   });
 });
