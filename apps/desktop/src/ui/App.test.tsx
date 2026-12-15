@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { IPC, type RelayApi, type SessionSummary } from '@relay/shared';
+import { IPC, PUSH_CHANNELS, type RelayApi, type SessionSummary } from '@relay/shared';
 import { App } from './App';
 import { agentFixture } from './agentFixtures';
 
@@ -66,6 +66,7 @@ describe('App', () => {
       resendAgentMessage: vi.fn(),
       onAgentsChanged: vi.fn(() => () => undefined),
       onFocusAgent: vi.fn(() => () => undefined),
+      onWindowShown: vi.fn(() => () => undefined),
       launchAgent: vi.fn(),
       launchPrAgent: vi.fn(),
       launchBriefAgent: vi.fn(),
@@ -154,8 +155,7 @@ describe('App', () => {
   });
 
   it('does not count push channels, which main sends and never handles, as missing', async () => {
-    const push: string[] = [IPC.sessionsChanged, IPC.runnerEvent, IPC.meetingsChanged];
-    relay.channels.mockResolvedValue(Object.values(IPC).filter((c) => !push.includes(c)));
+    relay.channels.mockResolvedValue(Object.values(IPC).filter((c) => !PUSH_CHANNELS.includes(c)));
     render(<App />);
     await waitFor(() => expect(relay.channels).toHaveBeenCalled());
     expect(screen.queryByText(/más nueva que el proceso de la app/)).not.toBeInTheDocument();

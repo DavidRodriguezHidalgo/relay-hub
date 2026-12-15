@@ -44,6 +44,7 @@ const api: RelayApi = {
   resendAgentMessage: (messageId) => ipcRenderer.invoke(IPC.resendAgentMessage, messageId),
   onAgentsChanged: (listener) => subscribe<{ agents: Agent[]; waits: AgentWait[]; messages: AgentMessage[] }>(IPC.agentsChanged, listener),
   onFocusAgent: (listener) => subscribe<string>(IPC.focusAgent, listener),
+  onWindowShown: (listener) => subscribe<boolean>(IPC.windowShown, listener),
   launchAgent: (issueKey, note) => ipcRenderer.invoke(IPC.launchAgent, issueKey, note),
   launchPrAgent: (repo, number) => ipcRenderer.invoke(IPC.launchPrAgent, repo, number),
   launchBriefAgent: (text) => ipcRenderer.invoke(IPC.launchBriefAgent, text),

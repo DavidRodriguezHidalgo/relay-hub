@@ -2,7 +2,7 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { IPC, MAIN_CHANNELS } from '@relay/shared';
+import { IPC, MAIN_CHANNELS, PUSH_CHANNELS } from '@relay/shared';
 import type { RelayEngine } from '@relay/engine';
 
 const handled: string[] = [];
@@ -25,8 +25,7 @@ const { registerEngineIpc } = await import('./ipc');
 const preload = readFileSync(fileURLToPath(new URL('./preload.ts', import.meta.url)), 'utf8');
 const invoked = [...preload.matchAll(/ipcRenderer\.invoke\(IPC\.(\w+)/g)].map((m) => IPC[m[1] as keyof typeof IPC]);
 
-/** Broadcast from main to the window; nobody invokes these. */
-const BROADCAST = new Set<string>([IPC.sessionsChanged, IPC.runnerEvent, IPC.meetingsChanged, IPC.prsChanged, IPC.agentsChanged, IPC.focusAgent]);
+const BROADCAST = new Set<string>(PUSH_CHANNELS);
 
 /** Handled in main.ts rather than by the engine: it needs the filesystem and Finder. */
 const IN_MAIN = new Set<string>(MAIN_CHANNELS);

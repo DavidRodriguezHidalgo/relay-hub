@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import type { RelayApi } from '@relay/shared';
 import { deskTargets, type DeskModel, type DeskTarget } from './deskModel';
 import type { CreateDeskScene, DeskScene } from './deskScene';
 
@@ -9,21 +10,30 @@ interface Props {
   /** False while the desk is hidden behind a conversation. */
   active: boolean;
   createScene?: CreateDeskScene;
+  /** Tells when the window is minimised or hidden, and when it shows again. */
+  onWindowShown: RelayApi['onWindowShown'];
   onActivate: (target: DeskTarget) => void;
   /** The scene could not be made, or lost its WebGL context. */
   onUnavailable: () => void;
 }
 
-const loadScene: CreateDeskScene = (canvas, options) => import('./scene').then((m) => m.createDeskScene(canvas, options));
+const loadScene: CreateDeskScene = (canvas) => import('./scene').then((m) => m.createDeskScene(canvas));
 
-const prefersReducedMotion = () => window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false;
+const reducedMotionQuery = () => window.matchMedia?.('(prefers-reduced-motion: reduce)');
+function onReducedMotionChange(listener: () => void) {
+  const query = reducedMotionQuery();
+  query?.addEventListener('change', listener);
+  return () => query?.removeEventListener('change', listener);
+}
+const prefersReducedMotion = () => reducedMotionQuery()?.matches ?? false;
 
 /** The desk drawn on a canvas, with a button over each object for the pointer, the keyboard and screen readers. */
-export function DeskView({ model, active, createScene = loadScene, onActivate, onUnavailable }: Props) {
+export function DeskView({ model, active, createScene = loadScene, onWindowShown, onActivate, onUnavailable }: Props) {
   const canvas = useRef<HTMLCanvasElement>(null);
   const [scene, setScene] = useState<DeskScene | null>(null);
   const [rects, setRects] = useState<Record<string, Rect | null>>({});
-  const [reducedMotion] = useState(prefersReducedMotion);
+  const reducedMotion = useSyncExternalStore(onReducedMotionChange, prefersReducedMotion);
+  const [windowShown, setWindowShown] = useState(true);
   /** The canvas size the scene was last given; a new one moves the objects, so they are drawn and measured again. */
   const [size, setSize] = useState('');
   /** The size the buttons were last placed at; null while the desk is hidden, so coming back draws and places again. */
@@ -33,7 +43,7 @@ export function DeskView({ model, active, createScene = loadScene, onActivate, o
   useEffect(() => {
     let made: DeskScene | null = null;
     let unmounted = false;
-    createScene(canvas.current!, { reducedMotion }).then(
+    createScene(canvas.current!).then(
       (s) => {
         if (unmounted) return s.dispose();
         made = s;
@@ -48,7 +58,11 @@ export function DeskView({ model, active, createScene = loadScene, onActivate, o
       unmounted = true;
       made?.dispose();
     };
-  }, [createScene, reducedMotion, onUnavailable]);
+  }, [createScene, onUnavailable]);
+
+  useEffect(() => onWindowShown(setWindowShown), [onWindowShown]);
+
+  useEffect(() => scene?.setReducedMotion(reducedMotion), [scene, reducedMotion]);
 
   useEffect(() => {
     if (!scene) return;
@@ -76,11 +90,11 @@ export function DeskView({ model, active, createScene = loadScene, onActivate, o
 
   useEffect(() => {
     if (!scene) return;
-    const sync = () => scene.setRunning(!reducedMotion && active && document.visibilityState !== 'hidden');
+    const sync = () => scene.setRunning(!reducedMotion && active && windowShown && document.visibilityState !== 'hidden');
     sync();
     document.addEventListener('visibilitychange', sync);
     return () => document.removeEventListener('visibilitychange', sync);
-  }, [scene, active, reducedMotion]);
+  }, [scene, active, reducedMotion, windowShown]);
 
   return (
     <div className="desk-view">

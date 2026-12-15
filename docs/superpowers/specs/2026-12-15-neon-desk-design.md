@@ -50,7 +50,7 @@ Cada objeto refleja datos que la oficina ya tiene (`Floor.tsx` recibe todo esto 
 | Objeto | Datos | Estado por la luz | Al pulsarlo |
 | --- | --- | --- | --- |
 | Calendario de mesa | `meetings` | la próxima reunión resaltada; la que está en curso, más viva | abre la sala de reuniones (`MeetingRoom`) en un panel |
-| Carpetas en un archivador | `prs.prs` | punto de CI rojo / ámbar / verde; post-it rojo en las de CI rojo | panel con la fila del PR de `DeskPrs`, con «Arreglar con agente» / «Ver agente» |
+| Carpetas en un archivador | `prs.prs` | cada carpeta lleva «#número título» y una pestaña de luz corta al principio de su fila: roja, ámbar, verde o azul; post-it rojo «CI» al final de la fila en las de CI rojo; la tira de la base solo se enciende cuando no se pueden leer los PRs | panel con la fila del PR de `DeskPrs`, con «Arreglar con agente» / «Ver agente» |
 | Mechs | `agents` | brillo de trabajo mientras trabajan; ámbar y brazo levantado cuando te esperan; verde al terminar | abre la conversación del agente (`onSelectAgent`) |
 | Base de mechs vacía | — | — | lanzar agente (`IssuePicker`) |
 | Ventanas en el monitor | `sessions` y `activityOf` | color según Trabajando / Te espera / Abierta, parada / Falló | abre la sesión (`onSelectSession`) |
@@ -120,9 +120,12 @@ hologramas limpios).
   `needs-you`, `stuck` e `interrupted` van en ámbar con el brazo levantado (las tres piden algo de
   ti); `done` y `merged` en verde; `retired` no aparece. El aviso «CI rojo» del puesto de un agente
   es un post-it rojo en su mech, y el agente enfocado (`focusedId`) se marca igual que al pasar el
-  ratón. PRs: CI rojo en rojo con post-it, `ci-running` en ámbar parpadeando, verde en verde,
-  `review-requested` con una luz azul. Calendario: sin acceso o con error, una luz de aviso en el
-  calendario que abre el panel con el mismo mensaje de hoy. Errores de PRs, igual en el archivador.
+  ratón. PRs: cada carpeta lleva «#número título», sin el nombre del repo, y una pestaña de luz
+  corta al principio de su fila: CI rojo en rojo latiendo, con un post-it «CI» al final de la fila;
+  `ci-running` en ámbar parpadeando despacio; verde en verde; `review-requested` con una luz azul.
+  Calendario: sin acceso o con error, una luz de aviso en el calendario que abre el panel con el
+  mismo mensaje de hoy. Errores de PRs: la tira de la base del archivador se enciende en ámbar, y
+  solo entonces.
   Con nada pendiente, la bandeja vacía.
 - **Urgencia y «+N».** Orden: te espera (agentes `needs-you`/`stuck`/`interrupted`, sesiones
   «Te espera», permisos), luego fallos (CI rojo, sesiones «Falló»), luego trabajando, luego el
@@ -145,8 +148,11 @@ hologramas limpios).
   comprueba la mesa.
 - **three.js** a la última versión estable, como dependencia de `apps/desktop`, cargada solo al
   mostrar la mesa (import dinámico).
-- **Parar la escena**: `visibilitychange`, porque Electron marca como oculta una ventana minimizada
-  u oculta en la bandeja; también mientras hay una conversación abierta. La luz de la hora se
+- **Parar la escena**: con `visibilitychange` y con el aviso `windowShown` que el proceso principal
+  manda al minimizar, ocultar, restaurar o mostrar la ventana, porque una ventana minimizada no
+  siempre queda marcada como oculta; también mientras hay una conversación abierta. Mientras anima
+  dibuja como mucho 30 fotogramas por segundo. `prefers-reduced-motion` se sigue mientras la app
+  está abierta: al activarse, la escena se para con todas las luces fijas. La luz de la hora se
   recalcula una vez por minuto con un único fotograma.
 
 ## Lo que queda para quien lo construya

@@ -47,6 +47,7 @@ export const IPC = {
   resendAgentMessage: 'relay:resendAgentMessage',
   agentsChanged: 'relay:agentsChanged',
   focusAgent: 'relay:focusAgent',
+  windowShown: 'relay:windowShown',
   launchAgent: 'relay:launchAgent',
   launchPrAgent: 'relay:launchPrAgent',
   launchBriefAgent: 'relay:launchBriefAgent',
@@ -75,6 +76,17 @@ export const MAIN_CHANNELS: readonly string[] = [
   IPC.setCrashReports,
   IPC.pickAgentRepo,
   IPC.takeFocusAgent,
+];
+
+/** Channels the process sends to the window; nothing answers them. */
+export const PUSH_CHANNELS: readonly string[] = [
+  IPC.sessionsChanged,
+  IPC.runnerEvent,
+  IPC.meetingsChanged,
+  IPC.prsChanged,
+  IPC.agentsChanged,
+  IPC.focusAgent,
+  IPC.windowShown,
 ];
 
 /** What the renderer sees on `window.relay`. */
@@ -134,6 +146,8 @@ export interface RelayApi {
   onAgentsChanged(listener: (state: { agents: Agent[]; waits: AgentWait[]; messages: AgentMessage[] }) => void): () => void;
   /** A notification was clicked: the window should show this agent. */
   onFocusAgent(listener: (agentId: string) => void): () => void;
+  /** The window was minimised or hidden (false), or restored or shown (true). */
+  onWindowShown(listener: (shown: boolean) => void): () => void;
   /** The agent the last notification click named, once; null when there is none or it was already taken. */
   takeFocusAgent(): Promise<string | null>;
   /** Resolves with the agent, which may already be `stuck`; rejects without a repo or when the issue has an agent. */

@@ -15,8 +15,9 @@ a thing of your day: the calendar is your next meeting, the folders are your pul
 small robot on a lit pad is an agent, the empty pad with a **＋** launches a new one, the monitors
 are your own Claude Code sessions, and the tray is the inbox of questions and permissions waiting
 on you. An object's light is its state: amber needs you, red failed, blue is working, green is
-done. Click an object, or reach it with the keyboard, to open its panel beside the desk; a robot
-or a monitor opens its conversation.
+done. On a pull request's folder, a slow amber blink is CI still running. Click an object, or reach
+it with the keyboard, to open its panel beside the desk; a robot or a monitor opens its
+conversation.
 
 **Vista lista**, in the desk's top-left corner, shows the same day as cards, in the rooms described
 below, and **Mesa** brings the desk back. Each panel of the desk holds the cards of its room, so

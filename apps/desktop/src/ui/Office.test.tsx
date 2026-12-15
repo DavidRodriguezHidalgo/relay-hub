@@ -42,6 +42,7 @@ function fakeScene() {
     rectOf: vi.fn((): ReturnType<DeskScene['rectOf']> => ({ x: 10, y: 20, width: 30, height: 40 })),
     resize: vi.fn(),
     setRunning: vi.fn(),
+    setReducedMotion: vi.fn(),
     renderOnce: vi.fn(),
     onLost: vi.fn((listener: () => void) => {
       lost = listener;
@@ -49,6 +50,24 @@ function fakeScene() {
     dispose: vi.fn(),
   } satisfies DeskScene;
   return { scene, createScene: vi.fn(async () => scene), lose: () => lost() };
+}
+
+/** Stands in for the system's reduced-motion setting; the function it returns changes it, as the system would. */
+function stubReducedMotion(reduced: boolean) {
+  const listeners = new Set<() => void>();
+  const query = {
+    get matches() {
+      return reduced;
+    },
+    addEventListener: (_type: string, listener: () => void) => void listeners.add(listener),
+    removeEventListener: (_type: string, listener: () => void) => void listeners.delete(listener),
+  };
+  vi.stubGlobal('matchMedia', () => query);
+  return (next: boolean) =>
+    act(() => {
+      reduced = next;
+      for (const listener of listeners) listener();
+    });
 }
 
 type Props = Parameters<typeof Office>[0];
@@ -68,6 +87,7 @@ function props(over: Partial<Props> = {}): Props {
     onSelectSession: vi.fn(),
     activityOf: () => null,
     agentApi: agentApi(),
+    onWindowShown: () => () => undefined,
     createScene: fakeScene().createScene,
     ...over,
   };
@@ -105,7 +125,7 @@ describe('Office', () => {
   it('opens on the desk, with a button per object in reading order', async () => {
     const { given, container } = await renderDesk();
     expect(container.querySelector('canvas')).toHaveAttribute('aria-hidden', 'true');
-    for (const name of ['PRs: 1', 'DEMO-1: Te necesita', 'Lanzar agente', 'Bandeja: 2 pendientes']) {
+    for (const name of ['PRs: 1, 1 con CI rojo', 'DEMO-1: Te necesita', 'Lanzar agente', 'Bandeja: 2 pendientes']) {
       expect(screen.getByRole('button', { name })).toBeInTheDocument();
     }
     expect(screen.getByRole('button', { name: 'DEMO-1: Te necesita' })).toHaveStyle({ left: '10px', top: '20px', width: '30px', height: '40px' });
@@ -153,12 +173,12 @@ describe('Office', () => {
     const api = agentApi();
     api.launchPrAgent.mockResolvedValue(agentFixture({ id: 'ag7' }));
     const { given } = await renderDesk({ agentApi: api });
-    await userEvent.click(screen.getByRole('button', { name: 'PRs: 1' }));
+    await userEvent.click(screen.getByRole('button', { name: 'PRs: 1, 1 con CI rojo' }));
     await userEvent.click(within(screen.getByRole('complementary', { name: 'PRs' })).getByRole('button', { name: 'Arreglar con agente' }));
     expect(api.launchPrAgent).toHaveBeenCalledWith('demo/shop', 42);
     expect(given.onSelectAgent).toHaveBeenCalledWith('ag7');
 
-    await userEvent.click(screen.getByRole('button', { name: 'PRs: 1' }));
+    await userEvent.click(screen.getByRole('button', { name: 'PRs: 1, 1 con CI rojo' }));
     await userEvent.click(screen.getByRole('button', { name: 'Bandeja: 2 pendientes' }));
     expect(screen.queryByRole('complementary', { name: 'PRs' })).not.toBeInTheDocument();
     const inbox = screen.getByRole('complementary', { name: 'Bandeja' });
@@ -211,7 +231,7 @@ describe('Office', () => {
 
   it('closes a panel with Escape or «Cerrar», and the focus goes back to its object', async () => {
     await renderDesk();
-    const folders = screen.getByRole('button', { name: 'PRs: 1' });
+    const folders = screen.getByRole('button', { name: 'PRs: 1, 1 con CI rojo' });
     await userEvent.click(folders);
     await userEvent.click(within(screen.getByRole('complementary')).getByRole('heading'));
     expect(folders).not.toHaveFocus();
@@ -269,14 +289,14 @@ describe('Office', () => {
 
   it('closes the panel when another agent is focused', async () => {
     const { given, rerender } = await renderDesk();
-    await userEvent.click(screen.getByRole('button', { name: 'PRs: 1' }));
+    await userEvent.click(screen.getByRole('button', { name: 'PRs: 1, 1 con CI rojo' }));
     rerender(<Office {...given} focusedId="a1" />);
     expect(screen.queryByRole('complementary')).not.toBeInTheDocument();
   });
 
   it('comes back from a conversation with no panel open', async () => {
     const { given, rerender, container } = await renderDesk();
-    await userEvent.click(screen.getByRole('button', { name: 'PRs: 1' }));
+    await userEvent.click(screen.getByRole('button', { name: 'PRs: 1, 1 con CI rojo' }));
     rerender(<Office {...given} hidden />);
     expect(container.firstElementChild).toHaveAttribute('hidden');
     rerender(<Office {...given} />);
@@ -298,8 +318,54 @@ describe('Office', () => {
     visibility.mockRestore();
   });
 
+  it('stops the scene while the window is minimised or hidden, and runs it again when the window shows', async () => {
+    let tell = (_shown: boolean) => undefined as void;
+    const off = vi.fn();
+    const { scene, unmount } = await renderDesk({
+      onWindowShown: (listener) => {
+        tell = listener;
+        return off;
+      },
+    });
+    expect(scene.setRunning).toHaveBeenLastCalledWith(true);
+    act(() => tell(false));
+    expect(scene.setRunning).toHaveBeenLastCalledWith(false);
+    act(() => tell(true));
+    expect(scene.setRunning).toHaveBeenLastCalledWith(true);
+    unmount();
+    expect(off).toHaveBeenCalled();
+  });
+
+  it('keeps the scene stopped in a minimised window that the page still calls visible', async () => {
+    let tell = (_shown: boolean) => undefined as void;
+    const { scene } = await renderDesk({
+      onWindowShown: (listener) => {
+        tell = listener;
+        return () => undefined;
+      },
+    });
+    act(() => tell(false));
+    act(() => void document.dispatchEvent(new Event('visibilitychange')));
+    expect(scene.setRunning).toHaveBeenLastCalledWith(false);
+  });
+
+  it('follows the reduced-motion setting when it changes: the same scene stops, and runs again', async () => {
+    const change = stubReducedMotion(false);
+    const { scene, createScene } = await renderDesk();
+    expect(scene.setReducedMotion).toHaveBeenLastCalledWith(false);
+    expect(scene.setRunning).toHaveBeenLastCalledWith(true);
+    change(true);
+    expect(scene.setReducedMotion).toHaveBeenLastCalledWith(true);
+    expect(scene.setRunning).toHaveBeenLastCalledWith(false);
+    change(false);
+    expect(scene.setReducedMotion).toHaveBeenLastCalledWith(false);
+    expect(scene.setRunning).toHaveBeenLastCalledWith(true);
+    expect(createScene).toHaveBeenCalledTimes(1);
+    expect(scene.dispose).not.toHaveBeenCalled();
+  });
+
   it('leaves the scene alone while a conversation covers it, and draws it again on coming back', async () => {
-    vi.stubGlobal('matchMedia', () => ({ matches: true }));
+    stubReducedMotion(true);
     const { given, rerender, scene, container } = await renderDesk();
     rerender(<Office {...given} hidden />);
     for (const call of [scene.update, scene.renderOnce, scene.resize]) call.mockClear();
@@ -321,16 +387,17 @@ describe('Office', () => {
   });
 
   it('never animates with reduced motion: it draws once after each update', async () => {
-    vi.stubGlobal('matchMedia', (query: string) => ({ matches: query === '(prefers-reduced-motion: reduce)' }));
-    const { scene, createScene } = await renderDesk();
-    expect(createScene).toHaveBeenCalledWith(expect.any(HTMLCanvasElement), { reducedMotion: true });
+    stubReducedMotion(true);
+    const { scene } = await renderDesk();
+    expect(scene.setReducedMotion).toHaveBeenLastCalledWith(true);
+    expect(scene.setReducedMotion.mock.invocationCallOrder[0]).toBeLessThan(scene.renderOnce.mock.invocationCallOrder[0]!);
     expect(scene.setRunning).not.toHaveBeenCalledWith(true);
     expect(scene.renderOnce).toHaveBeenCalled();
     expect(scene.renderOnce.mock.invocationCallOrder[0]).toBeGreaterThan(scene.update.mock.invocationCallOrder[0]!);
   });
 
   it('draws nothing again for a model the scene already shows', async () => {
-    vi.stubGlobal('matchMedia', () => ({ matches: true }));
+    stubReducedMotion(true);
     const { given, rerender, scene } = await renderDesk();
     scene.update.mockReturnValue(false);
     for (const call of [scene.update, scene.renderOnce, scene.rectOf]) call.mockClear();

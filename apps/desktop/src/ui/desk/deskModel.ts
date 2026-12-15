@@ -1,15 +1,19 @@
 import { clockTime } from '@relay/shared';
-import type { Agent, AgentWait, MeetingsState, PendingApproval, PrDeskState, SessionSummary } from '@relay/shared';
+import type { Agent, AgentWait, DeskPr, MeetingsState, PendingApproval, PrDeskState, SessionSummary } from '@relay/shared';
 import { AGENT_STATE, agentCiFailed } from '../agentStates';
 import { sessionApprovals, mySessions } from '../officeData';
 import { roomState } from '../roomState';
 import { SESSION_ACTIVITY, type SessionActivity } from '../SessionList';
 
-export type Glow = 'waits' | 'failed' | 'working' | 'review' | 'done' | 'idle' | 'warning';
+export type Glow = 'waits' | 'failed' | 'running' | 'working' | 'review' | 'done' | 'idle' | 'warning';
 export type SkyPhase = 'day' | 'dusk' | 'night';
 export type DeskPanel = 'calendar' | 'prs' | 'inbox' | 'agents' | 'sessions' | 'launch';
 export type DeskTarget = { kind: 'agent'; id: string } | { kind: 'session'; id: string } | { kind: 'panel'; panel: DeskPanel };
-export interface DeskItem { id: string; label: string; glow: Glow; ciRed: boolean; focused: boolean }
+export interface DeskItem {
+  id: string; label: string; glow: Glow; ciRed: boolean; focused: boolean;
+  /** What is written on the object, when that is not its label. */
+  short?: string;
+}
 export interface DeskModel {
   calendar: { glow: Glow; title: string | null; start: string | null; live: boolean; label: string };
   prs: { shown: DeskItem[]; more: number; glow: Glow; label: string };
@@ -26,14 +30,16 @@ export interface DeskInput {
 export const CAPACITY = { mechs: 6, prs: 6, sessions: 6, notes: 5 } as const;
 
 /** Most urgent first. */
-const RANK: Glow[] = ['waits', 'failed', 'working', 'review', 'done', 'idle'];
+const RANK: Glow[] = ['waits', 'failed', 'running', 'working', 'review', 'done', 'idle'];
 const rank = (g: Glow) => RANK.indexOf(g);
 
 const AGENT_GLOW: Record<Agent['state'], Glow | null> = {
   starting: 'working', working: 'working', 'needs-you': 'waits', stuck: 'waits', interrupted: 'waits',
   done: 'done', merged: 'done', retired: null,
 };
-const PR_GLOW = { 'ci-failed': 'failed', 'ci-running': 'working', 'ci-passing': 'done', 'review-requested': 'review' } as const;
+const PR_GLOW = { 'ci-failed': 'failed', 'ci-running': 'running', 'ci-passing': 'done', 'review-requested': 'review' } as const;
+/** What the rack's name says of the PRs in each state that is not green, in the order it says it. */
+const PR_COUNTED: [DeskPr['kind'], string][] = [['ci-failed', 'con CI rojo'], ['ci-running', 'con CI en curso'], ['review-requested', 'con revisión pedida']];
 const SESSION_GLOW: Record<SessionActivity, Glow> = { 'needs-you': 'waits', failed: 'failed', working: 'working', open: 'idle' };
 
 /** The most urgent `CAPACITY` items; ties keep the order given, so callers pass them newest first when that matters. */
@@ -55,6 +61,11 @@ function calendarOf(meetings: MeetingsState | null, now: Date): DeskModel['calen
   return { glow, title, start, live: mode === 'live', label };
 }
 
+function prsLabel(prs: DeskPr[]): string {
+  const counts = PR_COUNTED.map(([kind, text]) => [prs.filter((p) => p.kind === kind).length, text] as const).filter(([n]) => n > 0);
+  return [`PRs: ${prs.length}`, ...counts.map(([n, text]) => `${n} ${text}`)].join(', ');
+}
+
 export function deskModel(input: DeskInput): DeskModel {
   const { prs, agents, waits, focusedId, activityOf, now } = input;
   const prList = prs?.prs ?? [];
@@ -72,6 +83,7 @@ export function deskModel(input: DeskInput): DeskModel {
 
   const prItems = ranked(
     prList.map((p) => ({
+      short: `#${p.number} ${p.title}`,
       id: p.url, label: `${p.repo} #${p.number}: ${p.title}`, glow: PR_GLOW[p.kind], ciRed: p.kind === 'ci-failed', focused: false,
     })),
     CAPACITY.prs,
@@ -97,7 +109,7 @@ export function deskModel(input: DeskInput): DeskModel {
     prs: {
       ...prItems,
       glow: prs?.error ? 'warning' : (prItems.shown[0]?.glow ?? 'idle'),
-      label: prs?.error ? 'PRs: error al leer' : `PRs: ${prList.length}`,
+      label: prs?.error ? 'PRs: error al leer' : prsLabel(prList),
     },
     mechs,
     sessions,

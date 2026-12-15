@@ -1,7 +1,7 @@
 import { clockTime } from '@relay/shared';
 import * as T from 'three';
 import type { DeskItem, DeskModel, Glow, SkyPhase } from './deskModel';
-import type { CreateDeskScene, DeskScene } from './deskScene';
+import { frameGate, type CreateDeskScene, type DeskScene } from './deskScene';
 
 type Rect = NonNullable<ReturnType<DeskScene['rectOf']>>;
 type Tick = (seconds: number) => void;
@@ -11,24 +11,23 @@ type Paint = (g: CanvasRenderingContext2D, w: number, h: number) => void;
 interface Section { root: T.Group; ticks: Tick[]; targets: Map<string, T.Object3D>; signature: string }
 
 const SANS = 'system-ui, sans-serif';
+const FPS = 30;
+/** A PR folder: how tall the front one is, how much taller each one behind it is, and how tall the row with its text and light is. */
+const PR_FOLDER = { front: 0.34, step: 0.17, row: 0.13 };
 const MAGENTA = 0xff2e88;
 const CYAN = 0x00e5ff;
 const GLOW: Record<Glow, number> = {
-  waits: 0xffa826, failed: 0xff3344, working: 0x35b8ff, review: 0x8a7cff, done: 0x30e07a, idle: 0x3d4058, warning: 0xffa826,
+  waits: 0xffa826, failed: 0xff3344, running: 0xffc61a, working: 0x35b8ff, review: 0x8a7cff, done: 0x30e07a, idle: 0x3d4058, warning: 0xffa826,
 };
 const css = (color: number) => `#${color.toString(16).padStart(6, '0')}`;
 
-/** How bright a state's light is at a moment: waiting blinks, failed pulses, working breathes, the rest hold. */
+/** How bright a state's light is at a moment: waiting blinks, failed pulses, running CI blinks slowly, working breathes, the rest hold. */
 function level(glow: Glow, t: number): number {
   if (glow === 'waits') return Math.cos(t * 6) > 0 ? 1 : 0.35;
   if (glow === 'failed') return 0.6 + 0.4 * Math.cos(t * 4);
+  if (glow === 'running') return Math.cos(t * 2.5) > 0 ? 1 : 0.3;
   if (glow === 'working') return 0.85 + 0.15 * Math.cos(t * 3);
   return 1;
-}
-
-/** A CI light bar: a running check blinks on and off; the other states move as everywhere. */
-function ciLevel(glow: Glow, t: number): number {
-  return glow === 'working' ? (Math.cos(t * 5) > 0 ? 1 : 0.2) : level(glow, t);
 }
 
 const SKIES: Record<SkyPhase, { top: string; bottom: string; far: string; near: string; lit: number; ambient: [number, number, number]; sun: number }> = {
@@ -63,24 +62,23 @@ function texture(w: number, h: number, paint: Paint): T.CanvasTexture {
   return made;
 }
 
-/** The text in at most `max` lines of `width`, the last one cut with an ellipsis. */
+/** The text in at most `max` lines of `width`, broken between words; the last line is cut where it stops fitting, with an ellipsis. */
 function wrap(g: CanvasRenderingContext2D, text: string, width: number, max: number): string[] {
   const lines: string[] = [];
   let line = '';
   for (const word of text.split(/\s+/)) {
     const longer = line ? `${line} ${word}` : word;
-    if (!line || g.measureText(longer).width <= width) line = longer;
+    if (!line || lines.length === max - 1 || g.measureText(longer).width <= width) line = longer;
     else {
       lines.push(line);
       line = word;
     }
   }
   lines.push(line);
-  const kept = lines.slice(0, max);
-  let last = lines.length > max ? `${kept.at(-1)}…` : kept.at(-1)!;
-  while (last.length > 1 && g.measureText(last).width > width) last = `${last.slice(0, -2)}…`;
-  kept[kept.length - 1] = last;
-  return kept;
+  let last = lines.at(-1)!;
+  while (last.length > 1 && g.measureText(last).width > width) last = `${last.slice(0, -2).trimEnd()}…`;
+  lines[lines.length - 1] = last;
+  return lines;
 }
 
 const solid = (color: number, o: T.MeshStandardMaterialParameters = {}) => new T.MeshStandardMaterial({ color, roughness: 0.85, ...o });
@@ -104,7 +102,8 @@ function mesh(parent: T.Object3D, geometry: T.BufferGeometry, material: T.Materi
   return made;
 }
 
-export const createDeskScene: CreateDeskScene = async (canvas, { reducedMotion }) => {
+export const createDeskScene: CreateDeskScene = async (canvas) => {
+  let reducedMotion = false;
   const context = canvas.getContext('webgl2', { antialias: true }) ?? canvas.getContext('webgl');
   if (!context) throw new Error('WebGL is not available');
   const renderer = new T.WebGLRenderer({ canvas, context });
@@ -383,12 +382,12 @@ export const createDeskScene: CreateDeskScene = async (canvas, { reducedMotion }
 
   // ——— the things of the day ———
   const WHITE = new T.Color(0xffffff);
-  /** Lights the materials in a state's colour, moving as that state does, brighter while the object is focused or under the pointer. */
-  function lamp(s: Section, key: string, glow: Glow, focused: boolean, materials: T.MeshBasicMaterial[], phase = 0, color = GLOW[glow], pulse = level) {
+  /** Lights the materials in a state's colour, moving as that state does and held at its brightest with reduced motion, brighter while the object is focused or under the pointer. */
+  function lamp(s: Section, key: string, glow: Glow, focused: boolean, materials: T.MeshBasicMaterial[], phase = 0, color = GLOW[glow]) {
     s.ticks.push((t) => {
       const marked = focused || highlight === key;
       for (const material of materials) {
-        material.color.set(color).multiplyScalar(pulse(glow, t + phase) * (marked ? 1.5 : 1));
+        material.color.set(color).multiplyScalar(level(glow, reducedMotion ? 0 : t + phase) * (marked ? 1.5 : 1));
         if (marked) material.color.lerp(WHITE, 0.3);
       }
     });
@@ -452,29 +451,26 @@ export const createDeskScene: CreateDeskScene = async (canvas, { reducedMotion }
     box(rack, metal, [1.15, 0.08, 0.7], [0, 0.04, 0]);
     const strip = glowing();
     box(rack, strip, [1.05, 0.03, 0.02], [0, 0.045, 0.355]);
-    lamp(s, 'prs', part.glow, false, [strip]);
+    lamp(s, 'prs', part.glow === 'warning' ? 'warning' : 'idle', false, [strip]);
     const cover = solid(0x1e2030);
     part.shown.forEach((pr, i) => {
-      const h = 0.55 + i * 0.13;
+      const h = PR_FOLDER.front + i * PR_FOLDER.step;
       const folder = group(rack, [0, 0.08 + h * 0.475, 0.26 - i * 0.1]);
       folder.rotation.x = -0.3;
       box(folder, cover, [0.95, h, 0.04], [0, 0, 0]);
-      const bar = glowing();
-      box(folder, bar, [0.95, 0.06, 0.07], [0, h / 2 + 0.02, 0]);
-      lamp(s, 'prs', pr.glow, false, [bar], i, GLOW[pr.glow], ciLevel);
-      const label = texture(256, 40, (g, w, hh) => {
+      const row = h / 2 - PR_FOLDER.row / 2 - 0.02;
+      const tab = glowing();
+      box(folder, tab, [0.07, PR_FOLDER.row, 0.06], [-0.44, row, 0.01]);
+      lamp(s, 'prs', pr.glow, false, [tab], i);
+      const label = texture(304, 52, (g, w, hh) => {
         g.fillStyle = '#15131f';
         g.fillRect(0, 0, w, hh);
-        g.fillStyle = css(GLOW[pr.glow]);
-        g.beginPath();
-        g.arc(20, 20, 10, 0, Math.PI * 2);
-        g.fill();
         g.fillStyle = '#f0e8ff';
-        g.font = `bold 21px ${SANS}`;
-        g.fillText(wrap(g, pr.label.split(':')[0] ?? '', w - 46, 1).join(''), 38, 27);
+        g.font = `bold 30px ${SANS}`;
+        g.fillText(wrap(g, pr.short ?? pr.label, w - 20, 1).join(''), 10, 37);
       });
-      sheet(folder, glowing(0xffffff, { map: label }), 0.9, 0.14, [0, h / 2 - 0.09, 0.022]);
-      if (pr.ciRed) ciNote(folder, 0.2, [0.33, h / 2 + 0.06, 0.045]);
+      sheet(folder, glowing(0xffffff, { map: label }), 0.76, PR_FOLDER.row, [0, row, 0.022]);
+      if (pr.ciRed) ciNote(folder, PR_FOLDER.row, [0.44, row, 0.045]);
     });
     if (part.more > 0) overflow(s, 'prs', rack, part.more, [0.3, 1.42, -0.45]);
     s.targets.set('prs', rack);
@@ -671,8 +667,9 @@ export const createDeskScene: CreateDeskScene = async (canvas, { reducedMotion }
   const renderOnce = () => draw(performance.now() / 1000);
 
   let request = 0;
+  const due = frameGate(FPS);
   const loop = (now: number) => {
-    draw(now / 1000);
+    if (due(now)) draw(now / 1000);
     request = requestAnimationFrame(loop);
   };
 
@@ -715,6 +712,11 @@ export const createDeskScene: CreateDeskScene = async (canvas, { reducedMotion }
       camera.fov = T.MathUtils.radToDeg(2 * Math.atan(Math.tan(T.MathUtils.degToRad(FOV / 2)) * Math.max(1, FRAMED_ASPECT / camera.aspect)));
       camera.updateProjectionMatrix();
       measure();
+      renderOnce();
+    },
+    setReducedMotion(reduced) {
+      if (reduced === reducedMotion) return;
+      reducedMotion = reduced;
       renderOnce();
     },
     setRunning(running) {
