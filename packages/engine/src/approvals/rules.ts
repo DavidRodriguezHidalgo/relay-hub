@@ -89,17 +89,20 @@ function tokenize(segment: string): string[] {
   return tokens;
 }
 
-/** Pulls `$(...)` and backtick bodies out of a line, returning them plus the line with them blanked. */
+/** True when a `$(`, `<(` or `>(` subshell opens at `i`. */
+const opensSubshell = (line: string, i: number): boolean => line[i + 1] === '(' && '$<>'.includes(line[i] ?? ' ');
+
+/** Pulls `$(...)`, `<(...)`, `>(...)` and backtick bodies out of a line, returning them plus the line with them blanked. */
 function extractSubshells(line: string): { outer: string; inner: string[] } {
   const inner: string[] = [];
   let outer = '';
   let i = 0;
   while (i < line.length) {
-    if (line.startsWith('$(', i)) {
+    if (opensSubshell(line, i)) {
       let depth = 1;
       let j = i + 2;
       while (j < line.length && depth > 0) {
-        if (line.startsWith('$(', j)) depth += 1;
+        if (opensSubshell(line, j)) depth += 1;
         else if (line[j] === ')') depth -= 1;
         j += 1;
       }

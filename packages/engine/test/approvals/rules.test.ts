@@ -33,6 +33,8 @@ describe('classifyToolUse', () => {
     "bash -c 'git reset --hard'",
     'echo $(git push -f)',
     'echo `git push -f`',
+    'cat <(rm -rf /tmp/x)',
+    'tee >(git push -f)',
     '(git push -f)',
     'git fetch & git reset --hard',
     'git push origin :main',

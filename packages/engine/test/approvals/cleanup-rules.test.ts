@@ -72,3 +72,60 @@ describe('classifyCleanupToolUse', () => {
     expect(classify(tool, input)).toEqual({ outcome: 'ask', reason: 'cleanup', summary, patternKey: `cleanup ${summary}` });
   });
 });
+
+describe('classifyCleanupToolUse, review round 1', () => {
+  it.each([
+    'cat <(rm -rf /tmp/x)',
+    'du -sh <(touch /tmp/pwned)',
+    'ls >(touch /tmp/pwned)',
+  ])('asks for process substitution: %s', (command) => {
+    expect(bash(command).outcome).toBe('ask');
+  });
+
+  it.each([
+    'git -c core.fsmonitor="rm -rf x" status',
+    "git -c diff.external='rm -rf x' log -p --ext-diff",
+    "GIT_EXTERNAL_DIFF='rm -rf x' git log -p",
+    'GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=core.fsmonitor GIT_CONFIG_VALUE_0=evil git status',
+    'BROWSER=evil gh pr view 1 --web',
+    'env PAGER=evil git log',
+    'git --exec-path=/x status',
+    'git log --ext-diff',
+    'gh pr view 1 --web',
+    'gh pr list -w',
+  ])('asks when env or options can make a measuring command run something: %s', (command) => {
+    expect(bash(command).outcome).toBe('ask');
+  });
+
+  it.each([
+    'git log --output=/Users/demo/.zshrc',
+    'git log --out=/Users/demo/.zshrc',
+    'sort --out=/Users/demo/.zshrc',
+    'sort --compress-program=evil',
+  ])('asks for options that write or run: %s', (command) => {
+    expect(bash(command).outcome).toBe('ask');
+  });
+
+  it('still lets git log --oneline measure', () => {
+    expect(bash('git log --oneline -5')).toEqual({ outcome: 'allow' });
+  });
+
+  it.each([
+    ['Bash', { command: 'cat ~/documents/x' }],
+    ['Read', { file_path: '/Users/demo/DOCUMENTS/x' }],
+    ['Bash', { command: 'rm -rf ~/documents' }],
+    ['Bash', { command: 'cat /System/Volumes/Data/Users/demo/.ssh/id_rsa' }],
+    ['Read', { file_path: '/System/Volumes/Data/Users/demo/.ssh/id_rsa' }],
+    ['Bash', { command: 'cat ~demo/.ssh/id_rsa' }],
+    ['Bash', { command: 'ls ~+/../../../Users/demo/Documents' }],
+    ['Glob', { pattern: '/Users/demo/{Documents,x}/*' }],
+    ['Bash', { command: 'cat <~/.ssh/id_rsa' }],
+    ['Bash', { command: 'echo x >~/.ssh/authorized_keys' }],
+  ])('denies forbidden paths in other spellings: %s %j', (tool, input) => {
+    expect(classify(tool, input).outcome).toBe('deny');
+  });
+
+  it.each(['cat ~/.ss{h,}/id_rsa', 'cat ~/.s\\sh/id_rsa'])('never lets brace or backslash spellings through: %s', (command) => {
+    expect(bash(command).outcome).not.toBe('allow');
+  });
+});
