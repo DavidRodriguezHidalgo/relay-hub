@@ -228,6 +228,28 @@ describe('ApprovalQueue for a cleanup session', () => {
     expect(q.needsApproval(call('Read', { file_path: `${home}/.ssh/id` }))).toBe(true);
   });
 
+  it('a pattern stored for the session before it turned to cleanup is not honoured', () => {
+    const prune = classifyCleanup('Bash', { command: 'docker system prune -af' }, cleanupCwd);
+    if (prune.outcome !== 'ask') throw new Error('expected an ask verdict');
+    const q = cleanupQueue({ allowedPatterns: () => [{ sessionId: 'c1', patternKey: prune.patternKey }], allowPattern: vi.fn() });
+    expect(q.needsApproval(call('Bash', { command: 'docker system prune -af' }))).toBe(true);
+    void ask(q, 'Bash', { command: 'docker system prune -af' });
+    expect(q.pending()).toHaveLength(1);
+  });
+
+  it('needsApproval is true for a cleanup ask with allow-all off', () => {
+    expect(cleanupQueue().needsApproval(call('Bash', { command: 'docker system prune -af' }))).toBe(true);
+  });
+
+  it('allowLike stores nothing for a once-only approval', () => {
+    const allowPattern = vi.fn();
+    const q = cleanupQueue({ allowedPatterns: () => [], allowPattern });
+    // a line the normal rules also ask about, so only the once guard keeps it from being stored
+    void ask(q, 'Bash', { command: 'rm -rf /var/tmp/relay-old' });
+    q.allowLike(q.pending()[0]!);
+    expect(allowPattern).not.toHaveBeenCalled();
+  });
+
   it('other sessions keep the normal rules', async () => {
     const q = cleanupQueue();
     expect(await req(q, 'pnpm test')).toEqual({ behavior: 'allow' });
