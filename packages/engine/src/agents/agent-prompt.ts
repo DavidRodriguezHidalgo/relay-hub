@@ -78,7 +78,8 @@ export function cleanupPrompt(retiredWorktrees: string[]): string {
     'propia herramienta: `docker system prune -af`, `pnpm store prune`, `npm cache clean --force`, `brew cleanup -s`,',
     '`xcrun simctl delete unavailable`.',
     'Borra con `rm -rf` solo dentro de `~/Library/Caches`, `~/Library/Developer`, `~/Library/Logs`, `~/.npm`, `~/.pnpm-store`,',
-    '`~/.cache`, `~/.yarn/cache`, `~/Library/pnpm/store` o la carpeta temporal del sistema. Cualquier otra cosa propónmela:',
+    '`~/.cache`, `~/.yarn/cache` o `~/Library/pnpm/store`, cada cosa con su ruta: nunca una de esas carpetas entera ni todo',
+    'su contenido con `*`. Cualquier otra cosa propónmela:',
     'necesitará mi aprobación.',
     '',
     ...(retiredWorktrees.length > 0

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { tmpdir } from 'node:os';
-import { classifyCleanupToolUse, knownCleanupForm } from '../../src/approvals/cleanup-rules';
+import { join } from 'node:path';
+import { classifyCleanupToolUse, DEFAULT_CLEANUP_DIR, knownCleanupForm } from '../../src/approvals/cleanup-rules';
 
 const home = '/Users/demo';
 const cwd = '/tmp/relay-cleanup/a1';
@@ -569,8 +570,8 @@ describe('classifyCleanupToolUse, known forms round 2', () => {
   });
 
   it('G2: a glob whose last part is the glob still deletes the links, not what they lead to', () => {
-    expect(verdict('rm -rf ~/Library/Caches/*').outcome).toBe('ask');
-    expect(known('rm -rf ~/Library/Caches/*')).toBe(true);
+    expect(verdict('rm -rf ~/Library/Caches/com.example/*').outcome).toBe('ask');
+    expect(known('rm -rf ~/Library/Caches/com.example/*')).toBe(true);
   });
 
   it.each([
@@ -601,7 +602,6 @@ describe('classifyCleanupToolUse, known forms round 2', () => {
 
   it.each([
     'rm -rf ~/Library/Caches/com.example',
-    'rm -rf ~/Library/Caches',
     'rm -rf ~/Library/Logs/x',
     'rm -rf ~/Library/Developer/Xcode/DerivedData/*',
     'rm -rf ~/.npm/_cacache',
@@ -609,7 +609,7 @@ describe('classifyCleanupToolUse, known forms round 2', () => {
     'rm -rf ~/.cache/x',
     'rm -rf ~/.yarn/cache/x',
     'rm -rf ~/Library/pnpm/store/v3',
-    `rm -rf ${tmpdir()}/relay-old`,
+    `rm -rf ${DEFAULT_CLEANUP_DIR}/a1/relay-old`,
     'git worktree remove /Users/demo/code/relay-hub-worktrees/agent-a',
     'git -C /Users/demo/code/relay-hub-worktrees/agent-a worktree remove /Users/demo/code/relay-hub-worktrees/agent-a',
     'git worktree prune',
@@ -620,4 +620,82 @@ describe('classifyCleanupToolUse, known forms round 2', () => {
   it('G3: git worktree remove is not known without a list of retired worktrees', () => {
     expect(knownCleanupForm('git worktree remove /Users/demo/code/relay-hub-worktrees/agent-a', home, realpath)).toBe(false);
   });
+});
+
+describe('classifyCleanupToolUse, known forms round 3', () => {
+  // the kernel follows a link before it applies the `..` after it
+  const links: [string, string][] = [
+    ['/Users/demo/Library/Caches/sublink', '/Users/demo/Documents/sub'],
+    ['/Users/demo/.cache/docslink', '/Users/demo/Documents'],
+  ];
+  const realpath = (p: string) => {
+    for (const [from, to] of links) if (p === from || p.startsWith(`${from}/`)) return to + p.slice(from.length);
+    return p;
+  };
+  const options = { readdir: () => [], retiredWorktrees: ['/Users/demo/wt/retired-a', '/Users/demo/wt/retired-b'] };
+  const verdict = (toolName: string, input: Record<string, unknown>) => classifyCleanupToolUse(toolName, input, cwd, home, realpath, options);
+  const known = (command: string) => knownCleanupForm(command, home, realpath, options);
+
+  it.each([
+    'rm -rf ~/Library/Caches/sublink/../keep',
+    'rm -rf ~/Library/Caches/sublink/..',
+    'rmdir ~/Library/Caches/sublink/../sub',
+    'rm -rf ~/.cache/docslink/../.ssh',
+    'cat ~/.cache/docslink/../.ssh/id_rsa',
+    'ls ~/Library/Caches/sublink/..',
+    'du -sh ~/.cache/docslink/..',
+    'find ~/.cache/docslink/.. -name id_rsa',
+    'cd ~/.cache/docslink/.. && ls',
+    'cd ~/.cache && cat docslink/../.ssh/id_rsa',
+  ])('S1: follows a link before the .. after it: %s', (command) => {
+    expect(verdict('Bash', { command }).outcome).toBe('deny');
+    // a line that only measures is judged by the deny alone
+    if (/^rm(dir)? /.test(command)) expect(known(command)).toBe(false);
+  });
+
+  it.each([
+    ['Read', { file_path: '~/.cache/docslink/../.ssh/id_rsa' }],
+    ['Read', { file_path: '/Users/demo/Library/Caches/sublink/../keep' }],
+    ['Grep', { pattern: 'x', path: '~/.cache/docslink/..' }],
+    ['Glob', { pattern: '**', path: '~/.cache/docslink/..' }],
+  ])('S1: follows a link before the .. after it: %s %j', (tool, input) => {
+    expect(verdict(tool, input).outcome).toBe('deny');
+  });
+
+  it.each([
+    'rm -rf ~/Library/Caches/../Caches/x',
+    'rm -rf ~/Library/Caches/x/../y',
+    'git worktree remove /Users/demo/wt/retired-a/../retired-b',
+    'git worktree remove /Users/demo/wt/retired-a/x/..',
+    'git worktree remove /Users/demo/wt/retired-a/.',
+  ])('S1: an operand with a . or .. part is not a known form: %s', (command) => {
+    expect(known(command)).toBe(false);
+  });
+
+  it.each([
+    'rm -rf ~/Library/Caches',
+    'rm -rf ~/Library/Developer',
+    'rm -rf ~/Library/Logs ~/Library/Caches ~/.npm ~/.cache',
+    'rm -rf ~/.npm',
+    'rm -rf ~/.yarn/cache',
+    'rm -rf ~/Library/pnpm/store',
+    'rm -rf ~/Library/Caches/*',
+    'rm -rf ~/Library/Caches/.*',
+    `rm -rf ${tmpdir()}/x`,
+    `rm -rf ${tmpdir()}/*`,
+    `rm -rf ${DEFAULT_CLEANUP_DIR}`,
+  ])('S2: a cleanup root itself, or the system temp folder, is not a known form: %s', (command) => {
+    expect(known(command)).toBe(false);
+  });
+
+  it('a docker filter whose value looks like an option is not a known form', () => {
+    expect(known('docker system prune -af --filter --volumes')).toBe(false);
+  });
+
+  it.each([`rm -rf ${join(DEFAULT_CLEANUP_DIR, 'a1')}`, 'rm -rf ~/Library/Caches/com.example', 'rm -rf ~/.npm/_cacache'])(
+    'S2: strictly under a cleanup root is known: %s',
+    (command) => {
+      expect(known(command)).toBe(true);
+    },
+  );
 });

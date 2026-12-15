@@ -25,6 +25,8 @@ const FORBIDDEN = [
   '.kube',
   '.npmrc',
 ];
+/** Where cleanup agents get their folders by default: outside the folders the cleanup rules protect. */
+export const DEFAULT_CLEANUP_DIR = join(tmpdir(), 'relay-cleanup');
 /** The only parts of `~/Library` the cleanup agent may reach. */
 const LIBRARY_ALLOWED = ['Library/Caches', 'Library/Developer', 'Library/Logs', 'Library/pnpm/store'];
 
@@ -161,7 +163,7 @@ function workingDirs(lines: string[][], cwd: string, home: string, realpath: (p:
     const target = expandHome(args.find((a) => !a.startsWith('-')) ?? '~', home);
     if (/[$`{]/.test(target)) continue;
     for (const dir of [...dirs]) {
-      const moved = resolve(dir, target);
+      const moved = physical(isAbsolute(target) ? target : `${dir}/${target}`, realpath);
       dirs.add(moved);
       dirs.add(resolve(realpath(moved)));
     }
@@ -193,6 +195,19 @@ function protectedIn(token: string, dirs: string[], traverses: boolean, home: st
     }
   }
   return null;
+}
+
+/**
+ * Absolute `p` walked as the system walks it: a `..` leaves the real folder of what precedes it,
+ * since the link before it is followed first.
+ */
+function physical(p: string, realpath: (p: string) => string): string {
+  let path = '/';
+  for (const part of p.split('/')) {
+    if (part === '' || part === '.') continue;
+    path = part === '..' ? dirname(resolve(realpath(path))) : join(path, part);
+  }
+  return path;
 }
 
 /** The real path of `p` with every symlink followed, for as much of it as exists; the rest is joined back. */
@@ -283,12 +298,13 @@ function forbiddenReach(p: string, traverses: boolean, home: string, disk: Disk)
     spelled = spelled.slice(0, spelled.lastIndexOf('/', glob)) || '/';
     traverses = true;
   }
-  spelled = resolve(spelled);
+  const typed = resolve(spelled);
+  spelled = physical(spelled, realpath);
   // the macOS disk ignores case, so ~/documents is ~/Documents
   const under = (a: string, b: string) => isUnder(a.toLowerCase(), b.toLowerCase());
   const library = join(home, 'Library');
   const roots = FORBIDDEN.map((f) => join(home, f));
-  for (const candidate of [spelled, resolve(realpath(spelled))]) {
+  for (const candidate of [typed, spelled, resolve(realpath(spelled))]) {
     const path = candidate.replace(FIRMLINK, '') || '/';
     if (roots.some((r) => under(path, r))) return path;
     if (under(path, library) && !LIBRARY_ALLOWED.some((a) => under(path, join(home, a)))) return path;
@@ -372,7 +388,7 @@ function knownDelete(tokens: string[], deletable: (t: string) => boolean, retire
     for (let i = 2; i < args.length; i += 1) {
       const a = args[i]!;
       if (/^-[af]+$/.test(a) || DOCKER_PRUNE_OPTIONS.has(a) || a.startsWith('--filter=')) continue;
-      if (a === '--filter' && args[i + 1] !== undefined) i += 1;
+      if (a === '--filter' && args[i + 1] !== undefined && !args[i + 1]!.startsWith('-')) i += 1;
       else return false;
     }
     return true;
@@ -399,11 +415,13 @@ export function knownCleanupForm(
 ): boolean {
   if (NOT_PLAIN.test(command.replace(/\$\{HOME\}|\$HOME\b/g, '')) || QUOTED_HOME.test(command)) return false;
   const disk: Disk = { realpath, readdir: options.readdir ?? readdirSync };
-  const roots = [...CLEANUP_ROOTS.map((r) => join(home, r)), tmpdir()].flatMap((r) => [r, resolve(realpath(r))]);
-  const inRoot = (p: string) => roots.some((r) => isUnder(p.toLowerCase(), r.toLowerCase()));
+  const roots = [...CLEANUP_ROOTS.map((r) => join(home, r)), DEFAULT_CLEANUP_DIR].flatMap((r) => [r, resolve(realpath(r))]).map((r) => r.toLowerCase());
+  // strictly inside: a root itself is never deleted without a card
+  const inRoot = (p: string) => roots.some((r) => p.toLowerCase() !== r && isUnder(p.toLowerCase(), r));
+  const dotted = (p: string) => p.split('/').some((part) => part === '.' || part === '..');
   const deletable = (t: string) => {
     const path = expandHome(t, home);
-    if (!isAbsolute(path) || globsIntoFolder(path) || forbiddenReach(path, true, home, disk) !== null) return false;
+    if (!isAbsolute(path) || dotted(path) || globsIntoFolder(path) || forbiddenReach(path, true, home, disk) !== null) return false;
     const glob = path.search(GLOB);
     const base = resolve(glob === -1 ? path : path.slice(0, path.lastIndexOf('/', glob)) || '/');
     return inRoot(base) && inRoot(resolve(realpath(base)));
@@ -411,7 +429,7 @@ export function knownCleanupForm(
   const worktrees = (options.retiredWorktrees ?? []).map((w) => resolve(w));
   const retired = (t: string) => {
     const path = expandHome(t, home);
-    return isAbsolute(path) && !GLOB.test(path) && worktrees.includes(resolve(path)) && forbiddenReach(path, true, home, disk) === null;
+    return isAbsolute(path) && !dotted(path) && !GLOB.test(path) && worktrees.includes(resolve(path)) && forbiddenReach(path, true, home, disk) === null;
   };
   return commands(command.replace(FD_DUPLICATE, ' ')).every((raw) => {
     const kept = withoutNullRedirects(raw);

@@ -2,11 +2,11 @@ import { randomUUID } from 'node:crypto';
 import { access, mkdir, realpath, rm, stat } from 'node:fs/promises';
 import { basename, isAbsolute, join, resolve } from 'node:path';
 import { existsSync, readFileSync } from 'node:fs';
-import { homedir, tmpdir } from 'node:os';
+import { homedir } from 'node:os';
 import { type ApprovalDecision, type DeskPr, type ExternalSessions, type PrDeskState, type SessionState, type DeliveryMode, type MessageOrigin, type RunnerEvent, type RunState, type SessionSummary, type TranscriptEntry, type UpdateCheck, type ModelChoice, type AccountUsage, type SessionFailure, type NewSessionModel, type RelaySettings, type MeetingReminder, type MeetingsState, type ConnectionsState, type Agent, type AgentMessage, type AgentWait, type QueuedMessage, type IssuesState, type LiveEntry } from '@relay/shared';
 import { MeetingWatcher, type ReadCalendar } from './meetings/meeting-watcher';
 import { ApprovalQueue } from './approvals/approval-queue';
-import { classifyCleanupToolUse } from './approvals/cleanup-rules';
+import { classifyCleanupToolUse, DEFAULT_CLEANUP_DIR } from './approvals/cleanup-rules';
 import { isUnder } from './approvals/rules';
 import { QuestionQueue } from './questions/question-queue';
 import { ExecGitInfoProvider, type GitInfoProvider } from './git/git-info';
@@ -79,8 +79,7 @@ const AGENT_PR_POLL_STATES: Agent['state'][] = ['done', 'needs-you'];
 const AGENT_RETIRED_ERROR = 'Este agente está retirado';
 const AGENT_NO_SESSION_ERROR = 'Este agente no llegó a tener sesión; retíralo y lánzalo de nuevo';
 
-/** Where cleanup agents get their folders by default: outside the folders the cleanup rules protect. */
-export const DEFAULT_CLEANUP_DIR = join(tmpdir(), 'relay-cleanup');
+export { DEFAULT_CLEANUP_DIR };
 
 /** Something about an agent worth telling the user. */
 export type AgentEvent = { kind: 'needs-you' | 'done' | 'stuck'; agent: Agent };
