@@ -35,6 +35,11 @@ describe('classifyToolUse', () => {
     'echo `git push -f`',
     'cat <(rm -rf /tmp/x)',
     'tee >(git push -f)',
+    // a quoted opener is text, so the command after it is still seen
+    "echo '>(' ; git push -f",
+    "echo '<(' ; git reset --hard",
+    "echo '\$(' ; git push -f",
+    "awk '\$1>(2)' f; git push -f",
     '(git push -f)',
     'git fetch & git reset --hard',
     'git push origin :main',
@@ -99,6 +104,13 @@ describe('classifyToolUse', () => {
       summary: '/etc/hosts',
     });
   });
+
+  it.each(['echo "$(" ; git push -f', 'echo "<(" ; git reset --hard', 'echo "`" ; git push -f'])(
+    'asks for the whole line when a subshell never closes: %s',
+    (command) => {
+      expect(bash(command)).toMatchObject({ outcome: 'ask', summary: command, patternKey: `Bash ${command}` });
+    },
+  );
 
   it('allows unknown tools', () => {
     expect(classifyToolUse('WebFetch', { url: 'https://x' }, cwd)).toEqual({ outcome: 'allow' });

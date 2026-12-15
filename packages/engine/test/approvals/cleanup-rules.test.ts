@@ -129,3 +129,53 @@ describe('classifyCleanupToolUse, review round 1', () => {
     expect(bash(command).outcome).not.toBe('allow');
   });
 });
+
+describe('classifyCleanupToolUse, review round 2', () => {
+  const links: [string, string][] = [
+    ['/Volumes/Macintosh HD', '/'],
+    ['/tmp/l', '/Users/demo/.ssh'],
+    ['/tmp/h', '/Users/demo'],
+  ];
+  /** Models symlinks without touching the disk. */
+  const realpath = (p: string) => {
+    for (const [from, to] of links) if (p === from || p.startsWith(`${from}/`)) return to + p.slice(from.length);
+    return p;
+  };
+  const linked = (toolName: string, input: Record<string, unknown>) => classifyCleanupToolUse(toolName, input, cwd, home, realpath);
+
+  it.each([
+    "echo '<(' ; rm -rf ~/Documents",
+    "echo '>(' ; cat ~/.ssh/id_rsa",
+    'echo "$(" ; rm -rf ~/Documents',
+    'echo "<(" ; cat ~/.ssh/id_rsa',
+  ])('still denies after a quoted or unclosed subshell opener: %s', (command) => {
+    expect(bash(command).outcome).toBe('deny');
+  });
+
+  it.each([
+    ['Read', { file_path: '/Volumes/Macintosh HD/Users/demo/.ssh/id_rsa' }],
+    ['Bash', { command: 'cat "/Volumes/Macintosh HD/Users/demo/.ssh/id_rsa"' }],
+    ['Bash', { command: 'cat /tmp/l/id_rsa' }],
+    ['Read', { file_path: '/tmp/l/id_rsa' }],
+    ['Glob', { path: '/tmp/l' }],
+    ['Bash', { command: 'du -sh /tmp/h' }],
+    ['Bash', { command: 'rm -rf /tmp/l' }],
+  ])('denies a protected folder reached through a symlink: %s %j', (tool, input) => {
+    expect(linked(tool, input).outcome).toBe('deny');
+  });
+
+  it('measures through a symlink that leads somewhere allowed', () => {
+    expect(linked('Bash', { command: 'du -sh /tmp/h/Library/Caches' })).toEqual({ outcome: 'allow' });
+  });
+
+  it.each([
+    'cat<~/.ssh/id_rsa',
+    'echo x>~/.ssh/authorized_keys',
+    'echo x>>~/.ssh/authorized_keys',
+    'cat 0<~/.ssh/id_rsa',
+    'cat<<<~/.ssh/id_rsa',
+    'echo x 2>~/Documents/err',
+  ])('denies a protected path glued to a redirect: %s', (command) => {
+    expect(bash(command).outcome).toBe('deny');
+  });
+});

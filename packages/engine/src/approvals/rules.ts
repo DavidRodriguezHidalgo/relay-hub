@@ -92,13 +92,22 @@ function tokenize(segment: string): string[] {
 /** True when a `$(`, `<(` or `>(` subshell opens at `i`. */
 const opensSubshell = (line: string, i: number): boolean => line[i + 1] === '(' && '$<>'.includes(line[i] ?? ' ');
 
-/** Pulls `$(...)`, `<(...)`, `>(...)` and backtick bodies out of a line, returning them plus the line with them blanked. */
-function extractSubshells(line: string): { outer: string; inner: string[] } {
+/**
+ * Pulls `$(...)`, `<(...)`, `>(...)` and backtick bodies out of a line, returning them plus the line
+ * with them blanked. Openers inside single quotes are text. `unclosed` is true when one never closes:
+ * its body then runs to the end of the line and the shell would read the line differently.
+ */
+function extractSubshells(line: string): { outer: string; inner: string[]; unclosed: boolean } {
   const inner: string[] = [];
   let outer = '';
+  let unclosed = false;
+  let quote: '"' | "'" | null = null;
   let i = 0;
   while (i < line.length) {
-    if (opensSubshell(line, i)) {
+    const ch = line[i]!;
+    if (ch === "'" && quote !== '"') quote = quote === "'" ? null : "'";
+    else if (ch === '"' && quote !== "'") quote = quote === '"' ? null : '"';
+    if (quote !== "'" && opensSubshell(line, i)) {
       let depth = 1;
       let j = i + 2;
       while (j < line.length && depth > 0) {
@@ -106,23 +115,32 @@ function extractSubshells(line: string): { outer: string; inner: string[] } {
         else if (line[j] === ')') depth -= 1;
         j += 1;
       }
-      inner.push(line.slice(i + 2, j - 1));
+      if (depth > 0) unclosed = true;
+      inner.push(line.slice(i + 2, depth > 0 ? j : j - 1));
       outer += ' ';
       i = j;
       continue;
     }
-    if (line[i] === '`') {
+    if (quote !== "'" && ch === '`') {
       const j = line.indexOf('`', i + 1);
+      if (j === -1) unclosed = true;
       const end = j === -1 ? line.length : j;
       inner.push(line.slice(i + 1, end));
       outer += ' ';
       i = end + 1;
       continue;
     }
-    outer += line[i];
+    outer += ch;
     i += 1;
   }
-  return { outer, inner };
+  return { outer, inner, unclosed };
+}
+
+/** True when a subshell anywhere in the line, nested ones included, never closes. */
+export function hasUnclosedSubshell(line: string, depth = 0): boolean {
+  if (depth > 4) return false;
+  const { inner, unclosed } = extractSubshells(line);
+  return unclosed || inner.some((s) => hasUnclosedSubshell(s, depth + 1));
 }
 
 /** Every command in the line, including those nested in subshells and `sh -c` strings, as tokens. */
@@ -307,6 +325,8 @@ export function classifyToolUse(
 
   if (toolName === 'Bash' && typeof input.command === 'string') {
     const command = input.command;
+    // what such a line runs cannot be read from its text, so only this exact line can be allowed
+    if (hasUnclosedSubshell(command)) return { outcome: 'ask', reason: 'destructive-git', summary: command, patternKey: `Bash ${command}` };
     const all = commands(command);
     for (const tokens of all) {
       const key = destructiveKey(normalize(tokens));

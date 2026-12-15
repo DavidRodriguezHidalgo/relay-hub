@@ -1,6 +1,7 @@
+import { realpathSync } from 'node:fs';
 import { homedir } from 'node:os';
-import { join, resolve } from 'node:path';
-import { commands, gitSubcommand, isUnder, normalize, PATH_KEYS, pathOf, type Verdict } from './rules';
+import { basename, dirname, join, resolve } from 'node:path';
+import { commands, gitSubcommand, hasUnclosedSubshell, isUnder, normalize, PATH_KEYS, pathOf, type Verdict } from './rules';
 
 /** Folders under the home directory the cleanup agent may never touch, not even to measure. */
 const FORBIDDEN = [
@@ -42,8 +43,10 @@ const UNRESOLVED = /\$(?!HOME\b)|`|[<>]\(|[{\\]/;
 const ASSIGNMENT = /^[A-Za-z_][A-Za-z0-9_]*=/;
 /** `~user` or `~+`: a folder the classifier cannot resolve. */
 const UNRESOLVED_TILDE = /(^|[=:])~(?!\/|$)/;
-/** A redirect glued to its target, as in `<~/.ssh/id_rsa` or `>>file`. */
-const REDIRECT_PREFIX = /^\d*[<>]+&?/;
+/** A redirect operator, glued or not to the command and its target, as in `cat<~/.ssh/id_rsa` or `x>>file`. */
+const REDIRECT_OPERATOR = /[<>]+&?/;
+/** What separates the words of a line, for reading one whose subshells cannot be parsed. */
+const RAW_WORD_BREAK = /[\s;|&()`<>]+/;
 /** The macOS firmlink through which every home folder can also be reached. */
 const FIRMLINK = /^\/System\/Volumes\/Data(?=\/|$)/i;
 /** `git branch` flags that only list branches. */
@@ -67,25 +70,47 @@ function withoutNullRedirects(tokens: string[]): string[] {
   return kept;
 }
 
+/** The real path of `p` with every symlink followed, for as much of it as exists; the rest is joined back. */
+export function realpathOfExisting(p: string): string {
+  const rest: string[] = [];
+  let head = p;
+  for (;;) {
+    try {
+      return join(realpathSync.native(head), ...rest);
+    } catch {
+      const parent = dirname(head);
+      if (parent === head) return p;
+      rest.unshift(basename(head));
+      head = parent;
+    }
+  }
+}
+
 /**
- * The forbidden folder `p` reaches, or null. A glob, and a program that walks folders, also reach
- * the forbidden folders inside the one they are given, and those are named instead.
+ * The forbidden folder `p` reaches, or null, judged both as spelled and with its symlinks followed.
+ * A glob, and a program that walks folders, also reach the forbidden folders inside the one they
+ * are given, and those are named instead.
  */
-function forbiddenReach(p: string, traverses: boolean, home: string): string | null {
-  let path = p;
-  const glob = path.search(GLOB);
+function forbiddenReach(p: string, traverses: boolean, home: string, realpath: (p: string) => string): string | null {
+  let spelled = p;
+  const glob = spelled.search(GLOB);
   if (glob !== -1) {
-    path = path.slice(0, path.lastIndexOf('/', glob)) || '/';
+    spelled = spelled.slice(0, spelled.lastIndexOf('/', glob)) || '/';
     traverses = true;
   }
-  path = resolve(path).replace(FIRMLINK, '') || '/';
+  spelled = resolve(spelled);
   // the macOS disk ignores case, so ~/documents is ~/Documents
   const under = (a: string, b: string) => isUnder(a.toLowerCase(), b.toLowerCase());
   const library = join(home, 'Library');
   const roots = FORBIDDEN.map((f) => join(home, f));
-  if (roots.some((r) => under(path, r))) return path;
-  if (under(path, library) && !LIBRARY_ALLOWED.some((a) => under(path, join(home, a)))) return path;
-  return traverses ? ([...roots, library].find((r) => under(r, path)) ?? null) : null;
+  for (const candidate of [spelled, resolve(realpath(spelled))]) {
+    const path = candidate.replace(FIRMLINK, '') || '/';
+    if (roots.some((r) => under(path, r))) return path;
+    if (under(path, library) && !LIBRARY_ALLOWED.some((a) => under(path, join(home, a)))) return path;
+    const inside = traverses ? [...roots, library].find((r) => under(r, path)) : undefined;
+    if (inside) return inside;
+  }
+  return null;
 }
 
 /** True when one command of a line only reads. */
@@ -116,7 +141,13 @@ function measures(tokens: string[]): boolean {
  * Decides a tool call of the cleanup agent: denied when it reaches a forbidden folder, allowed
  * when it only measures or reads, and otherwise waiting for the user's card.
  */
-export function classifyCleanupToolUse(toolName: string, input: Record<string, unknown>, cwd: string, home: string = homedir()): Verdict {
+export function classifyCleanupToolUse(
+  toolName: string,
+  input: Record<string, unknown>,
+  cwd: string,
+  home: string = homedir(),
+  realpath: (p: string) => string = realpathOfExisting,
+): Verdict {
   const deny = (p: string): Verdict => ({ outcome: 'deny', message: `La limpieza no puede tocar ${p}: es una carpeta protegida.` });
   const ask = (summary: string): Verdict => ({ outcome: 'ask', reason: 'cleanup', summary, patternKey: `cleanup ${summary}` });
 
@@ -129,16 +160,21 @@ export function classifyCleanupToolUse(toolName: string, input: Record<string, u
       const assigns = kept.slice(0, kept.length - tokens.length).some((t) => ASSIGNMENT.test(t));
       return { raw, tokens, assigns };
     });
+    // an unclosed subshell hides the rest of the line from `commands`, so its plain words are checked too
+    if (hasUnclosedSubshell(command)) {
+      all.push({ raw: command.split(RAW_WORD_BREAK).map((w) => w.replace(/["']/g, '')), tokens: [], assigns: false });
+    }
     for (const { raw, tokens } of all) {
       const traverses = TRAVERSING.has(tokens[0] ?? '');
       for (const token of raw) {
-        const bare = token.replace(REDIRECT_PREFIX, '');
-        if (UNRESOLVED_TILDE.test(bare)) return deny(bare);
-        // an assignment (`D=~/Documents`) names a path after its `=`
-        for (const t of bare.includes('=') ? [bare, bare.slice(bare.indexOf('=') + 1)] : [bare]) {
-          const p = pathOf(t, cwd, undefined, home);
-          const hit = p && forbiddenReach(p, traverses, home);
-          if (hit) return deny(hit);
+        for (const bare of token.split(REDIRECT_OPERATOR).filter(Boolean)) {
+          if (UNRESOLVED_TILDE.test(bare)) return deny(bare);
+          // an assignment (`D=~/Documents`) names a path after its `=`
+          for (const t of bare.includes('=') ? [bare, bare.slice(bare.indexOf('=') + 1)] : [bare]) {
+            const p = pathOf(t, cwd, undefined, home);
+            const hit = p && forbiddenReach(p, traverses, home, realpath);
+            if (hit) return deny(hit);
+          }
         }
       }
     }
@@ -150,7 +186,7 @@ export function classifyCleanupToolUse(toolName: string, input: Record<string, u
   if (toolName === 'Glob' && typeof input.pattern === 'string') raws.push(resolve(raws[0] ?? cwd, input.pattern));
   const traverses = toolName === 'Glob' || toolName === 'Grep';
   for (const raw of raws) {
-    const hit = forbiddenReach(resolve(cwd, raw), traverses, home);
+    const hit = forbiddenReach(resolve(cwd, raw), traverses, home, realpath);
     if (hit) return deny(hit);
   }
   if (toolName === 'Read' || traverses) return { outcome: 'allow' };
