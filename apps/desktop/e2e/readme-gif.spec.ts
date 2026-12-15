@@ -2,7 +2,8 @@ import { _electron as electron, test, type Page } from '@playwright/test';
 import { IPC, type Agent, type AgentMessage, type AgentWait, type AccountUsage, type CalendarEvent, type ModelChoice, type NewSessionModel, type TranscriptEntry } from '@relay/shared';
 import { execFileSync } from 'node:child_process';
 import { mkdir, rm, writeFile } from 'node:fs/promises';
-import { delimiter, join, resolve } from 'node:path';
+import { join, resolve } from 'node:path';
+import { env } from './office';
 
 // Records docs/media/office.gif: RECORD_README_GIF=1 pnpm --filter @relay/desktop test:e2e readme-gif
 // Everything on screen is demo data: stub gh, acli and calendar, a throwaway HOME, no git fetch
@@ -133,33 +134,40 @@ const calendar: { access: 'granted'; events: CalendarEvent[] } = {
   ],
 };
 
-/** Floor → an agent's conversation, its question answered there → a new agent on an issue → Ajustes › Conexiones. */
+/** The desk with the calendar lit → the question answered in the inbox → a new agent from the empty pad → the red-CI folder → «Vista lista». */
 async function walkThrough(page: Page): Promise<void> {
-  const desk = page.getByRole('region', { name: 'Tu mesa' });
-  const zone = page.getByRole('region', { name: 'Zona de agentes' });
-  await page.waitForTimeout(2500);
-  await zone.getByRole('button', { name: /DEMO-2/ }).click();
-  const conversation = page.getByRole('region', { name: 'Conversación de DEMO-2' });
-  await conversation.getByText('Lo tengo localizado; sigo con el cambio.').waitFor();
+  const object = (name: string | RegExp) => page.getByRole('button', { name });
+  const panel = page.locator('.desk-panel');
+  await page.waitForTimeout(3000);
+  await object(/^Calendario: Daily del equipo/).click();
+  await panel.getByText('Daily del equipo').waitFor();
   await page.waitForTimeout(2000);
-  await conversation.getByRole('button', { name: '50' }).click();
+  await object('Bandeja: 1 pendiente').click();
+  await panel.getByText('¿Cuántos pedidos por página?').waitFor();
   await page.waitForTimeout(2000);
-  await conversation.getByRole('button', { name: '← Oficina' }).click();
-  await desk.waitFor();
-  await page.waitForTimeout(1000);
-  await zone.getByRole('button', { name: /Lanzar agente/ }).click();
-  await page.getByText('Modo oscuro en el panel de ajustes').waitFor();
+  await panel.getByRole('button', { name: '50' }).click();
+  await panel.getByText('Nada pendiente').waitFor();
+  await object('DEMO-2: Trabajando').waitFor();
+  await page.waitForTimeout(2000);
+  await object('Lanzar agente').click();
+  await panel.getByText('Modo oscuro en el panel de ajustes').waitFor();
   await page.waitForTimeout(1500);
-  await page.getByRole('radio', { name: /DEMO-5/ }).check();
+  await panel.getByRole('radio', { name: /DEMO-5/ }).check();
   await page.waitForTimeout(600);
-  await page.getByLabel('Instrucciones (opcional)').pressSequentially('Respeta los colores del tema', { delay: 40 });
+  await panel.getByLabel('Instrucciones (opcional)').pressSequentially('Respeta los colores del tema', { delay: 40 });
   await page.waitForTimeout(800);
-  await page.getByRole('group', { name: 'Lanzar agente' }).getByRole('button', { name: 'Lanzar agente' }).click();
+  await panel.getByRole('group', { name: 'Lanzar agente' }).getByRole('button', { name: 'Lanzar agente' }).click();
+  const conversation = page.getByRole('region', { name: 'Conversación de DEMO-5' });
+  await conversation.waitFor();
+  await page.waitForTimeout(1500);
+  await conversation.getByRole('button', { name: '← Oficina' }).click();
+  await object('DEMO-5: Arrancando').waitFor();
+  await page.waitForTimeout(2000);
+  await object('PRs: 1').click();
+  await panel.getByText('demo/relay#7 DEMO-12 Fix flaky login').waitFor();
   await page.waitForTimeout(2500);
-  await page.getByRole('button', { name: 'Ajustes', exact: true }).click();
-  const connections = page.getByRole('region', { name: 'Conexiones' });
-  await connections.scrollIntoViewIfNeeded();
-  await connections.getByText('Sesión iniciada').first().waitFor({ timeout: 15_000 });
+  await object('Vista lista').click();
+  await page.getByRole('region', { name: 'Tu mesa' }).getByText('CI rojo').waitFor();
   await page.waitForTimeout(3000);
 }
 
@@ -174,19 +182,12 @@ test('records the office walkthrough for the README', async () => {
 
   const app = await electron.launch({
     args: [resolve(__dirname, '../.vite/build/main.js'), `--user-data-dir=${join(root, 'userData')}`],
-    env: {
-      ...process.env,
-      HOME: join(root, 'home'),
-      PATH: `${resolve(__dirname, 'fixtures/bin')}${delimiter}${process.env.PATH ?? ''}`,
-      RELAY_PROJECTS_DIR: join(root, 'projects'),
-      RELAY_DEMO_CALENDAR: join(root, 'calendar.json'),
-      RELAY_NO_AGENT_RUNTIME: '1',
-      GIT_ALLOW_PROTOCOL: 'file',
-    },
+    env: { ...env(root), RELAY_DEMO_CALENDAR: join(root, 'calendar.json') },
   });
   const page = await app.firstWindow();
   await page.setViewportSize({ width: 1280, height: 800 });
-  await page.emulateMedia({ colorScheme: 'dark' });
+  // reduced motion holds the rain still: with it moving every frame differs and the GIF weighs 3.3 MB instead of 0.5 MB
+  await page.emulateMedia({ colorScheme: 'dark', reducedMotion: 'reduce' });
   await page.evaluate((repo) => window.relay.setAgentRepo(repo), join(root, 'home', 'code', 'shop'));
 
   // The engine keeps its own (empty) agents; the window is answered with the demo ones instead,
@@ -248,11 +249,11 @@ test('records the office walkthrough for the README', async () => {
     { agents, waits, usage, titles, models, newSessionModel, conversations, ipc: IPC },
   );
   await page.reload();
-  const floor = page.locator('.floor');
-  await floor.waitFor();
-  const desk = page.getByRole('region', { name: 'Tu mesa' });
-  await desk.getByText('CI rojo').waitFor({ timeout: 15_000 });
-  await page.getByText('Daily del equipo').waitFor({ timeout: 15_000 });
+  // every object the walkthrough clicks is drawn and holds its demo data
+  const placed = page.locator('.desk-view__target:not(.desk-view__target--unplaced)');
+  for (const name of [/^Calendario: Daily del equipo/, 'PRs: 1', 'DEMO-2: Te necesita', 'Lanzar agente', 'Bandeja: 1 pendiente']) {
+    await placed.and(page.getByRole('button', { name })).waitFor({ timeout: 15_000 });
+  }
 
   let recording = true;
   let count = 0;

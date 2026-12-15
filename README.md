@@ -2,15 +2,26 @@
 
 A small virtual office on your Mac: it makes sure you never miss a meeting, tells you when a pull
 request needs you, and lets you send Claude Code agents to work on your Jira issues — all from one
-window shaped like an office floor.
+window drawn as a desk in a neon apartment.
 
-![The office: a meeting about to start, an agent's question answered at your desk, a new agent launched on a Jira issue, and the connections in Ajustes](docs/media/office.gif)
+![The office as a desk in a neon apartment: the calendar lit by a meeting about to start, an agent's question answered from the inbox, a new agent launched on a Jira issue from the empty pad, the folder of a pull request with red CI, and the same day as cards in Vista lista](docs/media/office.gif)
 
 The app's interface is in Spanish; this README uses its labels as they appear on screen.
 
 ## The office
 
-The window is one floor with three rooms.
+The window opens on a desk in a neon apartment, with rain on the window, and each object on it is
+a thing of your day: the calendar is your next meeting, the folders are your pull requests, each
+small robot on a lit pad is an agent, the empty pad with a **＋** launches a new one, the monitors
+are your own Claude Code sessions, and the tray is the inbox of questions and permissions waiting
+on you. An object's light is its state: amber needs you, red failed, blue is working, green is
+done. Click an object, or reach it with the keyboard, to open its panel beside the desk; a robot
+or a monitor opens its conversation.
+
+**Vista lista**, in the desk's top-left corner, shows the same day as cards, in the rooms described
+below, and **Mesa** brings the desk back. Each panel of the desk holds the cards of its room, so
+everything below works the same from either view. Relay shows the cards by itself where the desk
+cannot be drawn.
 
 **Sala de reuniones** (the meeting room) shows your next meeting from the macOS Calendar. It stays
 quiet while there is time, then lights up with a countdown when the meeting is about to start.
