@@ -26,6 +26,8 @@ export function DeskView({ model, active, createScene = loadScene, onActivate, o
   const [reducedMotion] = useState(prefersReducedMotion);
   /** The canvas size the scene was last given; a new one moves the objects, so they are drawn and measured again. */
   const [size, setSize] = useState('');
+  /** The size the buttons were last placed at; null while the desk is hidden, so coming back draws and places again. */
+  const measured = useRef<string | null>(null);
   const targets = deskTargets(model);
 
   useEffect(() => {
@@ -61,8 +63,13 @@ export function DeskView({ model, active, createScene = loadScene, onActivate, o
   }, [scene]);
 
   useEffect(() => {
-    if (!scene || !active) return;
-    scene.update(model);
+    if (!scene || !active) {
+      measured.current = null;
+      return;
+    }
+    const redrawn = scene.update(model);
+    if (!redrawn && measured.current === size) return;
+    measured.current = size;
     if (reducedMotion) scene.renderOnce();
     setRects(Object.fromEntries(deskTargets(model).map((t) => [t.key, scene.rectOf(t.key)])));
   }, [scene, model, active, reducedMotion, size]);

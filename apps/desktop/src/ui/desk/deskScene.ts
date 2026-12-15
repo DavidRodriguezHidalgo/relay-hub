@@ -1,7 +1,8 @@
 import type { DeskModel } from './deskModel';
 
 export interface DeskScene {
-  update(model: DeskModel): void;
+  /** Says whether anything was drawn differently from the last model. */
+  update(model: DeskModel): boolean;
   /** The object under the pointer or keyboard focus; null for none. */
   setHighlight(key: string | null): void;
   /** Where a target's object is on the canvas in CSS pixels, from deskTargets keys; null when not drawn. */

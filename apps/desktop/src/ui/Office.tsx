@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { deskModel, type DeskPanel, type DeskTarget } from './desk/deskModel';
 import { DeskPanelView } from './desk/DeskPanelView';
 import type { CreateDeskScene } from './desk/deskScene';
@@ -25,6 +25,12 @@ export function Office({ hidden, createScene, ...floor }: Props) {
   const { focusedId, onSelectAgent, onSelectSession } = floor;
   useEffect(() => setPanel(null), [focusedId, hidden]);
   const onUnavailable = useCallback(() => setFallback(true), []);
+  /** The desk button that opened the panel; closing the panel gives it the focus back. */
+  const opener = useRef<HTMLElement | null>(null);
+  const onPanel = useCallback((next: DeskPanel | null) => {
+    setPanel(next);
+    if (!next) opener.current?.focus();
+  }, []);
 
   const choose = (next: OfficeView) => {
     setView(next);
@@ -34,7 +40,10 @@ export function Office({ hidden, createScene, ...floor }: Props) {
   const activate = (target: DeskTarget) => {
     if (target.kind === 'agent') onSelectAgent(target.id);
     else if (target.kind === 'session') onSelectSession(target.id);
-    else setPanel(target.panel);
+    else {
+      opener.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+      setPanel(target.panel);
+    }
   };
   const list = fallback || view === 'list';
 
@@ -56,7 +65,7 @@ export function Office({ hidden, createScene, ...floor }: Props) {
       ) : (
         <main className="desk" aria-label="Oficina">
           <DeskView model={deskModel({ ...floor, now })} active={!hidden} createScene={createScene} onActivate={activate} onUnavailable={onUnavailable} />
-          {panel && <DeskPanelView {...floor} panel={panel} onPanel={setPanel} />}
+          {panel && <DeskPanelView {...floor} panel={panel} onPanel={onPanel} />}
         </main>
       )}
     </div>

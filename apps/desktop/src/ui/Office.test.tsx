@@ -37,9 +37,9 @@ const agentApi = () => ({
 function fakeScene() {
   let lost = () => undefined as void;
   const scene = {
-    update: vi.fn(),
+    update: vi.fn(() => true),
     setHighlight: vi.fn(),
-    rectOf: vi.fn(() => ({ x: 10, y: 20, width: 30, height: 40 })),
+    rectOf: vi.fn((): ReturnType<DeskScene['rectOf']> => ({ x: 10, y: 20, width: 30, height: 40 })),
     resize: vi.fn(),
     setRunning: vi.fn(),
     renderOnce: vi.fn(),
@@ -122,7 +122,7 @@ describe('Office', () => {
 
   it('keeps a button focusable while its object is not drawn', async () => {
     const fake = fakeScene();
-    fake.scene.rectOf.mockReturnValue(null as never);
+    fake.scene.rectOf.mockReturnValue(null);
     render(<Office {...props({ createScene: fake.createScene })} />);
     await vi.waitFor(() => expect(fake.scene.update).toHaveBeenCalled());
     const inbox = screen.getByRole('button', { name: 'Bandeja: 2 pendientes' });
@@ -209,14 +209,27 @@ describe('Office', () => {
     expect(given.onSelectAgent).toHaveBeenCalledWith('ag8');
   });
 
-  it('closes a panel with Escape or «Cerrar»', async () => {
+  it('closes a panel with Escape or «Cerrar», and the focus goes back to its object', async () => {
     await renderDesk();
-    await userEvent.click(screen.getByRole('button', { name: 'PRs: 1' }));
+    const folders = screen.getByRole('button', { name: 'PRs: 1' });
+    await userEvent.click(folders);
+    await userEvent.click(within(screen.getByRole('complementary')).getByRole('heading'));
+    expect(folders).not.toHaveFocus();
     await userEvent.keyboard('{Escape}');
     expect(screen.queryByRole('complementary')).not.toBeInTheDocument();
-    await userEvent.click(screen.getByRole('button', { name: 'PRs: 1' }));
+    expect(folders).toHaveFocus();
+
+    const inbox = screen.getByRole('button', { name: 'Bandeja: 2 pendientes' });
+    await userEvent.click(inbox);
     await userEvent.click(screen.getByRole('button', { name: 'Cerrar' }));
     expect(screen.queryByRole('complementary')).not.toBeInTheDocument();
+    expect(inbox).toHaveFocus();
+  });
+
+  it('names the PR folders by their error when GitHub cannot be read', async () => {
+    await renderDesk({ prs: { prs: [red], error: 'sin red', checkedAt: null } });
+    await userEvent.click(screen.getByRole('button', { name: 'PRs: error al leer' }));
+    expect(screen.getByRole('complementary', { name: 'PRs' })).toHaveTextContent('No se pudo leer GitHub: sin red');
   });
 
   it('switches to the list and back, and remembers the choice', async () => {
@@ -314,6 +327,17 @@ describe('Office', () => {
     expect(scene.setRunning).not.toHaveBeenCalledWith(true);
     expect(scene.renderOnce).toHaveBeenCalled();
     expect(scene.renderOnce.mock.invocationCallOrder[0]).toBeGreaterThan(scene.update.mock.invocationCallOrder[0]!);
+  });
+
+  it('draws nothing again for a model the scene already shows', async () => {
+    vi.stubGlobal('matchMedia', () => ({ matches: true }));
+    const { given, rerender, scene } = await renderDesk();
+    scene.update.mockReturnValue(false);
+    for (const call of [scene.update, scene.renderOnce, scene.rectOf]) call.mockClear();
+    rerender(<Office {...given} activityOf={() => null} />);
+    expect(scene.update).toHaveBeenCalledTimes(1);
+    expect(scene.renderOnce).not.toHaveBeenCalled();
+    expect(scene.rectOf).not.toHaveBeenCalled();
   });
 
   it('gives the scene a new model every minute', async () => {

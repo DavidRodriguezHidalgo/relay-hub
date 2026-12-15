@@ -12,7 +12,7 @@ export type DeskTarget = { kind: 'agent'; id: string } | { kind: 'session'; id: 
 export interface DeskItem { id: string; label: string; glow: Glow; ciRed: boolean; focused: boolean }
 export interface DeskModel {
   calendar: { glow: Glow; title: string | null; start: string | null; live: boolean; label: string };
-  prs: { shown: DeskItem[]; more: number; glow: Glow };
+  prs: { shown: DeskItem[]; more: number; glow: Glow; label: string };
   mechs: { shown: DeskItem[]; more: number };
   sessions: { shown: DeskItem[]; more: number };
   inbox: { notes: number; count: number; label: string };
@@ -50,7 +50,7 @@ function calendarOf(meetings: MeetingsState | null, now: Date): DeskModel['calen
   const { mode } = meetings ? roomState(meetings, now) : { mode: 'loading' as const };
   const empty = { glow: 'idle' as Glow, title, start, live: false, label: 'Calendario: sin reuniones próximas' };
   if (mode === 'no-access') return { ...empty, glow: 'warning', label: 'Calendario: sin acceso' };
-  const label = title && start ? `Calendario: ${title} a las ${clockTime(start)}` : empty.label;
+  const label = meetings?.error ? 'Calendario: error al leer' : title && start ? `Calendario: ${title} a las ${clockTime(start)}` : empty.label;
   const glow: Glow = meetings?.error ? 'warning' : mode === 'live' ? 'working' : mode === 'soon' ? 'waits' : 'idle';
   return { glow, title, start, live: mode === 'live', label };
 }
@@ -97,6 +97,7 @@ export function deskModel(input: DeskInput): DeskModel {
     prs: {
       ...prItems,
       glow: prs?.error ? 'warning' : (prItems.shown[0]?.glow ?? 'idle'),
+      label: prs?.error ? 'PRs: error al leer' : `PRs: ${prList.length}`,
     },
     mechs,
     sessions,
@@ -121,7 +122,7 @@ export function deskTargets(model: DeskModel): { key: string; label: string; tar
   const panel = (p: DeskPanel): DeskTarget => ({ kind: 'panel', panel: p });
   return [
     { key: 'calendar', label: model.calendar.label, target: panel('calendar') },
-    { key: 'prs', label: `PRs: ${model.prs.shown.length + model.prs.more}`, target: panel('prs') },
+    { key: 'prs', label: model.prs.label, target: panel('prs') },
     ...model.mechs.shown.map((m) => ({ key: `mech:${m.id}`, label: m.label, target: { kind: 'agent', id: m.id } as DeskTarget })),
     ...(model.mechs.more > 0 ? [{ key: 'mechs-more', label: `${model.mechs.more} agentes más`, target: panel('agents') }] : []),
     { key: 'dock', label: 'Lanzar agente', target: panel('launch') },

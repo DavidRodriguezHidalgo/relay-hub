@@ -136,7 +136,6 @@ export const createDeskScene: CreateDeskScene = async (canvas, { reducedMotion }
 
   const box = (parent: T.Object3D, material: T.Material, size: Vec, at: Vec) => mesh(parent, BOX, material, at, size);
   const tube = (parent: T.Object3D, material: T.Material, radius: number, height: number, at: Vec) => mesh(parent, CYL, material, at, [radius, height, radius]);
-  const ball = (parent: T.Object3D, material: T.Material, radius: number, at: Vec) => mesh(parent, BALL, material, at, [radius, radius, radius]);
   const sheet = (parent: T.Object3D, material: T.Material, w: number, h: number, at: Vec) => mesh(parent, PLANE, material, at, [w, h, 1]);
   const flat = (made: T.Mesh) => {
     made.rotation.x = -Math.PI / 2;
@@ -395,6 +394,25 @@ export const createDeskScene: CreateDeskScene = async (canvas, { reducedMotion }
     });
   }
 
+  /** A lit «+N» for what does not fit on an object. */
+  function overflow(s: Section, key: string, parent: T.Object3D, more: number, at: Vec) {
+    const mark = glowing(0xffffff, { map: sign(`+${more}`), ...SEE });
+    sheet(parent, mark, 0.4, 0.3, at);
+    lamp(s, key, 'idle', false, [mark], 0, CYAN);
+  }
+
+  /** A red «CI» post-it. */
+  function ciNote(parent: T.Object3D, size: number, at: Vec) {
+    const note = texture(64, 64, (g, w, h) => {
+      g.fillStyle = css(GLOW.failed);
+      g.fillRect(0, 0, w, h);
+      g.fillStyle = '#ffffff';
+      g.font = `bold 28px ${SANS}`;
+      g.fillText('CI', 15, 42);
+    });
+    sheet(parent, glowing(0xffffff, { map: note }), size, size, at).rotation.z = -0.12;
+  }
+
   function calendar(part: DeskModel['calendar'], s: Section) {
     const board = group(s.root, [-2.65, 0, 0.25], 0.38);
     const easel = group(board, [0, 0.37, 0]);
@@ -456,17 +474,9 @@ export const createDeskScene: CreateDeskScene = async (canvas, { reducedMotion }
         g.fillText(wrap(g, pr.label.split(':')[0] ?? '', w - 46, 1).join(''), 38, 27);
       });
       sheet(folder, glowing(0xffffff, { map: label }), 0.9, 0.14, [0, h / 2 - 0.09, 0.022]);
-      if (pr.ciRed) {
-        const note = texture(64, 64, (g, w, hh) => {
-          g.fillStyle = css(GLOW.failed);
-          g.fillRect(0, 0, w, hh);
-          g.fillStyle = '#ffffff';
-          g.font = `bold 28px ${SANS}`;
-          g.fillText('CI', 15, 42);
-        });
-        sheet(folder, glowing(0xffffff, { map: note }), 0.2, 0.2, [0.33, h / 2 + 0.06, 0.045]).rotation.z = -0.12;
-      }
+      if (pr.ciRed) ciNote(folder, 0.2, [0.33, h / 2 + 0.06, 0.045]);
     });
+    if (part.more > 0) overflow(s, 'prs', rack, part.more, [0.3, 1.42, -0.45]);
     s.targets.set('prs', rack);
   }
 
@@ -501,12 +511,7 @@ export const createDeskScene: CreateDeskScene = async (canvas, { reducedMotion }
     const left = arm(-1);
     const right = arm(1);
     if (item.glow === 'done') head.rotation.x = 0.25;
-    if (item.ciRed) {
-      const beacon = glowing();
-      tube(head, trim, 0.008, 0.1, [0.09, 0.16, 0]);
-      ball(head, beacon, 0.04, [0.09, 0.23, 0]);
-      lamp(s, `mech:${item.id}`, 'failed', item.focused, [beacon], phase);
-    }
+    if (item.ciRed) ciNote(head, 0.24, [0.13, 0.25, 0]);
     s.ticks.push((t) => {
       if (item.glow === 'working') {
         fig.position.y = 0.02 + Math.abs(Math.sin(t * 3 + phase)) * 0.03;
@@ -569,9 +574,7 @@ export const createDeskScene: CreateDeskScene = async (canvas, { reducedMotion }
         });
         sheet(win, glowing(0xffffff, { map: face }), wide, tall, [0, 0, 0.004]);
         if (!item) {
-          const mark = glowing(0xffffff, { map: sign(`+${part.more}`), ...SEE });
-          sheet(win, mark, 0.4, 0.3, [0, 0, 0.008]);
-          lamp(s, key, 'idle', false, [mark], 0, CYAN);
+          overflow(s, key, win, part.more, [0, 0, 0.008]);
         } else if (item.glow === 'working') {
           const cursor = sheet(win, glowing(GLOW.working), 0.03, 0.05, [-wide / 2 + 0.07, -tall / 2 + 0.09, 0.008]);
           s.ticks.push((t) => {
@@ -583,7 +586,7 @@ export const createDeskScene: CreateDeskScene = async (canvas, { reducedMotion }
     });
   }
 
-  function inbox(notes: number, s: Section) {
+  function inbox({ notes, count }: DeskModel['inbox'], s: Section) {
     const tray = group(s.root, [1.9, 0, 1.2], -0.12);
     box(tray, metal, [1.05, 0.05, 0.7], [0, 0.025, 0]);
     const walls: [number, number, number, number][] = [[1.05, 0.04, 0, -0.33], [0.04, 0.7, -0.505, 0], [0.04, 0.7, 0.505, 0]];
@@ -595,6 +598,7 @@ export const createDeskScene: CreateDeskScene = async (canvas, { reducedMotion }
       const note = glowing(i % 2 ? 0x7df9ff : 0xff5fb0);
       flat(sheet(tray, note, 0.36, 0.36, [-0.28 + i * 0.14, 0.056 + i * 0.004, 0.02 - (i % 2) * 0.06])).rotation.z = i % 2 ? -0.14 : 0.1;
     }
+    if (count > notes) overflow(s, 'inbox', tray, count - notes, [0.3, 0.2, -0.18]);
     if (notes > 0) {
       const spread = glowing(0xffffff, { map: HALO, ...SEE, opacity: 0.45, blending: T.AdditiveBlending });
       flat(sheet(s.root, spread, 1.9, 1.5, [tray.position.x, 0.08, tray.position.z]));
@@ -686,15 +690,17 @@ export const createDeskScene: CreateDeskScene = async (canvas, { reducedMotion }
 
   return {
     update(model) {
-      if (model.sky !== sky) paintSky(model.sky);
+      const repainted = model.sky !== sky;
+      if (repainted) paintSky(model.sky);
       const redrawn = [
         sync('calendar', model.calendar, calendar),
         sync('prs', model.prs, prs),
         sync('mechs', model.mechs, mechs),
         sync('sessions', model.sessions, sessions),
-        sync('inbox', model.inbox.notes, inbox),
+        sync('inbox', model.inbox, inbox),
       ];
       if (redrawn.some(Boolean)) measure();
+      return repainted || redrawn.some(Boolean);
     },
     setHighlight(key) {
       highlight = key;
@@ -730,6 +736,7 @@ export const createDeskScene: CreateDeskScene = async (canvas, { reducedMotion }
       canvas.removeEventListener('webglcontextrestored', onContextRestored);
       free(scene, true);
       sun.dispose();
+      renderer.forceContextLoss();
       renderer.dispose();
     },
   };

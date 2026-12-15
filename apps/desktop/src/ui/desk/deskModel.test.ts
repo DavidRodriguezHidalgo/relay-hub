@@ -34,7 +34,7 @@ describe('deskModel agents', () => {
 
   it('flags a red CI on the agent PR and follows the focused agent', () => {
     const red = pr({ kind: 'ci-failed', url: 'https://github.com/demo/relay/pull/7' });
-    const agent = agentFixture({ id: 'a', pr: { url: red.url } as never });
+    const agent = agentFixture({ id: 'a', pr: { repo: red.repo, number: red.number, url: red.url } });
     const other = agentFixture({ id: 'b', sessionId: 's2' });
     const { mechs } = deskModel(input({ agents: [agent, other], prs: prState([red]), focusedId: 'b' }));
     const by = (id: string) => mechs.shown.find((m) => m.id === id)!;
@@ -81,7 +81,8 @@ describe('deskModel prs', () => {
 
   it('is idle with no PRs and warning on an error', () => {
     expect(deskModel(input()).prs.glow).toBe('idle');
-    expect(deskModel(input({ prs: prState([pr()], 'sin red') })).prs.glow).toBe('warning');
+    expect(deskModel(input({ prs: prState([pr()]) })).prs.label).toBe('PRs: 1');
+    expect(deskModel(input({ prs: prState([pr()], 'sin red') })).prs).toMatchObject({ glow: 'warning', label: 'PRs: error al leer' });
   });
 });
 
@@ -124,7 +125,7 @@ describe('deskModel calendar', () => {
     expect(soon.label).toMatch(/^Calendario: Daily a las \d{2}:\d{2}$/);
   });
   it('warns on a calendar error', () => {
-    expect(deskModel(input({ meetings: meetings({ error: 'boom' }) })).calendar.glow).toBe('warning');
+    expect(deskModel(input({ meetings: meetings({ error: 'boom' }) })).calendar).toMatchObject({ glow: 'warning', label: 'Calendario: error al leer' });
   });
 });
 
