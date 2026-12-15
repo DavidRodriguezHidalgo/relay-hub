@@ -51,6 +51,7 @@ export const IPC = {
   launchAgent: 'relay:launchAgent',
   launchPrAgent: 'relay:launchPrAgent',
   launchBriefAgent: 'relay:launchBriefAgent',
+  launchCleanupAgent: 'relay:launchCleanupAgent',
   resumeAgent: 'relay:resumeAgent',
   answerAgentWait: 'relay:answerAgentWait',
   retireAgent: 'relay:retireAgent',
@@ -154,6 +155,8 @@ export interface RelayApi {
   launchAgent(issueKey: string, note: string | null): Promise<Agent>;
   launchPrAgent(repo: string, number: number): Promise<Agent>;
   launchBriefAgent(text: string): Promise<Agent>;
+  /** The live cleanup agent, or a new one when there is none or the last one is done. */
+  launchCleanupAgent(): Promise<Agent>;
   resumeAgent(agentId: string): Promise<void>;
   answerAgentWait(
     waitId: string,

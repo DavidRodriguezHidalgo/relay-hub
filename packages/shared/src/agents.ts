@@ -3,11 +3,12 @@ import type { PendingApproval, PendingQuestion } from './runner';
 
 export type AgentState = 'starting' | 'working' | 'needs-you' | 'done' | 'stuck' | 'interrupted' | 'merged' | 'retired';
 
-/** What an agent was started on: a Jira issue (its key is the issue key), a pull request to fix, or a free-text brief. */
+/** What an agent was started on: a Jira issue (its key is the issue key), a pull request to fix, a free-text brief, or freeing disk space. */
 export type AgentTask =
   | { kind: 'issue' }
   | { kind: 'pr'; repo: string; number: number; headRefName: string }
-  | { kind: 'brief'; text: string };
+  | { kind: 'brief'; text: string }
+  | { kind: 'cleanup' };
 
 /** One agent working on one task. */
 export interface Agent {

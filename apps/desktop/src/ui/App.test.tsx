@@ -70,6 +70,7 @@ describe('App', () => {
       launchAgent: vi.fn(),
       launchPrAgent: vi.fn(),
       launchBriefAgent: vi.fn(),
+      launchCleanupAgent: vi.fn(),
       resumeAgent: vi.fn(),
       answerAgentWait: vi.fn(),
       retireAgent: vi.fn(),

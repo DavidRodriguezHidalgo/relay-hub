@@ -60,3 +60,34 @@ export function briefPrompt(text: string): string {
     'Si no sabes cómo seguir, pregúntame con la herramienta de preguntas (AskUserQuestion) en lugar de suponer.',
   ].join('\n');
 }
+
+/** The first message of the cleanup agent: measure, propose, delete only what is approved; `retiredWorktrees` are the only worktrees it may remove. */
+export function cleanupPrompt(retiredWorktrees: string[]): string {
+  return [
+    'Tu encargo: liberar espacio en el disco de este Mac.',
+    '',
+    'Primero mide, sin borrar nada: cachés de npm y pnpm, Docker, simuladores de iOS sin usar, worktrees de Relay de',
+    'agentes retirados y lo que encuentres. Mide carpetas concretas por ruta absoluta, por ejemplo',
+    '`du -sh ~/Library/Caches/* ~/.npm ~/.pnpm-store ~/Library/Developer/* 2>/dev/null | sort -h`, `docker system df`',
+    'y `xcrun simctl list devices`. Nunca midas `~` ni `~/Library` enteros, y no hagas `cd` a carpetas de tu usuario.',
+    '',
+    'Entrégame una lista con lo que ocupa cada cosa y lo que liberaría borrarla. Luego borra solo lo que apruebe:',
+    'cada borrado es un comando aparte, con su tarjeta.',
+    '',
+    ...(retiredWorktrees.length > 0
+      ? [
+          'Worktrees de Relay de agentes retirados de la mesa; son los únicos worktrees que puedes proponer:',
+          ...retiredWorktrees.map((p) => `- ${p}`),
+          'Bórralos con `git -C <ruta> worktree remove <ruta>`, sin `--force`: si git se niega porque hay cambios sin',
+          'guardar, déjalo y dímelo.',
+        ]
+      : ['No hay worktrees de agentes retirados: no propongas borrar ningún worktree.']),
+    '',
+    'Nunca toques documentos ni archivos personales (Documentos, Escritorio, Descargas, fotos, música, vídeos),',
+    '`~/Library/Application Support`, claves ni credenciales (SSH, GPG, el llavero, las sesiones de Claude), ni nada de',
+    'factorial. No las nombres en ningún comando: Relay los deniega.',
+    '',
+    'Al terminar, dime cuánto has liberado en total.',
+    'Si no sabes cómo seguir, pregúntame con la herramienta de preguntas (AskUserQuestion) en lugar de suponer.',
+  ].join('\n');
+}
