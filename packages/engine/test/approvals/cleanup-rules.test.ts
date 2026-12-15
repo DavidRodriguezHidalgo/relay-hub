@@ -32,6 +32,13 @@ describe('classifyCleanupToolUse', () => {
     ['Bash', { command: 'df -h /' }],
     ['Bash', { command: 'git -C /Users/demo/code/relay-hub worktree list' }],
     ['Read', { file_path: '/Users/demo/.npmrc' }],
+    ['Bash', { command: 'du -sh ~/Library/Caches/* 2>/dev/null | sort -h' }],
+    ['Bash', { command: 'docker ps >/dev/null' }],
+    ['Bash', { command: 'ls /x &>/dev/null' }],
+    ['Bash', { command: 'du -s /x 2> /dev/null' }],
+    ['Bash', { command: 'git branch' }],
+    ['Bash', { command: 'git branch -a -vv --merged' }],
+    ['Bash', { command: 'git branch --show-current' }],
   ])('measures without asking: %s %j', (tool, input) => {
     expect(classify(tool, input)).toEqual({ outcome: 'allow' });
   });
@@ -43,6 +50,12 @@ describe('classifyCleanupToolUse', () => {
     'ls > /Users/demo/out.txt',
     'git branch -D old',
     'sort -o /tmp/x y',
+    'du -s /x 2>/tmp/err',
+    'ls /x &>/tmp/out',
+    'docker ps >> /dev/nullx',
+    'git branch new',
+    'git branch -m old new',
+    'git branch --merged main',
   ])('asks when a measuring line also deletes: %s', (command) => {
     expect(bash(command)).toEqual({ outcome: 'ask', reason: 'cleanup', summary: command, patternKey: `cleanup ${command}` });
   });

@@ -36,6 +36,26 @@ const FIND_ACTS = /^-(delete|exec|execdir|ok|okdir|fprint.*|fls)$/;
 const GLOB = /[*?[]/;
 /** A shell variable other than `$HOME`, or a backtick subshell: what the line reaches is unknown until it runs. */
 const UNRESOLVED = /\$(?!HOME\b)|`/;
+/** `git branch` flags that only list branches. */
+const BRANCH_LIST_FLAGS = new Set(['-a', '-r', '--list', '-v', '-vv', '--merged', '--no-merged', '--show-current']);
+/** A redirect to /dev/null in one token. `&>` arrives as `>`, since `commands` splits on `&`. */
+const NULL_REDIRECT = /^\d*>>?\/dev\/null$/;
+/** A redirect whose target is the next token. */
+const REDIRECT = /^\d*>>?$/;
+
+/** The tokens without redirects to /dev/null, which write nothing. */
+function withoutNullRedirects(tokens: string[]): string[] {
+  const kept: string[] = [];
+  for (let i = 0; i < tokens.length; i += 1) {
+    if (NULL_REDIRECT.test(tokens[i]!)) continue;
+    if (REDIRECT.test(tokens[i]!) && tokens[i + 1] === '/dev/null') {
+      i += 1;
+      continue;
+    }
+    kept.push(tokens[i]!);
+  }
+  return kept;
+}
 
 /**
  * The forbidden folder `p` reaches, or null. A glob, and a program that walks folders, also reach
@@ -59,7 +79,9 @@ function forbiddenReach(p: string, traverses: boolean, home: string): string | n
 /** True when one command of a line only reads. */
 function measures(tokens: string[]): boolean {
   const [cmd, ...args] = tokens;
-  if (!cmd || args.some((a) => a.includes('>'))) return false;
+  // nothing left once null redirects, assignments and wrappers are gone: the command runs nothing
+  if (!cmd) return true;
+  if (args.some((a) => a.includes('>'))) return false;
   if (cmd === 'find') return !args.some((a) => FIND_ACTS.test(a));
   if (cmd === 'sort') return !args.some((a) => /^-[^-]*o/.test(a) || a.startsWith('--output'));
   if (MEASURING.has(cmd)) return true;
@@ -67,7 +89,7 @@ function measures(tokens: string[]): boolean {
   if (!subcommands) return false;
   const git = cmd === 'git' ? gitSubcommand(tokens) : null;
   const words = git ? [git.sub ?? '', ...git.rest] : args;
-  if (cmd === 'git' && words[0] === 'branch' && words.some((w) => w === '-d' || w === '-D' || w === '--delete')) return false;
+  if (git && words[0] === 'branch') return words.slice(1).every((w) => BRANCH_LIST_FLAGS.has(w));
   return subcommands.some((sub) => sub.every((w, i) => words[i] === w));
 }
 
@@ -81,7 +103,7 @@ export function classifyCleanupToolUse(toolName: string, input: Record<string, u
 
   if (toolName === 'Bash' && typeof input.command === 'string') {
     const command = input.command;
-    const all = commands(command).map(normalize);
+    const all = commands(command).map((tokens) => normalize(withoutNullRedirects(tokens)));
     for (const tokens of all) {
       const traverses = TRAVERSING.has(tokens[0] ?? '');
       for (const token of tokens) {
