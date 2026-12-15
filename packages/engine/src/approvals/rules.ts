@@ -23,34 +23,61 @@ const SAFE_ROOTS = ['/tmp', '/private/tmp', '/dev', '/usr', '/bin', '/sbin', '/o
 const WRAPPERS = new Set(['sudo', 'command', 'env', 'nohup', 'time', 'xargs', 'exec', 'nice', 'doas']);
 const SHELLS = new Set(['sh', 'bash', 'zsh', 'dash', 'ksh']);
 
-/** Splits on shell separators outside quotes; each piece is one command. */
-function splitCommands(line: string): string[] {
-  const out: string[] = [];
-  let cur = '';
-  let quote: '"' | "'" | null = null;
+/**
+ * How the shell reads each character of a line: `syntax` outside any quote, `delim` for a quote or
+ * an escaping backslash it removes, `single` inside `'…'` or `$'…'`, `double` inside `"…"`, and
+ * `escaped` for a character after a backslash.
+ */
+type Quoting = 'syntax' | 'delim' | 'single' | 'double' | 'escaped';
+
+function quoting(line: string): Quoting[] {
+  const kinds: Quoting[] = [];
+  let quote: 'single' | 'ansi' | 'double' | null = null;
   for (let i = 0; i < line.length; i += 1) {
     const ch = line[i]!;
-    if (quote) {
-      cur += ch;
-      if (ch === quote) quote = null;
-      continue;
-    }
-    if (ch === '"' || ch === "'") {
-      quote = ch;
-      cur += ch;
-      continue;
-    }
-    const two = line.slice(i, i + 2);
-    if (two === '&&' || two === '||') {
-      out.push(cur);
-      cur = '';
+    if (quote === 'single' || (quote === 'ansi' && ch !== '\\')) {
+      kinds.push(ch === "'" ? 'delim' : 'single');
+      if (ch === "'") quote = null;
+    } else if (ch === '\\' && i + 1 < line.length) {
+      kinds.push('delim', 'escaped');
       i += 1;
-      continue;
+    } else if (quote === 'double') {
+      kinds.push(ch === '"' ? 'delim' : 'double');
+      if (ch === '"') quote = null;
+    } else if (ch === "'" || ch === '"') {
+      kinds.push('delim');
+      quote = ch === "'" ? 'single' : 'double';
+    } else if (ch === '$' && line[i + 1] === "'") {
+      kinds.push('delim', 'delim');
+      quote = 'ansi';
+      i += 1;
+    } else {
+      kinds.push('syntax');
     }
-    if (ch === ';' || ch === '|' || ch === '&' || ch === '\n') {
-      out.push(cur);
-      cur = '';
-      continue;
+  }
+  return kinds;
+}
+
+/** Splits on shell separators outside quotes and escapes; each piece is one command. */
+function splitCommands(line: string): string[] {
+  const kinds = quoting(line);
+  const out: string[] = [];
+  let cur = '';
+  for (let i = 0; i < line.length; i += 1) {
+    const ch = line[i]!;
+    if (kinds[i] === 'syntax') {
+      const two = line.slice(i, i + 2);
+      if (two === '&&' || two === '||') {
+        out.push(cur);
+        cur = '';
+        i += 1;
+        continue;
+      }
+      if (ch === ';' || ch === '|' || ch === '&' || ch === '\n') {
+        out.push(cur);
+        cur = '';
+        continue;
+      }
     }
     cur += ch;
   }
@@ -58,31 +85,21 @@ function splitCommands(line: string): string[] {
   return out.map((s) => s.trim()).filter(Boolean);
 }
 
-/** Whitespace tokens with surrounding quotes removed; a quoted string stays one token. */
+/** Whitespace tokens with quotes and escaping backslashes removed; a quoted string stays one token. */
 function tokenize(segment: string): string[] {
+  const kinds = quoting(segment);
   const tokens: string[] = [];
   let cur = '';
-  let quote: '"' | "'" | null = null;
   let had = false;
-  for (const ch of segment) {
-    if (quote) {
-      if (ch === quote) quote = null;
-      else cur += ch;
-      had = true;
-      continue;
-    }
-    if (ch === '"' || ch === "'") {
-      quote = ch;
-      had = true;
-      continue;
-    }
-    if (/\s/.test(ch)) {
+  for (let i = 0; i < segment.length; i += 1) {
+    const ch = segment[i]!;
+    if (kinds[i] === 'syntax' && /\s/.test(ch)) {
       if (had) tokens.push(cur);
       cur = '';
       had = false;
       continue;
     }
-    cur += ch;
+    if (kinds[i] !== 'delim') cur += ch;
     had = true;
   }
   if (had) tokens.push(cur);
@@ -94,25 +111,24 @@ const opensSubshell = (line: string, i: number): boolean => line[i + 1] === '(' 
 
 /**
  * Pulls `$(...)`, `<(...)`, `>(...)` and backtick bodies out of a line, returning them plus the line
- * with them blanked. Openers inside single quotes are text. `unclosed` is true when one never closes:
- * its body then runs to the end of the line and the shell would read the line differently.
+ * with them blanked. Openers that are quoted text or escaped are not subshells. `unclosed` is true
+ * when one never closes: its body then runs to the end of the line.
  */
 function extractSubshells(line: string): { outer: string; inner: string[]; unclosed: boolean } {
+  const kinds = quoting(line);
+  // the shell still expands subshells inside double quotes
+  const live = (j: number) => kinds[j] === 'syntax' || kinds[j] === 'double';
   const inner: string[] = [];
   let outer = '';
   let unclosed = false;
-  let quote: '"' | "'" | null = null;
   let i = 0;
   while (i < line.length) {
-    const ch = line[i]!;
-    if (ch === "'" && quote !== '"') quote = quote === "'" ? null : "'";
-    else if (ch === '"' && quote !== "'") quote = quote === '"' ? null : '"';
-    if (quote !== "'" && opensSubshell(line, i)) {
+    if (live(i) && opensSubshell(line, i)) {
       let depth = 1;
       let j = i + 2;
       while (j < line.length && depth > 0) {
-        if (opensSubshell(line, j)) depth += 1;
-        else if (line[j] === ')') depth -= 1;
+        if (live(j) && opensSubshell(line, j)) depth += 1;
+        else if (live(j) && line[j] === ')') depth -= 1;
         j += 1;
       }
       if (depth > 0) unclosed = true;
@@ -121,16 +137,16 @@ function extractSubshells(line: string): { outer: string; inner: string[]; unclo
       i = j;
       continue;
     }
-    if (quote !== "'" && ch === '`') {
-      const j = line.indexOf('`', i + 1);
-      if (j === -1) unclosed = true;
-      const end = j === -1 ? line.length : j;
-      inner.push(line.slice(i + 1, end));
+    if (live(i) && line[i] === '`') {
+      let j = i + 1;
+      while (j < line.length && !(live(j) && line[j] === '`')) j += 1;
+      if (j === line.length) unclosed = true;
+      inner.push(line.slice(i + 1, j));
       outer += ' ';
-      i = end + 1;
+      i = j + 1;
       continue;
     }
-    outer += ch;
+    outer += line[i];
     i += 1;
   }
   return { outer, inner, unclosed };

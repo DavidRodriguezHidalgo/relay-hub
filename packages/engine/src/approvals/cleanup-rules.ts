@@ -1,7 +1,7 @@
 import { realpathSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
-import { commands, gitSubcommand, hasUnclosedSubshell, isUnder, normalize, PATH_KEYS, pathOf, type Verdict } from './rules';
+import { commands, gitSubcommand, isUnder, normalize, PATH_KEYS, pathOf, type Verdict } from './rules';
 
 /** Folders under the home directory the cleanup agent may never touch, not even to measure. */
 const FORBIDDEN = [
@@ -45,7 +45,7 @@ const ASSIGNMENT = /^[A-Za-z_][A-Za-z0-9_]*=/;
 const UNRESOLVED_TILDE = /(^|[=:])~(?!\/|$)/;
 /** A redirect operator, glued or not to the command and its target, as in `cat<~/.ssh/id_rsa` or `x>>file`. */
 const REDIRECT_OPERATOR = /[<>]+&?/;
-/** What separates the words of a line, for reading one whose subshells cannot be parsed. */
+/** What separates the plain words of a line, read without the shell parser. */
 const RAW_WORD_BREAK = /[\s;|&()`<>]+/;
 /** The macOS firmlink through which every home folder can also be reached. */
 const FIRMLINK = /^\/System\/Volumes\/Data(?=\/|$)/i;
@@ -160,11 +160,9 @@ export function classifyCleanupToolUse(
       const assigns = kept.slice(0, kept.length - tokens.length).some((t) => ASSIGNMENT.test(t));
       return { raw, tokens, assigns };
     });
-    // an unclosed subshell hides the rest of the line from `commands`, so its plain words are checked too
-    if (hasUnclosedSubshell(command)) {
-      all.push({ raw: command.split(RAW_WORD_BREAK).map((w) => w.replace(/["']/g, '')), tokens: [], assigns: false });
-    }
-    for (const { raw, tokens } of all) {
+    // the plain words of the whole line come first, so a protected path denies whatever the parser makes of its quoting
+    const words = command.split(RAW_WORD_BREAK).map((w) => w.replace(/\$(?=')/g, '').replace(/["'\\]/g, ''));
+    for (const { raw, tokens } of [{ raw: words, tokens: [] as string[] }, ...all]) {
       const traverses = TRAVERSING.has(tokens[0] ?? '');
       for (const token of raw) {
         for (const bare of token.split(REDIRECT_OPERATOR).filter(Boolean)) {

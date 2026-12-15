@@ -40,6 +40,13 @@ describe('classifyToolUse', () => {
     "echo '<(' ; git reset --hard",
     "echo '\$(' ; git push -f",
     "awk '\$1>(2)' f; git push -f",
+    // a backslash escape or an ANSI-C quote opens no quote
+    "echo \\' $(git push -f)",
+    "echo \\' `git reset --hard`",
+    "echo $'\\'' $(git push -f)",
+    "echo \\'; git push -f; echo \\'",
+    "echo don\\'t; git push -f",
+    "echo \"it's $(git push -f)\"",
     '(git push -f)',
     'git fetch & git reset --hard',
     'git push origin :main',
@@ -111,6 +118,10 @@ describe('classifyToolUse', () => {
       expect(bash(command)).toMatchObject({ outcome: 'ask', summary: command, patternKey: `Bash ${command}` });
     },
   );
+
+  it.each(["grep '$(' f", "echo 'a; git push -f'", 'echo a\\;git push -f'])('reads quoted and escaped text as text: %s', (command) => {
+    expect(bash(command)).toEqual({ outcome: 'allow' });
+  });
 
   it('allows unknown tools', () => {
     expect(classifyToolUse('WebFetch', { url: 'https://x' }, cwd)).toEqual({ outcome: 'allow' });

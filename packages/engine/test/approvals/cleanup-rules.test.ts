@@ -179,3 +179,24 @@ describe('classifyCleanupToolUse, review round 2', () => {
     expect(bash(command).outcome).toBe('deny');
   });
 });
+
+describe('classifyCleanupToolUse, review round 3', () => {
+  it.each([
+    "echo \\' $(rm -rf ~/Documents)",
+    "echo \\' <(cat ~/.ssh/id_rsa)",
+    "echo \\' ; rm -rf ~/Documents ; echo \\'",
+    "echo don\\'t; cat ~/.ssh/id_rsa",
+    "echo $'\\'' $(rm -rf ~/Documents)",
+  ])('denies after a backslash escape or an ANSI-C quote: %s', (command) => {
+    expect(bash(command).outcome).toBe('deny');
+  });
+
+  it.each([
+    "echo 'cat ~/.ssh/id_rsa' | sh",
+    'printf "%s" "rm -rf ~/Documents" | bash',
+    "echo $'cat ~/.ssh/id_rsa' | sh",
+    'echo "$HOME/Documents"',
+  ])('denies a protected path anywhere in the text of the line, whatever the quoting: %s', (command) => {
+    expect(bash(command).outcome).toBe('deny');
+  });
+});
