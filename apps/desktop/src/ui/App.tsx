@@ -19,7 +19,7 @@ import { useRunState } from './useRunState';
 import { useMeetings } from './useMeetings';
 import { usePrs } from './usePrs';
 import { useAgents } from './useAgents';
-import { Floor } from './Floor';
+import { Office } from './Office';
 import { AgentConversation } from './AgentConversation';
 import { SessionConversation } from './SessionConversation';
 import { sessionActivity } from './SessionList';
@@ -354,22 +354,22 @@ export function App() {
           api={window.relay}
           onBack={() => setOpenSessionId(null)}
         />
-      ) : (
-        <Floor
-          meetings={meetings}
-          prs={prs}
-          approvals={run.approvals}
-          sessions={sessions}
-          onDecide={(id, d) => void window.relay.decide(id, d)}
-          agents={agents}
-          waits={waits}
-          focusedId={focusedAgent}
-          onSelectAgent={setFocusedAgent}
-          onSelectSession={setOpenSessionId}
-          activityOf={(id) => sessionActivity(id, run)}
-          agentApi={window.relay}
-        />
-      )}
+      ) : null}
+      <Office
+        hidden={Boolean(focused || openSession)}
+        meetings={meetings}
+        prs={prs}
+        approvals={run.approvals}
+        sessions={sessions}
+        onDecide={(id, d) => void window.relay.decide(id, d)}
+        agents={agents}
+        waits={waits}
+        focusedId={focusedAgent}
+        onSelectAgent={setFocusedAgent}
+        onSelectSession={setOpenSessionId}
+        activityOf={(id) => sessionActivity(id, run)}
+        agentApi={window.relay}
+      />
     </div>
   );
 }

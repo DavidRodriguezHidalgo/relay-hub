@@ -1,0 +1,97 @@
+import { useEffect, useRef, useState } from 'react';
+import { deskTargets, type DeskModel, type DeskTarget } from './deskModel';
+import type { CreateDeskScene, DeskScene } from './deskScene';
+
+type Rect = NonNullable<ReturnType<DeskScene['rectOf']>>;
+
+interface Props {
+  model: DeskModel;
+  /** False while the desk is hidden behind a conversation. */
+  active: boolean;
+  createScene?: CreateDeskScene;
+  onActivate: (target: DeskTarget) => void;
+  /** The scene could not be made, or lost its WebGL context. */
+  onUnavailable: () => void;
+}
+
+const loadScene: CreateDeskScene = (canvas, options) => import('./scene').then((m) => m.createDeskScene(canvas, options));
+
+const prefersReducedMotion = () => window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false;
+
+/** The desk drawn on a canvas, with a button over each object for the pointer, the keyboard and screen readers. */
+export function DeskView({ model, active, createScene = loadScene, onActivate, onUnavailable }: Props) {
+  const canvas = useRef<HTMLCanvasElement>(null);
+  const [scene, setScene] = useState<DeskScene | null>(null);
+  const [rects, setRects] = useState<Record<string, Rect | null>>({});
+  const [reducedMotion] = useState(prefersReducedMotion);
+  const targets = deskTargets(model);
+
+  useEffect(() => {
+    let made: DeskScene | null = null;
+    let unmounted = false;
+    createScene(canvas.current!, { reducedMotion }).then(
+      (s) => {
+        if (unmounted) return s.dispose();
+        made = s;
+        s.onLost(onUnavailable);
+        setScene(s);
+      },
+      () => {
+        if (!unmounted) onUnavailable();
+      },
+    );
+    return () => {
+      unmounted = true;
+      made?.dispose();
+    };
+  }, [createScene, reducedMotion, onUnavailable]);
+
+  useEffect(() => {
+    if (!scene) return;
+    const draw = () => {
+      scene.update(model);
+      if (reducedMotion) scene.renderOnce();
+      setRects(Object.fromEntries(deskTargets(model).map((t) => [t.key, scene.rectOf(t.key)])));
+    };
+    draw();
+    const observer = new ResizeObserver(() => {
+      const { width, height } = canvas.current!.getBoundingClientRect();
+      scene.resize(width, height);
+      draw();
+    });
+    observer.observe(canvas.current!);
+    return () => observer.disconnect();
+  }, [scene, model, reducedMotion]);
+
+  useEffect(() => {
+    if (!scene) return;
+    const sync = () => scene.setRunning(!reducedMotion && active && document.visibilityState !== 'hidden');
+    sync();
+    document.addEventListener('visibilitychange', sync);
+    return () => document.removeEventListener('visibilitychange', sync);
+  }, [scene, active, reducedMotion]);
+
+  return (
+    <div className="desk-view">
+      <canvas ref={canvas} className="desk-view__canvas" aria-hidden="true" />
+      {targets.map(({ key, label, target }) => {
+        const rect = rects[key];
+        return (
+          <button
+            key={key}
+            type="button"
+            className={`desk-view__target${rect ? '' : ' desk-view__target--unplaced'}`}
+            style={rect ? { left: rect.x, top: rect.y, width: rect.width, height: rect.height } : undefined}
+            onPointerEnter={() => scene?.setHighlight(key)}
+            onPointerLeave={() => scene?.setHighlight(null)}
+            onFocus={() => scene?.setHighlight(key)}
+            onBlur={() => scene?.setHighlight(null)}
+            onClick={() => onActivate(target)}
+          >
+            {label}
+          </button>
+        );
+      })}
+    </div>
+  );
+}

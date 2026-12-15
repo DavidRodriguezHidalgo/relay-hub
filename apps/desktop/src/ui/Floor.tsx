@@ -9,7 +9,7 @@ import { MeetingRoom } from './MeetingRoom';
 import { sessionApprovals } from './officeData';
 import { SessionList, type SessionActivity } from './SessionList';
 
-interface Props {
+export interface FloorProps {
   meetings: MeetingsState | null;
   prs: PrDeskState | null;
   approvals: PendingApproval[];
@@ -28,7 +28,7 @@ interface Props {
 }
 
 /** The office floor: the meeting room and your desk side by side, the agents' area below. */
-export function Floor({ meetings, prs, approvals, sessions, onDecide, agents, waits, focusedId, onSelectAgent, onSelectSession, activityOf, agentApi }: Props) {
+export function Floor({ meetings, prs, approvals, sessions, onDecide, agents, waits, focusedId, onSelectAgent, onSelectSession, activityOf, agentApi }: FloorProps) {
   const [picking, setPicking] = useState(false);
   const deskApprovals = sessionApprovals(approvals, waits);
   // a notification click must show its agent even while the picker is open

@@ -1,16 +1,12 @@
-import { useEffect, useState } from 'react';
 import { clockTime, type MeetingsState } from '@relay/shared';
 import { roomState } from './roomState';
+import { useNow } from './useNow';
 
 /** The room's countdown and glow depend on the clock, not only on calendar changes. */
 const TICK_MS = 15_000;
 
 export function MeetingRoom({ state }: { state: MeetingsState | null }) {
-  const [now, setNow] = useState(() => new Date());
-  useEffect(() => {
-    const id = setInterval(() => setNow(new Date()), TICK_MS);
-    return () => clearInterval(id);
-  }, []);
+  const now = useNow(TICK_MS);
 
   const room = state ? roomState(state, now) : null;
   const next = state?.next ?? null;
