@@ -10,6 +10,12 @@ import type { Agent, AgentMessage, AgentWait } from './agents';
 import type { TranscriptEntry } from './transcript';
 import type { IssuesState } from './jira';
 
+/** Free space on the disk holding the user's home; `low` is below the warning threshold. */
+export interface DiskSpace {
+  freeBytes: number;
+  low: boolean;
+}
+
 export const IPC = {
   listSessions: 'relay:listSessions',
   sessionsChanged: 'relay:sessionsChanged',
@@ -52,6 +58,8 @@ export const IPC = {
   launchPrAgent: 'relay:launchPrAgent',
   launchBriefAgent: 'relay:launchBriefAgent',
   launchCleanupAgent: 'relay:launchCleanupAgent',
+  getDiskSpace: 'relay:getDiskSpace',
+  diskSpace: 'relay:diskSpace',
   resumeAgent: 'relay:resumeAgent',
   answerAgentWait: 'relay:answerAgentWait',
   retireAgent: 'relay:retireAgent',
@@ -77,6 +85,7 @@ export const MAIN_CHANNELS: readonly string[] = [
   IPC.setCrashReports,
   IPC.pickAgentRepo,
   IPC.takeFocusAgent,
+  IPC.getDiskSpace,
 ];
 
 /** Channels the process sends to the window; nothing answers them. */
@@ -88,6 +97,7 @@ export const PUSH_CHANNELS: readonly string[] = [
   IPC.agentsChanged,
   IPC.focusAgent,
   IPC.windowShown,
+  IPC.diskSpace,
 ];
 
 /** What the renderer sees on `window.relay`. */
@@ -157,6 +167,9 @@ export interface RelayApi {
   launchBriefAgent(text: string): Promise<Agent>;
   /** The live cleanup agent, or a new one when there is none or the last one is done. */
   launchCleanupAgent(): Promise<Agent>;
+  /** The last free-space reading; null until the first one, or when the disk cannot be read. */
+  getDiskSpace(): Promise<DiskSpace | null>;
+  onDiskSpace(listener: (disk: DiskSpace | null) => void): () => void;
   resumeAgent(agentId: string): Promise<void>;
   answerAgentWait(
     waitId: string,

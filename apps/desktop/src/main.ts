@@ -1,5 +1,5 @@
 import { app, BrowserWindow, dialog, Notification, shell } from 'electron';
-import type { MeetingsState } from '@relay/shared';
+import type { DiskSpace, MeetingsState } from '@relay/shared';
 import { applyCheckout, downloadRelease, inspectCheckout, repoFromPackage } from '@relay/engine';
 import { existsSync, readFileSync } from 'node:fs';
 import { readFile, rm, writeFile } from 'node:fs/promises';
@@ -18,6 +18,7 @@ import { meetingNotification } from './meeting-notification';
 import { prNotification } from './pr-notification';
 import { agentNotification } from './agent-notification';
 import { sessionNotification } from './session-notification';
+import { diskNotice, readDiskSpace } from './disk-space';
 import { createTray } from './tray';
 import { calendarAlert, trayTitle } from './calendar-status';
 import { startCrashReporting, reportingChoice, setReportingChoice } from './telemetry';
@@ -168,6 +169,23 @@ function watchPrs(current: RelayEngine): void {
   });
 }
 
+/** Measures the home disk at start, every five minutes and when the window gains focus; warns once when it turns low. */
+function watchDisk(): void {
+  let last: DiskSpace | null = null;
+  ipcMain.handle(IPC.getDiskSpace, () => last);
+  const measure = async () => {
+    const next = await readDiskSpace(homedir());
+    const notice = diskNotice(last, next);
+    const changed = next?.freeBytes !== last?.freeBytes || next?.low !== last?.low;
+    last = next;
+    if (notice) notify(notice.title, notice.body, showWindow);
+    if (changed) for (const win of BrowserWindow.getAllWindows()) win.webContents.send(IPC.diskSpace, next);
+  };
+  void measure();
+  setInterval(() => void measure(), 5 * 60_000);
+  app.on('browser-window-focus', () => void measure());
+}
+
 /** Meeting reminders, the menu bar line and the lost-calendar warning; called before the first read can answer. */
 function watchMeetings(current: RelayEngine): void {
   current.onReminder((reminder) => {
@@ -215,6 +233,7 @@ async function start(): Promise<void> {
   watchMeetings(engine);
   watchAgents(engine);
   watchPrs(engine);
+  watchDisk();
   engine.onError((err) => console.error('[relay] indexing problem:', err.message));
   registerEngineIpc(engine);
   // unsigned builds cannot install over themselves, so this fetches the build and shows it

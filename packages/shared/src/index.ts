@@ -2,7 +2,8 @@ export type { Invocable } from './commands';
 export type { SessionSummary } from './session';
 export type { TranscriptBlock, TranscriptEntry } from './transcript';
 export { IPC, MAIN_CHANNELS, PUSH_CHANNELS } from './ipc';
-export type { RelayApi } from './ipc';
+export type { DiskSpace, RelayApi } from './ipc';
+export { formatGb } from './disk';
 export type {
   ApprovalDecision,
   ApprovalReason,

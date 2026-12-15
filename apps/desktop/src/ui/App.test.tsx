@@ -71,6 +71,8 @@ describe('App', () => {
       launchPrAgent: vi.fn(),
       launchBriefAgent: vi.fn(),
       launchCleanupAgent: vi.fn(),
+      getDiskSpace: vi.fn(),
+      onDiskSpace: vi.fn(),
       resumeAgent: vi.fn(),
       answerAgentWait: vi.fn(),
       retireAgent: vi.fn(),
