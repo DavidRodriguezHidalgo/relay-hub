@@ -1,7 +1,7 @@
 import { realpathSync } from 'node:fs';
 import { homedir } from 'node:os';
-import { basename, dirname, join, resolve } from 'node:path';
-import { commands, expandHome, gitSubcommand, isUnder, normalize, PATH_KEYS, pathOf, type Verdict } from './rules';
+import { basename, dirname, isAbsolute, join, resolve } from 'node:path';
+import { commands, expandHome, gitSubcommand, isUnder, normalize, PATH_KEYS, type Verdict } from './rules';
 
 /** Folders and files under the home directory the cleanup agent may never touch, not even to measure. */
 const FORBIDDEN = [
@@ -48,7 +48,11 @@ const MEASURING_SUBCOMMANDS: Record<string, string[][]> = {
  */
 const TRAVERSING = new Set(['du', 'find', 'cd', 'pushd']);
 /** `2>&1` and the like: one output joined to another, which writes nothing new. */
-const FD_DUPLICATE = /\d*>&\d+/g;
+const FD_DUPLICATE = /\d*>&\d+(?=[\s;|&)]|$)/g;
+/** Most words one brace expansion may give; a word that gives more is denied, since it cannot all be checked. */
+const MAX_BRACE_WORDS = 1024;
+/** Most folders `cd` and `pushd` may lead a line through; a line that reaches more is denied, since it cannot all be checked. */
+const MAX_WORKING_DIRS = 64;
 const FIND_ACTS = /^-(delete|exec|execdir|ok|okdir|fprint.*|fls)$/;
 const GLOB = /[*?[{]/;
 /**
@@ -84,6 +88,107 @@ function withoutNullRedirects(tokens: string[]): string[] {
     kept.push(tokens[i]!);
   }
   return kept;
+}
+
+/** The items of a bash sequence such as `a..e`, `1..10` or `10..1..2`, or null when `body` is not one. */
+function sequence(body: string): string[] | null {
+  const m = /^(-?\d+|[a-zA-Z])\.\.(-?\d+|[a-zA-Z])(?:\.\.(-?\d+))?$/.exec(body);
+  if (!m) return null;
+  const numeric = /\d/.test(m[1]!);
+  if (numeric !== /\d/.test(m[2]!)) return null;
+  const from = numeric ? Number(m[1]) : m[1]!.charCodeAt(0);
+  const to = numeric ? Number(m[2]) : m[2]!.charCodeAt(0);
+  const step = Math.abs(Number(m[3] ?? 1)) || 1;
+  const items: string[] = [];
+  for (let v = from; from <= to ? v <= to : v >= to; v += from <= to ? step : -step) {
+    items.push(numeric ? String(v) : String.fromCharCode(v));
+    // the caller refuses a word that gives more than this
+    if (items.length > MAX_BRACE_WORDS) break;
+  }
+  return items;
+}
+
+/** The words the first expandable brace pair of `word` gives, or null when it has none. */
+function firstBraceAlternatives(word: string): string[] | null {
+  for (let open = word.indexOf('{'); open !== -1; open = word.indexOf('{', open + 1)) {
+    let depth = 0;
+    let close = -1;
+    const commas: number[] = [];
+    for (let i = open; i < word.length && close === -1; i += 1) {
+      if (word[i] === '{') depth += 1;
+      else if (word[i] === '}' && --depth === 0) close = i;
+      else if (word[i] === ',' && depth === 1) commas.push(i);
+    }
+    if (close === -1) return null;
+    const head = word.slice(0, open);
+    const tail = word.slice(close + 1);
+    if (commas.length > 0) {
+      const cuts = [open, ...commas, close];
+      return cuts.slice(1).map((cut, k) => head + word.slice(cuts[k]! + 1, cut) + tail);
+    }
+    const items = sequence(word.slice(open + 1, close));
+    if (items) return items.map((item) => head + item + tail);
+  }
+  return null;
+}
+
+/** Bash's brace expansion of one word, nested and empty alternatives and sequences included; null when it gives too many words. */
+export function expandBraces(word: string): string[] | null {
+  const out: string[] = [];
+  const pending = [word];
+  while (pending.length > 0) {
+    const w = pending.pop()!;
+    const alternatives = firstBraceAlternatives(w);
+    if (alternatives) pending.push(...alternatives);
+    else out.push(w);
+    if (pending.length + out.length > MAX_BRACE_WORDS) return null;
+  }
+  return out;
+}
+
+/**
+ * Every folder a command of the line may run in: the session's, and each one `cd` or `pushd` moves
+ * to, as written and with symlinks followed. A move that cannot be resolved (`cd -`, `popd`, a
+ * variable) adds nothing, and its line asks, since `cd` never measures. Null when there are too many.
+ */
+function workingDirs(lines: string[][], cwd: string, home: string, realpath: (p: string) => string): string[] | null {
+  const dirs = new Set([cwd]);
+  for (const [cmd, ...args] of lines) {
+    if (cmd !== 'cd' && cmd !== 'pushd') continue;
+    const target = expandHome(args.find((a) => !a.startsWith('-')) ?? '~', home);
+    if (/[$`{]/.test(target)) continue;
+    for (const dir of [...dirs]) {
+      const moved = resolve(dir, target);
+      dirs.add(moved);
+      dirs.add(resolve(realpath(moved)));
+    }
+    if (dirs.size > MAX_WORKING_DIRS) return null;
+  }
+  return [...dirs];
+}
+
+/**
+ * The protected path one word of a command reaches, or null. The word is split at redirects and
+ * brace-expanded; a relative path is resolved against every folder the line may run in.
+ */
+function protectedIn(token: string, dirs: string[], traverses: boolean, home: string, realpath: (p: string) => string): string | null {
+  for (const piece of token.split(REDIRECT_OPERATOR).filter(Boolean)) {
+    const words = expandBraces(piece);
+    if (!words) return piece;
+    for (const word of words) {
+      if (UNRESOLVED_TILDE.test(word)) return word;
+      // an option's value and an assignment's (`--x=~/Documents`, `D=~/Documents`) name a path after the `=`
+      for (const t of word.includes('=') ? [word, word.slice(word.indexOf('=') + 1)] : [word]) {
+        if (t === '' || t.startsWith('-')) continue;
+        const path = expandHome(t, home);
+        for (const p of isAbsolute(path) ? [path] : dirs.map((d) => resolve(d, path))) {
+          const hit = forbiddenReach(p, traverses, home, realpath);
+          if (hit) return hit;
+        }
+      }
+    }
+  }
+  return null;
 }
 
 /** The real path of `p` with every symlink followed, for as much of it as exists; the rest is joined back. */
@@ -189,18 +294,13 @@ export function classifyCleanupToolUse(
     });
     // the plain words of the whole line come first, so a protected path denies whatever the parser makes of its quoting
     const words = command.split(RAW_WORD_BREAK).map((w) => w.replace(/\$(?=')/g, '').replace(/["'\\]/g, ''));
+    const dirs = workingDirs(all.map((c) => c.tokens), cwd, home, realpath);
+    if (!dirs) return deny(command);
     for (const { raw, tokens } of [{ raw: words, tokens: [] as string[] }, ...all]) {
       const traverses = TRAVERSING.has(tokens[0] ?? '');
       for (const token of raw) {
-        for (const bare of token.split(REDIRECT_OPERATOR).filter(Boolean)) {
-          if (UNRESOLVED_TILDE.test(bare)) return deny(bare);
-          // an assignment (`D=~/Documents`) names a path after its `=`
-          for (const t of bare.includes('=') ? [bare, bare.slice(bare.indexOf('=') + 1)] : [bare]) {
-            const p = pathOf(t, cwd, undefined, home);
-            const hit = p && forbiddenReach(p, traverses, home, realpath);
-            if (hit) return deny(hit);
-          }
-        }
+        const hit = protectedIn(token, dirs, traverses, home, realpath);
+        if (hit) return deny(hit);
       }
     }
     const measuring = all.every(({ kept, tokens, assigns }) => onlyReads(kept, tokens, assigns));

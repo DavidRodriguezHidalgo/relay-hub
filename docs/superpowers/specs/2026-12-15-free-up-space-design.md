@@ -81,10 +81,12 @@ clasificador propio con tres salidas:
 **«Permitir todas las acciones».** Si el usuario lo tiene activado, el agente de limpieza lo respeta
 como cualquier otro: lo que pediría tarjeta se ejecuta sin ella (decisión del usuario). Las rutas
 prohibidas se siguen denegando también con ese ajuste: no son una tarjeta, son un límite. *(Mi
-decisión.)*
+decisión.)* Con el ajuste, se garantiza denegar las rutas que el comando escribe; una ruta que el
+comando construye (variables, un script) pide tarjeta, y con el ajuste se ejecuta. *(Decisión del usuario:
+se mantiene el ajuste.)*
 
-**Worktrees de Relay.** El agente solo propone worktrees de agentes retirados o que no pertenecen a
-ningún agente de la mesa; nunca el de un agente que siga en la mesa, aunque su PR esté fusionado. Los
+**Worktrees de Relay.** El agente solo propone worktrees de agentes retirados de la mesa; nunca el de
+un agente que siga en la mesa, aunque su PR esté fusionado, ni uno que no pertenezca a ningún agente. Los
 borra con `git worktree remove` sin `--force`, que se niega si hay cambios sin guardar, tras su
 tarjeta. *(Mi decisión.)*
 

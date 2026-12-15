@@ -132,6 +132,19 @@ test('the bin is on the desk and in «Vista lista», named by the free space', a
   const name = 'Liberar espacio: 12,3 GB libres, poco espacio';
   await expect(placed(page, name)).toBeVisible();
 
+  // a stub in place of the engine counts the presses and never starts an agent
+  await app.evaluate(({ ipcMain }, channel) => {
+    const stub = globalThis as { cleanupLaunches?: number };
+    stub.cleanupLaunches = 0;
+    ipcMain.removeHandler(channel);
+    ipcMain.handle(channel, () => {
+      stub.cleanupLaunches! += 1;
+      return new Promise(() => {});
+    });
+  }, IPC.launchCleanupAgent);
+  await placed(page, name).click();
+  await expect.poll(() => app.evaluate(() => (globalThis as { cleanupLaunches?: number }).cleanupLaunches)).toBe(1);
+
   await page.getByRole('button', { name: 'Vista lista' }).click();
   await expect(page.locator('.floor').getByRole('button', { name, exact: true })).toBeVisible();
   await app.close();

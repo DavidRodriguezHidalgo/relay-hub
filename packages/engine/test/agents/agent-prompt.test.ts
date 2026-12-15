@@ -77,4 +77,9 @@ describe('cleanupPrompt', () => {
     expect(p).toMatch(/sin `--force`/);
     expect(cleanupPrompt([])).toMatch(/[Nn]o hay worktrees de agentes retirados/);
   });
+
+  it('ends the proposal with a question, so the agent waits for the choice, and the final report without one', () => {
+    expect(p).toContain('Termina la lista con la pregunta «¿Qué quieres que borre?»');
+    expect(p).toMatch(/[Ii]nforme final.*no termina en pregunta/s);
+  });
 });

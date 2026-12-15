@@ -71,8 +71,9 @@ export function cleanupPrompt(retiredWorktrees: string[]): string {
     '`du -sh ~/Library/Caches/* ~/.npm ~/.pnpm-store ~/Library/Developer/* 2>/dev/null | sort -h`, `docker system df`',
     'y `xcrun simctl list devices`. Nunca midas `~` ni `~/Library` enteros, y no hagas `cd` a carpetas de tu usuario.',
     '',
-    'Entrégame una lista con lo que ocupa cada cosa y lo que liberaría borrarla. Luego borra solo lo que apruebe:',
-    'cada borrado es un comando aparte, con su tarjeta.',
+    'Entrégame una lista con lo que ocupa cada cosa y lo que liberaría borrarla.',
+    'Termina la lista con la pregunta «¿Qué quieres que borre?» como última línea de tu mensaje, y espera mi respuesta.',
+    'Luego borra solo lo que apruebe: cada borrado es un comando aparte, con su tarjeta.',
     '',
     ...(retiredWorktrees.length > 0
       ? [
@@ -87,7 +88,7 @@ export function cleanupPrompt(retiredWorktrees: string[]): string {
     '`~/Library/Application Support`, claves ni credenciales (SSH, GPG, el llavero, las sesiones de Claude), ni nada de',
     'factorial. No las nombres en ningún comando: Relay los deniega.',
     '',
-    'Al terminar, dime cuánto has liberado en total.',
+    'Al terminar, dime cuánto has liberado en total; ese informe final no termina en pregunta.',
     'Si no sabes cómo seguir, pregúntame con la herramienta de preguntas (AskUserQuestion) en lugar de suponer.',
   ].join('\n');
 }

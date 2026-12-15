@@ -126,8 +126,8 @@ describe('classifyCleanupToolUse, review round 1', () => {
     expect(classify(tool, input).outcome).toBe('deny');
   });
 
-  it.each(['cat ~/.ss{h,}/id_rsa', 'cat ~/.s\\sh/id_rsa'])('never lets brace or backslash spellings through: %s', (command) => {
-    expect(bash(command).outcome).not.toBe('allow');
+  it.each(['cat ~/.ss{h,}/id_rsa', 'cat ~/.s\\sh/id_rsa'])('denies brace and backslash spellings: %s', (command) => {
+    expect(bash(command).outcome).toBe('deny');
   });
 });
 
@@ -288,5 +288,68 @@ describe('classifyCleanupToolUse, final review', () => {
 
   it('M3: 2>&1 next to a real redirect still asks', () => {
     expect(bash('du -sh x 2>&1 >/tmp/f').outcome).toBe('ask');
+  });
+});
+
+describe('classifyCleanupToolUse, PR review: nothing protected may come back allow or ask', () => {
+  it.each([
+    'rm -rf ~/{Documents,Music}',
+    'ls ~/{Documents,Music}',
+    'rm -rf ~/Docu{ments,}',
+    'rm -rf ~/D{o,}cuments',
+    'rm -rf {~/Documents,x}',
+    'rm -rf ~/{x,{Docu,y}ments}',
+    'rm -rf ~/Documen{s..t}s',
+    'cat ~/.{a..z}sh/id_rsa',
+  ])('K1: denies a protected path written with braces: %s', (command) => {
+    expect(bash(command).outcome).toBe('deny');
+  });
+
+  it('K1: braces that reach nothing protected still ask', () => {
+    expect(bash('rm -rf ~/Library/Caches/{a,b}').outcome).toBe('ask');
+  });
+
+  const links: [string, string][] = [
+    ['/tmp/relay-cleanup/a1/sshlink', '/Users/demo/.ssh'],
+    ['/Users/demo/Library/Caches/docs-link', '/Users/demo/Documents'],
+  ];
+  const realpath = (p: string) => {
+    for (const [from, to] of links) if (p === from || p.startsWith(`${from}/`)) return to + p.slice(from.length);
+    return p;
+  };
+  const linked = (command: string) => classifyCleanupToolUse('Bash', { command }, cwd, home, realpath);
+
+  it.each([
+    'cd ~/Library/Caches && rm -rf ../../Documents',
+    'cd ~/Library/Logs && cat ../../.ssh/id_rsa',
+    'cd ~/Library/Caches; cat ../../.aws/credentials',
+    'cd ~/Library/Caches && cat ../Keychains/login.keychain-db',
+    'pushd ~/Library/Caches && rm -rf ../../Desktop',
+    'cd /tmp && cd ~/Library/Caches && rm -rf ../../Music',
+    'cd ~/Library/Caches && ls docs-link',
+  ])('K2: resolves relative paths against the folder cd or pushd moved to: %s', (command) => {
+    expect(linked(command).outcome).toBe('deny');
+  });
+
+  it.each(['cd ~/Library/Caches && rm -rf old', 'cd - && rm -rf x', 'popd && rm -rf x', 'cd $D && rm -rf x'])(
+    'K2: a cd that reaches nothing protected, or cannot be resolved, asks: %s',
+    (command) => {
+      expect(linked(command).outcome).toBe('ask');
+    },
+  );
+
+  it.each(['cat ./sshlink/id_rsa', 'cat sshlink/id_rsa', 'ls sshlink', 'rm -rf sshlink/'])(
+    'K3: denies a relative path that a symlink leads into a protected folder: %s',
+    (command) => {
+      expect(linked(command).outcome).toBe('deny');
+    },
+  );
+
+  it('R15: a redirect that only looks like 2>&1 still asks', () => {
+    expect(bash('echo hi >&2x').outcome).toBe('ask');
+  });
+
+  it('R15: 2>&1 at the end of a measuring line still passes', () => {
+    expect(bash('du -sh ~/Library/Caches 2>&1')).toEqual({ outcome: 'allow' });
   });
 });
