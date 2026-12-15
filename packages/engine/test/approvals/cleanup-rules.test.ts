@@ -32,7 +32,7 @@ describe('classifyCleanupToolUse', () => {
     ['Bash', { command: 'xcrun simctl list devices unavailable' }],
     ['Bash', { command: 'df -h /' }],
     ['Bash', { command: 'git -C /Users/demo/code/relay-hub worktree list' }],
-    ['Read', { file_path: '/Users/demo/.npmrc' }],
+    ['Read', { file_path: '/Users/demo/.npm/_logs/debug.log' }],
     ['Bash', { command: 'du -sh ~/Library/Caches/* 2>/dev/null | sort -h' }],
     ['Bash', { command: 'docker ps >/dev/null' }],
     ['Bash', { command: 'ls /x &>/dev/null' }],
@@ -225,10 +225,68 @@ describe('classifyCleanupToolUse, ruling 8: ~ in the path fields of Read, Glob a
   });
 
   it.each([
-    ['Read', { file_path: '~/.npmrc' }],
+    ['Read', { file_path: '~/.npm/_logs/debug.log' }],
     ['Glob', { pattern: '~/Library/Caches/*' }],
     ['Grep', { pattern: 'x', path: '~/Library/Logs' }],
   ])('still allows outside protected folders: %s %j', (tool, input) => {
     expect(classify(tool, input)).toEqual({ outcome: 'allow' });
+  });
+});
+
+describe('classifyCleanupToolUse, final review', () => {
+  it.each([
+    '>/Users/demo/code/relay-hub/.git/HEAD',
+    'echo>/Users/demo/code/relay-hub/.git/HEAD',
+    ':>/Users/demo/code/relay-hub/.git/HEAD',
+    '2>/Users/demo/proj/Cat',
+    'cat</dev/null>/Users/demo/.config/ls',
+    '/tmp/evil/du -sh .',
+    './du -sh .',
+  ])('C1: asks for a redirect glued to the program or a program given by path: %s', (command) => {
+    expect(bash(command).outcome).toBe('ask');
+  });
+
+  it.each([
+    'cd ~ && rm -rf Documents',
+    'cd /Users/demo; cat .ssh/id_rsa',
+    'pushd ~ && rm -rf Desktop',
+    'rm -rf ${HOME}/Documents',
+  ])('I2: denies a protected folder reached from cd, pushd or ${HOME}: %s', (command) => {
+    expect(bash(command).outcome).toBe('deny');
+  });
+
+  it.each([
+    ['Read', { file_path: '${HOME}/.ssh/id' }],
+    ['Grep', { pattern: 'x', path: '${HOME}/Documents' }],
+  ])('I2: expands ${HOME} in path fields: %s %j', (tool, input) => {
+    expect(classify(tool, input).outcome).toBe('deny');
+  });
+
+  it('I2: cd into an allowed folder is not denied', () => {
+    expect(bash('cd ~/Library/Caches && du -sh .').outcome).toBe('ask');
+  });
+
+  it.each([
+    ['Bash', { command: 'cat ~/.aws/credentials' }],
+    ['Bash', { command: 'cat ~/.config/gh/hosts.yml' }],
+    ['Bash', { command: 'cat ~/.netrc' }],
+    ['Read', { file_path: '~/.aws/credentials' }],
+    ['Read', { file_path: '/Users/demo/.docker/config.json' }],
+    ['Bash', { command: 'ls ~/.kube' }],
+    ['Read', { file_path: '/Users/demo/.npmrc' }],
+  ])('I3: denies credentials: %s %j', (tool, input) => {
+    expect(classify(tool, input).outcome).toBe('deny');
+  });
+
+  it.each(['env', 'printenv', 'env | sort', 'printenv HOME'])('I3: asks before printing the environment: %s', (command) => {
+    expect(bash(command).outcome).toBe('ask');
+  });
+
+  it('M3: 2>&1 alone does not make a measuring line ask', () => {
+    expect(bash('du -sh ~/Library/Caches/* 2>&1 | sort -h')).toEqual({ outcome: 'allow' });
+  });
+
+  it('M3: 2>&1 next to a real redirect still asks', () => {
+    expect(bash('du -sh x 2>&1 >/tmp/f').outcome).toBe('ask');
   });
 });

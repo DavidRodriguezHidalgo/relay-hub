@@ -753,6 +753,24 @@ describe('agent lifecycle', () => {
       expect(existsSync(second.cwd!)).toBe(true);
     });
 
+    it('two launches at once after a finished cleanup agent start one new agent', async () => {
+      await start();
+      const first = await launchWith(() => engine!.launchCleanupAgent(), 's-clean');
+      client.assistant('m1', 'He liberado 3 GB.');
+      client.result();
+      await until(() => engine!.agents()[0]!.state === 'done', 'done');
+      const before = client.starts.length;
+      const launching = Promise.all([engine!.launchCleanupAgent(), engine!.launchCleanupAgent()]);
+      await until(() => client.starts.length > before, 'the session to start');
+      await new Promise((r) => setTimeout(r, 200));
+      expect(client.starts).toHaveLength(before + 1);
+      client.init('s-clean-2');
+      const [a, b] = await launching;
+      expect(a.id).toBe(b.id);
+      expect(a.id).not.toBe(first.id);
+      expect(engine!.agents().filter((x) => x.task.kind === 'cleanup' && x.state !== 'retired')).toHaveLength(1);
+    });
+
     it('a cleanup agent keeps its rules after a restart', async () => {
       await start();
       const agent = await launchWith(() => engine!.launchCleanupAgent(), 's-clean');

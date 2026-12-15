@@ -16,7 +16,7 @@
 
 - Umbral: menos de 20 GB libres = `20 * 1024 ** 3` bytes de `bavail * bsize` de `fs.statfs(os.homedir())`.
 - Aviso del sistema una sola vez al cruzar el umbral hacia abajo; no se repite hasta volver a superarlo y caer otra vez.
-- Rutas prohibidas, denegadas sin tarjeta para cualquier herramienta (también con «Permitir todas las acciones»): `~/Documents`, `~/Desktop`, `~/Downloads`, `~/Pictures`, `~/Movies`, `~/Music`, `~/.ssh`, `~/.gnupg`, `~/.claude/sessions`, `~/Library/Keychains`, `~/code/factorial` y todo `~/Library` salvo `~/Library/Caches`, `~/Library/Developer` y `~/Library/Logs`. Los worktrees de factorial que vivan fuera de `~/code/factorial` se protegen en el encargo.
+- Rutas prohibidas, denegadas sin tarjeta para cualquier herramienta (también con «Permitir todas las acciones»): `~/Documents`, `~/Desktop`, `~/Downloads`, `~/Pictures`, `~/Movies`, `~/Music`, `~/.ssh`, `~/.gnupg`, `~/.claude/sessions`, `~/Library/Keychains`, `~/code/factorial`, `~/.aws`, `~/.config/gh`, `~/.netrc`, `~/.docker/config.json`, `~/.kube`, `~/.npmrc` y todo `~/Library` salvo `~/Library/Caches`, `~/Library/Developer` y `~/Library/Logs`. Los worktrees de factorial que vivan fuera de `~/code/factorial` se protegen en el encargo.
 - Sin tarjeta: `Read`, `Glob`, `Grep` fuera de las rutas prohibidas y los comandos de medir de la lista de la Task 1. Cualquier otro comando, `Edit` y `Write` piden tarjeta, sin «Permitir siempre».
 - «Permitir todas las acciones» se respeta: lo que pediría tarjeta pasa sin ella.
 - Agente: `key: 'Limpieza'`, `title: 'Liberar espacio'`, tarea `{ kind: 'cleanup' }`. Pulsar la papelera abre el agente de limpieza vivo (no retirado y no `done`); si hay uno `done`, lo retira y lanza otro.

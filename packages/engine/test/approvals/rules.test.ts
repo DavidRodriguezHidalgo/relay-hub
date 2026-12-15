@@ -47,6 +47,9 @@ describe('classifyToolUse', () => {
     "echo \\'; git push -f; echo \\'",
     "echo don\\'t; git push -f",
     "echo \"it's $(git push -f)\"",
+    // a backslash before a newline continues the line
+    'git push \\\n-f',
+    'rm -r\\\nf dist',
     '(git push -f)',
     'git fetch & git reset --hard',
     'git push origin :main',

@@ -3,7 +3,7 @@ import { homedir } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
 import { commands, expandHome, gitSubcommand, isUnder, normalize, PATH_KEYS, pathOf, type Verdict } from './rules';
 
-/** Folders under the home directory the cleanup agent may never touch, not even to measure. */
+/** Folders and files under the home directory the cleanup agent may never touch, not even to measure. */
 const FORBIDDEN = [
   'Documents',
   'Desktop',
@@ -17,11 +17,21 @@ const FORBIDDEN = [
   'Library/Keychains',
   'code/factorial',
   'code/factorial-worktrees',
+  // credentials
+  '.aws',
+  '.config/gh',
+  '.netrc',
+  '.docker/config.json',
+  '.kube',
+  '.npmrc',
 ];
 /** The only parts of `~/Library` the cleanup agent may reach. */
 const LIBRARY_ALLOWED = ['Library/Caches', 'Library/Developer', 'Library/Logs'];
 
-/** Programs that only read; `measures` refuses the options of theirs that write or run something. */
+/**
+ * Programs that only read when run by name with no redirect except to /dev/null; `measures` refuses
+ * the options of theirs that write or run something.
+ */
 const MEASURING = new Set(['df', 'du', 'ls', 'stat', 'wc', 'sort', 'head', 'tail', 'cat', 'echo', 'pwd', 'which', 'find']);
 /** Subcommands that only read, for programs that also have ones that delete. */
 const MEASURING_SUBCOMMANDS: Record<string, string[][]> = {
@@ -32,8 +42,13 @@ const MEASURING_SUBCOMMANDS: Record<string, string[][]> = {
   git: [['worktree', 'list'], ['status'], ['log'], ['branch']],
   gh: [['pr', 'view'], ['pr', 'list']],
 };
-/** Programs that walk every folder under the paths they are given. */
-const TRAVERSING = new Set(['du', 'find']);
+/**
+ * Programs that walk every folder under the paths they are given, and `cd`/`pushd`, after which a
+ * relative path reaches anything inside the folder.
+ */
+const TRAVERSING = new Set(['du', 'find', 'cd', 'pushd']);
+/** `2>&1` and the like: one output joined to another, which writes nothing new. */
+const FD_DUPLICATE = /\d*>&\d+/g;
 const FIND_ACTS = /^-(delete|exec|execdir|ok|okdir|fprint.*|fls)$/;
 const GLOB = /[*?[{]/;
 /**
@@ -114,12 +129,23 @@ function forbiddenReach(p: string, traverses: boolean, home: string, realpath: (
   return null;
 }
 
-/** True when one command of a line only reads. */
+/**
+ * True when one command of a line only reads, given its tokens as typed without redirects to
+ * /dev/null (`kept`) and as `normalize` reads them.
+ */
+function onlyReads(kept: string[], tokens: string[], assigns: boolean): boolean {
+  // only redirects to /dev/null: the command runs nothing
+  if (kept.length === 0) return true;
+  if (assigns || kept.some((t) => t.includes('>'))) return false;
+  // a wrapper alone (`env`) prints the environment; a program given by path may be any binary
+  if (tokens.length === 0 || kept[kept.length - tokens.length] !== tokens[0]) return false;
+  return measures(tokens);
+}
+
+/** True when a command, its program first, is one of the measuring ones with no option that writes or runs. */
 function measures(tokens: string[]): boolean {
   const [cmd, ...args] = tokens;
-  // nothing left once null redirects and wrappers are gone: the command runs nothing
-  if (!cmd) return true;
-  if (args.some((a) => a.includes('>'))) return false;
+  if (!cmd) return false;
   if (cmd === 'find') return !args.some((a) => FIND_ACTS.test(a));
   // sort accepts any unambiguous prefix of a long option, so `--out` is `--output`
   if (cmd === 'sort') return !args.some((a) => /^-[^-]*o/.test(a) || a.startsWith('--'));
@@ -154,12 +180,12 @@ export function classifyCleanupToolUse(
 
   if (toolName === 'Bash' && typeof input.command === 'string') {
     const command = input.command;
-    const all = commands(command).map((raw) => {
+    const all = commands(command.replace(FD_DUPLICATE, ' ')).map((raw) => {
       const kept = withoutNullRedirects(raw);
       const tokens = normalize(kept);
       // an environment variable (GIT_EXTERNAL_DIFF, PAGER, BROWSER…) can make any program run another
       const assigns = kept.slice(0, kept.length - tokens.length).some((t) => ASSIGNMENT.test(t));
-      return { raw, tokens, assigns };
+      return { raw, kept, tokens, assigns };
     });
     // the plain words of the whole line come first, so a protected path denies whatever the parser makes of its quoting
     const words = command.split(RAW_WORD_BREAK).map((w) => w.replace(/\$(?=')/g, '').replace(/["'\\]/g, ''));
@@ -177,7 +203,7 @@ export function classifyCleanupToolUse(
         }
       }
     }
-    const measuring = all.every(({ tokens, assigns }) => !assigns && measures(tokens));
+    const measuring = all.every(({ kept, tokens, assigns }) => onlyReads(kept, tokens, assigns));
     return !UNRESOLVED.test(command) && measuring ? { outcome: 'allow' } : ask(command);
   }
 

@@ -79,7 +79,7 @@ const AGENT_PR_POLL_STATES: Agent['state'][] = ['done', 'needs-you'];
 const AGENT_RETIRED_ERROR = 'Este agente está retirado';
 const AGENT_NO_SESSION_ERROR = 'Este agente no llegó a tener sesión; retíralo y lánzalo de nuevo';
 
-/** Where cleanup agents get their folders by default: outside the home folder, which the cleanup rules guard. */
+/** Where cleanup agents get their folders by default: outside the folders the cleanup rules protect. */
 export const DEFAULT_CLEANUP_DIR = join(tmpdir(), 'relay-cleanup');
 
 /** Something about an agent worth telling the user. */
@@ -172,6 +172,8 @@ export class RelayEngine {
   private closing = false;
   private updates: UpdateSource | null = null;
   private external: ExternalSessions = {};
+  /** The cleanup agent being opened, so concurrent launches share it instead of each making one. */
+  private cleanupLaunch: Promise<Agent> | null = null;
   /** `hiddenCwds` as given and with symlinks resolved, since transcripts record the real path. */
   private readonly hidden = new Set<string>();
   private readonly commands: CommandCatalog;
@@ -451,9 +453,17 @@ export class RelayEngine {
 
   /**
    * Opens the cleanup agent: the live one if there is one, else a new one in its own empty folder,
-   * whose session is judged by the cleanup rules. A done one is retired first.
+   * whose session is judged by the cleanup rules. A done one is retired first. Launches that come
+   * while one is opening get the same agent.
    */
-  async launchCleanupAgent(): Promise<Agent> {
+  launchCleanupAgent(): Promise<Agent> {
+    this.cleanupLaunch ??= this.openCleanupAgent().finally(() => {
+      this.cleanupLaunch = null;
+    });
+    return this.cleanupLaunch;
+  }
+
+  private async openCleanupAgent(): Promise<Agent> {
     const live = this.desk.list().find((a) => a.task.kind === 'cleanup' && a.state !== 'retired');
     if (live && live.state !== 'done') return live;
     if (live) await this.retireAgent(live.id);

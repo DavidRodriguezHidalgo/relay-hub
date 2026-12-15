@@ -24,9 +24,10 @@ const WRAPPERS = new Set(['sudo', 'command', 'env', 'nohup', 'time', 'xargs', 'e
 const SHELLS = new Set(['sh', 'bash', 'zsh', 'dash', 'ksh']);
 
 /**
- * How the shell reads each character of a line: `syntax` outside any quote, `delim` for a quote or
- * an escaping backslash it removes, `single` inside `'…'` or `$'…'`, `double` inside `"…"`, and
- * `escaped` for a character after a backslash.
+ * How the shell reads each character of a line: `syntax` outside any quote, `delim` for what the
+ * shell removes (a quote, an escaping backslash, and a newline after a backslash, which continues
+ * the line), `single` inside `'…'` or `$'…'`, `double` inside `"…"`, and `escaped` for a
+ * character after a backslash.
  */
 type Quoting = 'syntax' | 'delim' | 'single' | 'double' | 'escaped';
 
@@ -39,7 +40,7 @@ function quoting(line: string): Quoting[] {
       kinds.push(ch === "'" ? 'delim' : 'single');
       if (ch === "'") quote = null;
     } else if (ch === '\\' && i + 1 < line.length) {
-      kinds.push('delim', 'escaped');
+      kinds.push('delim', line[i + 1] === '\n' ? 'delim' : 'escaped');
       i += 1;
     } else if (quote === 'double') {
       kinds.push(ch === '"' ? 'delim' : 'double');
@@ -286,9 +287,10 @@ export function isUnder(path: string, root: string): boolean {
  */
 const PROGRAM_LIKE = /[{}()^|\\]/;
 
-/** Replaces a leading `~` or `$HOME` with the home directory, as the shell would. */
+/** Replaces a leading `~`, `$HOME` or `${HOME}` with the home directory, as the shell would. */
 export function expandHome(path: string, home: string = homedir()): string {
   if (path === '~' || path.startsWith('~/')) return home + path.slice(1);
+  if (path.startsWith('${HOME}')) return home + path.slice(7);
   if (path.startsWith('$HOME')) return home + path.slice(5);
   return path;
 }

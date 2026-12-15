@@ -67,7 +67,8 @@ clasificador propio con tres salidas:
 
 - **Denegar sin tarjeta** cualquier herramienta (Bash, Read, Glob, Grep, Edit, Write) que toque una ruta
   prohibida: `~/Documents`, `~/Desktop`, `~/Downloads`, `~/Pictures`, `~/Movies`, `~/Music`,
-  `~/.ssh`, `~/.gnupg`, `~/.claude/sessions`, el keychain, `~/code/factorial` y sus worktrees, y todo
+  `~/.ssh`, `~/.gnupg`, `~/.claude/sessions`, el keychain, `~/code/factorial` y sus worktrees, las
+  credenciales (`~/.aws`, `~/.config/gh`, `~/.netrc`, `~/.docker/config.json`, `~/.kube`, `~/.npmrc`), y todo
   `~/Library` salvo `~/Library/Caches`, `~/Library/Developer` y `~/Library/Logs`. Así tampoco mide
   carpetas protegidas por la privacidad de macOS, que harían saltar diálogos del sistema. *(Mi
   decisión: en código, no solo en el encargo, para que un clic descuidado no baste.)*
