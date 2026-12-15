@@ -48,9 +48,11 @@ export function ApprovalCard({ approval, onDecide }: Props) {
         <button type="button" disabled={decided} onClick={() => decide({ kind: 'deny' })}>
           Denegar
         </button>
-        <button type="button" disabled={decided} onClick={() => decide({ kind: 'allow-pattern' })}>
-          Permitir siempre este tipo
-        </button>
+        {!approval.once && (
+          <button type="button" disabled={decided} onClick={() => decide({ kind: 'allow-pattern' })}>
+            Permitir siempre este tipo
+          </button>
+        )}
       </div>
     </div>
   );

@@ -1,7 +1,8 @@
 import { EventEmitter } from 'node:events';
 import { randomUUID } from 'node:crypto';
 import type { ApprovalDecision, PendingApproval } from '@relay/shared';
-import { classifyToolUse, tooBroadPattern } from './rules';
+import { classifyCleanupToolUse } from './cleanup-rules';
+import { classifyToolUse, tooBroadPattern, type Verdict } from './rules';
 
 /** Where allowed kinds are kept, so a decision outlives the runner and the app. */
 export interface AllowedPatternStore {
@@ -38,8 +39,13 @@ export class ApprovalQueue extends EventEmitter<QueueEvents> {
   private readonly allowed = new Map<string, Set<string>>();
   /** When on, nothing is held back and nothing is asked; the user turns this on deliberately. */
   private allowAll = false;
+  /** Sessions of the cleanup agent, whose calls follow the cleanup rules. */
+  private readonly cleanupSessions = new Set<string>();
 
-  constructor(private readonly store?: AllowedPatternStore) {
+  constructor(
+    private readonly store?: AllowedPatternStore,
+    private readonly classifyCleanup: (toolName: string, input: Record<string, unknown>, cwd: string) => Verdict = classifyCleanupToolUse,
+  ) {
     super();
     for (const { sessionId, patternKey } of store?.allowedPatterns() ?? []) {
       // one stored by an earlier version could cover the whole disk; it is not honoured again
@@ -53,6 +59,17 @@ export class ApprovalQueue extends EventEmitter<QueueEvents> {
     this.allowed.set(sessionId, set);
   }
 
+  /** From now on the session's calls are judged by the cleanup rules, and its cards are for one call only. */
+  useCleanupRules(sessionId: string): void {
+    this.cleanupSessions.add(sessionId);
+  }
+
+  private classify(req: Omit<ApprovalRequest, 'signal'>): Verdict {
+    return this.cleanupSessions.has(req.sessionId)
+      ? this.classifyCleanup(req.toolName, req.input, req.cwd)
+      : classifyToolUse(req.toolName, req.input, req.cwd, req.blockedPath);
+  }
+
   /** Lets every call through, and releases anything already waiting; off again restores the rules. */
   setAllowAll(on: boolean): void {
     this.allowAll = on;
@@ -64,17 +81,19 @@ export class ApprovalQueue extends EventEmitter<QueueEvents> {
   needsApproval(req: Omit<ApprovalRequest, 'signal'>): boolean {
     // the question has to reach canUseTool to be answered, whatever settings or allow-all say
     if (req.toolName === 'AskUserQuestion') return true;
-    if (this.allowAll) return false;
-    const verdict = classifyToolUse(req.toolName, req.input, req.cwd, req.blockedPath);
-    return verdict.outcome === 'ask' && !this.allowed.get(req.sessionId)?.has(verdict.patternKey);
+    const verdict = this.classify(req);
+    // only `request` denies, so a denied call has to reach it even with allow-all on
+    if (verdict.outcome === 'deny') return true;
+    if (this.allowAll || verdict.outcome === 'allow') return false;
+    return this.cleanupSessions.has(req.sessionId) || !this.allowed.get(req.sessionId)?.has(verdict.patternKey);
   }
 
   request(req: ApprovalRequest): Promise<PermissionOutcome> {
-    if (this.allowAll) return Promise.resolve({ behavior: 'allow' });
-    const verdict = classifyToolUse(req.toolName, req.input, req.cwd, req.blockedPath);
-    if (verdict.outcome === 'allow') return Promise.resolve({ behavior: 'allow' });
+    const verdict = this.classify(req);
     if (verdict.outcome === 'deny') return Promise.resolve({ behavior: 'deny', message: verdict.message });
-    if (this.allowed.get(req.sessionId)?.has(verdict.patternKey)) return Promise.resolve({ behavior: 'allow' });
+    if (this.allowAll || verdict.outcome === 'allow') return Promise.resolve({ behavior: 'allow' });
+    const once = this.cleanupSessions.has(req.sessionId);
+    if (!once && this.allowed.get(req.sessionId)?.has(verdict.patternKey)) return Promise.resolve({ behavior: 'allow' });
     if (req.signal.aborted) return Promise.resolve({ behavior: 'deny', message: 'aborted' });
     const approval: PendingApproval = {
       id: randomUUID(),
@@ -85,6 +104,7 @@ export class ApprovalQueue extends EventEmitter<QueueEvents> {
       reason: verdict.reason,
       cwd: req.cwd,
       createdAt: new Date().toISOString(),
+      ...(once && { once }),
     };
     return new Promise((resolve) => {
       const onAbort = () => this.settle(approval.id, { behavior: 'deny', message: 'aborted' }, 'deny', true);
@@ -102,6 +122,10 @@ export class ApprovalQueue extends EventEmitter<QueueEvents> {
         this.settle(approvalId, { behavior: 'allow' }, 'allow-once');
         break;
       case 'allow-pattern': {
+        if (w.approval.once) {
+          this.settle(approvalId, { behavior: 'allow' }, 'allow-once');
+          break;
+        }
         this.remember(w.approval.sessionId, w.patternKey);
         this.store?.allowPattern(w.approval.sessionId, w.patternKey);
         this.settle(approvalId, { behavior: 'allow' }, 'allow-pattern');
@@ -115,6 +139,7 @@ export class ApprovalQueue extends EventEmitter<QueueEvents> {
 
   /** Allows again what an approval asked by an earlier run asked for, as `allow-pattern` would have. */
   allowLike(a: PendingApproval): void {
+    if (a.once) return;
     const verdict = classifyToolUse(a.toolName, a.input, a.cwd, a.reason === 'blocked-path' ? a.summary : undefined);
     if (verdict.outcome !== 'ask') return;
     this.remember(a.sessionId, verdict.patternKey);

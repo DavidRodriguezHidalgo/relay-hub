@@ -26,6 +26,8 @@ export interface PendingApproval {
   reason: ApprovalReason;
   cwd: string;
   createdAt: string;
+  /** Answers only this call: the card offers no "allow this kind". */
+  once?: boolean;
 }
 
 /** An `AskUserQuestion` call from the agent, waiting for the user's answers. */

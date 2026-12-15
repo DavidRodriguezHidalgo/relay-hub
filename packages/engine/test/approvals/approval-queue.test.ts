@@ -1,5 +1,7 @@
-import { describe, expect, it } from 'vitest';
-import { ApprovalQueue } from '../../src/approvals/approval-queue';
+import { describe, expect, it, vi } from 'vitest';
+import type { PendingApproval } from '@relay/shared';
+import { ApprovalQueue, type AllowedPatternStore } from '../../src/approvals/approval-queue';
+import { classifyCleanupToolUse } from '../../src/approvals/cleanup-rules';
 
 const cwd = '/repo';
 const req = (q: ApprovalQueue, command: string, signal = new AbortController().signal) =>
@@ -178,5 +180,59 @@ describe('ApprovalQueue.needsApproval for AskUserQuestion', () => {
     expect(q.needsApproval(req)).toBe(true);
     q.setAllowAll(true);
     expect(q.needsApproval(req)).toBe(true);
+  });
+});
+
+describe('ApprovalQueue for a cleanup session', () => {
+  const home = '/Users/demo';
+  const cleanupCwd = '/tmp/relay-cleanup/a1';
+  const classifyCleanup = (toolName: string, input: Record<string, unknown>, at: string) =>
+    classifyCleanupToolUse(toolName, input, at, home, (p) => p);
+  const cleanupQueue = (store?: AllowedPatternStore) => {
+    const q = new ApprovalQueue(store, classifyCleanup);
+    q.useCleanupRules('c1');
+    return q;
+  };
+  const call = (toolName: string, input: Record<string, unknown>) => ({ sessionId: 'c1', toolName, input, cwd: cleanupCwd });
+  const ask = (q: ApprovalQueue, toolName: string, input: Record<string, unknown>) =>
+    q.request({ ...call(toolName, input), signal: new AbortController().signal });
+
+  it('a cleanup session is denied a forbidden path without a card', async () => {
+    const q = cleanupQueue();
+    const events: unknown[] = [];
+    q.on('pending', (p) => events.push(p));
+    expect(await ask(q, 'Read', { file_path: `${home}/.ssh/id` })).toMatchObject({ behavior: 'deny' });
+    expect(events).toEqual([]);
+  });
+
+  it('a cleanup card is once only', async () => {
+    const allowPattern = vi.fn();
+    const q = cleanupQueue({ allowedPatterns: () => [], allowPattern });
+    const events: PendingApproval[] = [];
+    q.on('pending', (p) => events.push(p));
+    const first = ask(q, 'Bash', { command: 'docker system prune -af' });
+    expect(events[0]).toMatchObject({ once: true, reason: 'cleanup' });
+    q.decide(events[0]!.id, { kind: 'allow-pattern' });
+    expect(await first).toEqual({ behavior: 'allow' });
+    void ask(q, 'Bash', { command: 'docker system prune -af' });
+    expect(events).toHaveLength(2);
+    expect(allowPattern).not.toHaveBeenCalled();
+  });
+
+  it('allow-all lets deletes through but still denies forbidden paths', async () => {
+    const q = cleanupQueue();
+    q.setAllowAll(true);
+    expect(await ask(q, 'Bash', { command: 'docker system prune -af' })).toEqual({ behavior: 'allow' });
+    expect(await ask(q, 'Read', { file_path: `${home}/.ssh/id` })).toMatchObject({ behavior: 'deny' });
+    expect(q.needsApproval(call('Bash', { command: 'docker system prune -af' }))).toBe(false);
+    expect(q.needsApproval(call('Read', { file_path: `${home}/.ssh/id` }))).toBe(true);
+  });
+
+  it('other sessions keep the normal rules', async () => {
+    const q = cleanupQueue();
+    expect(await req(q, 'pnpm test')).toEqual({ behavior: 'allow' });
+    void req(q, 'git push --force');
+    expect(q.pending()).toEqual([expect.objectContaining({ sessionId: 's1', reason: 'destructive-git' })]);
+    expect(q.pending()[0]!.once).toBeUndefined();
   });
 });
