@@ -1,0 +1,132 @@
+import { clockTime } from '@relay/shared';
+import type { Agent, AgentWait, MeetingsState, PendingApproval, PrDeskState, SessionSummary } from '@relay/shared';
+import { AGENT_STATE, agentCiFailed } from '../agentStates';
+import { sessionApprovals, mySessions } from '../officeData';
+import { roomState } from '../roomState';
+import { SESSION_ACTIVITY, type SessionActivity } from '../SessionList';
+
+export type Glow = 'waits' | 'failed' | 'working' | 'review' | 'done' | 'idle' | 'warning';
+export type SkyPhase = 'day' | 'dusk' | 'night';
+export type DeskPanel = 'calendar' | 'prs' | 'inbox' | 'agents' | 'sessions' | 'launch';
+export type DeskTarget = { kind: 'agent'; id: string } | { kind: 'session'; id: string } | { kind: 'panel'; panel: DeskPanel };
+export interface DeskItem { id: string; label: string; glow: Glow; ciRed: boolean; focused: boolean }
+export interface DeskModel {
+  calendar: { glow: Glow; title: string | null; start: string | null; live: boolean; label: string };
+  prs: { shown: DeskItem[]; more: number; glow: Glow };
+  mechs: { shown: DeskItem[]; more: number };
+  sessions: { shown: DeskItem[]; more: number };
+  inbox: { notes: number; count: number; label: string };
+  sky: SkyPhase;
+}
+export interface DeskInput {
+  meetings: MeetingsState | null; prs: PrDeskState | null; approvals: PendingApproval[]; sessions: SessionSummary[];
+  agents: Agent[]; waits: AgentWait[]; focusedId: string | null; activityOf: (id: string) => SessionActivity | null; now: Date;
+}
+
+export const CAPACITY = { mechs: 6, prs: 6, sessions: 6, notes: 5 } as const;
+
+/** Most urgent first. */
+const RANK: Glow[] = ['waits', 'failed', 'working', 'review', 'done', 'idle'];
+const rank = (g: Glow) => RANK.indexOf(g);
+
+const AGENT_GLOW: Record<Agent['state'], Glow | null> = {
+  starting: 'working', working: 'working', 'needs-you': 'waits', stuck: 'waits', interrupted: 'waits',
+  done: 'done', merged: 'done', retired: null,
+};
+const PR_GLOW = { 'ci-failed': 'failed', 'ci-running': 'working', 'ci-passing': 'done', 'review-requested': 'review' } as const;
+const SESSION_GLOW: Record<SessionActivity, Glow> = { 'needs-you': 'waits', failed: 'failed', working: 'working', open: 'idle' };
+
+/** The most urgent `CAPACITY` items; ties keep the order given, so callers pass them newest first when that matters. */
+function ranked(items: DeskItem[], capacity: number): { shown: DeskItem[]; more: number } {
+  const sorted = [...items].sort((a, b) => rank(a.glow) - rank(b.glow));
+  return { shown: sorted.slice(0, capacity), more: Math.max(0, sorted.length - capacity) };
+}
+
+const newestFirst = (a: string, b: string) => b.localeCompare(a);
+
+function calendarOf(meetings: MeetingsState | null, now: Date): DeskModel['calendar'] {
+  const title = meetings?.next?.title ?? null;
+  const start = meetings?.next?.start ?? null;
+  const { mode } = meetings ? roomState(meetings, now) : { mode: 'loading' as const };
+  const empty = { glow: 'idle' as Glow, title, start, live: false, label: 'Calendario: sin reuniones próximas' };
+  if (mode === 'no-access') return { ...empty, glow: 'warning', label: 'Calendario: sin acceso' };
+  const label = title && start ? `Calendario: ${title} a las ${clockTime(start)}` : empty.label;
+  const glow: Glow = meetings?.error ? 'warning' : mode === 'live' ? 'working' : mode === 'soon' ? 'waits' : 'idle';
+  return { glow, title, start, live: mode === 'live', label };
+}
+
+export function deskModel(input: DeskInput): DeskModel {
+  const { prs, agents, waits, focusedId, activityOf, now } = input;
+  const prList = prs?.prs ?? [];
+
+  const mechs = ranked(
+    [...agents]
+      .filter((a) => AGENT_GLOW[a.state])
+      .sort((a, b) => newestFirst(a.updatedAt, b.updatedAt))
+      .map((a) => ({
+        id: a.id, label: `${a.key}: ${AGENT_STATE[a.state].label}`, glow: AGENT_GLOW[a.state]!,
+        ciRed: agentCiFailed(a, prList) !== null, focused: a.id === focusedId,
+      })),
+    CAPACITY.mechs,
+  );
+
+  const prItems = ranked(
+    prList.map((p) => ({
+      id: p.url, label: `${p.repo} #${p.number}: ${p.title}`, glow: PR_GLOW[p.kind], ciRed: p.kind === 'ci-failed', focused: false,
+    })),
+    CAPACITY.prs,
+  );
+
+  const sessions = ranked(
+    [...mySessions(input.sessions, agents)]
+      .sort((a, b) => newestFirst(a.lastActivity, b.lastActivity))
+      .map((s) => {
+        const activity = activityOf(s.id);
+        return {
+          id: s.id, label: activity ? `${s.title}: ${SESSION_ACTIVITY[activity]}` : s.title,
+          glow: activity ? SESSION_GLOW[activity] : 'idle', ciRed: false, focused: s.id === focusedId,
+        };
+      }),
+    CAPACITY.sessions,
+  );
+
+  const count = waits.length + sessionApprovals(input.approvals, waits).length;
+
+  return {
+    calendar: calendarOf(input.meetings, now),
+    prs: {
+      ...prItems,
+      glow: prs?.error ? 'warning' : (prItems.shown[0]?.glow ?? 'idle'),
+    },
+    mechs,
+    sessions,
+    inbox: {
+      count,
+      notes: Math.min(count, CAPACITY.notes),
+      label: count === 0 ? 'Bandeja: nada pendiente' : `Bandeja: ${count} pendiente${count === 1 ? '' : 's'}`,
+    },
+    sky: skyPhase(now),
+  };
+}
+
+/** Local time: day 08:00-18:59, dusk 06:00-07:59 and 19:00-20:59, night otherwise. */
+export function skyPhase(now: Date): SkyPhase {
+  const h = now.getHours();
+  if (h >= 8 && h < 19) return 'day';
+  return (h >= 6 && h < 8) || (h >= 19 && h < 21) ? 'dusk' : 'night';
+}
+
+/** One accessible hit target per drawn object, in reading order: calendar, prs, mechs, mechs-more, dock, sessions, sessions-more, inbox. */
+export function deskTargets(model: DeskModel): { key: string; label: string; target: DeskTarget }[] {
+  const panel = (p: DeskPanel): DeskTarget => ({ kind: 'panel', panel: p });
+  return [
+    { key: 'calendar', label: model.calendar.label, target: panel('calendar') },
+    { key: 'prs', label: `PRs: ${model.prs.shown.length + model.prs.more}`, target: panel('prs') },
+    ...model.mechs.shown.map((m) => ({ key: `mech:${m.id}`, label: m.label, target: { kind: 'agent', id: m.id } as DeskTarget })),
+    ...(model.mechs.more > 0 ? [{ key: 'mechs-more', label: `${model.mechs.more} agentes más`, target: panel('agents') }] : []),
+    { key: 'dock', label: 'Lanzar agente', target: panel('launch') },
+    ...model.sessions.shown.map((s) => ({ key: `session:${s.id}`, label: s.label, target: { kind: 'session', id: s.id } as DeskTarget })),
+    ...(model.sessions.more > 0 ? [{ key: 'sessions-more', label: `${model.sessions.more} sesiones más`, target: panel('sessions') }] : []),
+    { key: 'inbox', label: model.inbox.label, target: panel('inbox') },
+  ];
+}

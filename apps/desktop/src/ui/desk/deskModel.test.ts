@@ -1,0 +1,182 @@
+import { describe, expect, it } from 'vitest';
+import type { AgentState, AgentWait, DeskPr, MeetingsState, PendingApproval, PrDeskState, SessionSummary } from '@relay/shared';
+import { agentFixture, approvalFixture } from '../agentFixtures';
+import { CAPACITY, deskModel, deskTargets, skyPhase, type DeskInput } from './deskModel';
+
+const NOW = new Date('2026-12-15T10:00:00');
+
+const pr = (over: Partial<DeskPr> = {}): DeskPr => ({
+  kind: 'ci-passing', repo: 'demo/relay', number: 1, url: 'https://github.com/demo/relay/pull/1', title: 'Una PR', author: 'ana',
+  headOid: 'abc', failingChecks: [], headRefName: 'b', crossRepository: false, ...over,
+});
+const prState = (prs: DeskPr[], error: string | null = null): PrDeskState => ({ prs, error, checkedAt: null });
+const session = (id: string, over: Partial<SessionSummary> = {}) =>
+  ({ id, cwd: '/x/y', title: `Sesión ${id}`, lastActivity: '2026-01-01T00:00:00Z', continuedIn: null, ...over }) as SessionSummary;
+const meetings = (over: Partial<MeetingsState> = {}): MeetingsState => ({ access: 'granted', next: null, leadMinutes: 5, error: null, ...over });
+const meeting = (startIso: string, endIso: string) => ({ id: 'm', title: 'Daily', start: startIso, end: endIso, link: null });
+const input = (over: Partial<DeskInput> = {}): DeskInput => ({
+  meetings: null, prs: null, approvals: [], sessions: [], agents: [], waits: [], focusedId: null, activityOf: () => null, now: NOW, ...over,
+});
+const agentIn = (id: string, state: AgentState, updatedAt = '2026-12-09T09:00:00.000Z') =>
+  agentFixture({ id, key: `FCT-${id}`, sessionId: `s-${id}`, state, updatedAt });
+
+describe('deskModel agents', () => {
+  it('maps each state to its glow and leaves retired agents out', () => {
+    const cases: [AgentState, string][] = [
+      ['starting', 'working'], ['working', 'working'], ['needs-you', 'waits'], ['stuck', 'waits'],
+      ['interrupted', 'waits'], ['done', 'done'], ['merged', 'done'],
+    ];
+    const agents = (list: AgentState[]) => deskModel(input({ agents: list.map((s) => agentIn(s, s)) })).mechs.shown;
+    for (const [s, glow] of cases) expect(agents([s])[0]?.glow).toBe(glow);
+    expect(agents(['retired', 'working']).map((m) => m.id)).toEqual(['working']);
+    expect(agents(['working'])[0]?.label).toBe('FCT-working: Trabajando');
+  });
+
+  it('flags a red CI on the agent PR and follows the focused agent', () => {
+    const red = pr({ kind: 'ci-failed', url: 'https://github.com/demo/relay/pull/7' });
+    const agent = agentFixture({ id: 'a', pr: { url: red.url } as never });
+    const other = agentFixture({ id: 'b', sessionId: 's2' });
+    const { mechs } = deskModel(input({ agents: [agent, other], prs: prState([red]), focusedId: 'b' }));
+    const by = (id: string) => mechs.shown.find((m) => m.id === id)!;
+    expect([by('a').ciRed, by('b').ciRed]).toEqual([true, false]);
+    expect([by('a').focused, by('b').focused]).toEqual([false, true]);
+  });
+
+  it('shows waiting agents first, then working, and counts the overflow', () => {
+    const agents = [
+      ...['w1', 'w2', 'w3'].map((id) => agentIn(id, 'working', '2026-12-09T12:00:00.000Z')),
+      ...['n1', 'n2'].map((id) => agentIn(id, 'needs-you')),
+      agentIn('s1', 'stuck'),
+      ...['d1', 'd2', 'd3'].map((id) => agentIn(id, 'done', '2026-12-09T15:00:00.000Z')),
+    ];
+    const { mechs } = deskModel(input({ agents }));
+    expect(mechs.shown.map((m) => m.glow)).toEqual(['waits', 'waits', 'waits', 'working', 'working', 'working']);
+    expect(mechs.more).toBe(3);
+  });
+
+  it('breaks ties by most recent update', () => {
+    const agents = [agentIn('old', 'working', '2026-12-09T09:00:00.000Z'), agentIn('new', 'working', '2026-12-09T11:00:00.000Z')];
+    expect(deskModel(input({ agents })).mechs.shown.map((m) => m.id)).toEqual(['new', 'old']);
+  });
+});
+
+describe('deskModel prs', () => {
+  it('maps each PR kind to its glow with the repo, number and title as label', () => {
+    const prs = [
+      pr({ kind: 'ci-failed', number: 1 }), pr({ kind: 'ci-running', number: 2 }),
+      pr({ kind: 'ci-passing', number: 3 }), pr({ kind: 'review-requested', number: 4 }),
+    ];
+    const { shown } = deskModel(input({ prs: prState(prs) })).prs;
+    expect(shown.map((p) => p.glow)).toEqual(['failed', 'working', 'review', 'done']);
+    expect(shown[0]).toMatchObject({ ciRed: true, label: 'demo/relay #1: Una PR' });
+    expect(shown.filter((p) => p.ciRed)).toHaveLength(1);
+  });
+
+  it('keeps input order on ties and takes the most urgent shown glow', () => {
+    const prs = [pr({ number: 1 }), pr({ number: 2 }), pr({ kind: 'review-requested', number: 3 })];
+    const model = deskModel(input({ prs: prState(prs) })).prs;
+    expect(model.shown.map((p) => p.id)).toEqual([prs[2]!.url, prs[0]!.url, prs[1]!.url]);
+    expect(model.glow).toBe('review');
+  });
+
+  it('is idle with no PRs and warning on an error', () => {
+    expect(deskModel(input()).prs.glow).toBe('idle');
+    expect(deskModel(input({ prs: prState([pr()], 'sin red') })).prs.glow).toBe('warning');
+  });
+});
+
+describe('deskModel sessions', () => {
+  it('shows 6 of 12 and keeps a needs-you session even when it is the oldest', () => {
+    const sessions = Array.from({ length: 12 }, (_, i) =>
+      session(`s${i}`, { lastActivity: `2026-12-${String(10 + i).padStart(2, '0')}T09:00:00Z` }));
+    const activityOf = (id: string) => (id === 's0' ? ('needs-you' as const) : null);
+    const model = deskModel(input({ sessions, activityOf })).sessions;
+    expect(model.shown).toHaveLength(CAPACITY.sessions);
+    expect(model.more).toBe(6);
+    expect(model.shown[0]).toMatchObject({ id: 's0', glow: 'waits', label: 'Sesión s0: Te espera' });
+  });
+
+  it('maps session activity to glow and labels', () => {
+    const sessions = [session('a'), session('b'), session('c'), session('d')];
+    const acts = { a: 'failed', b: 'working', c: 'open' } as const;
+    const { shown } = deskModel(input({ sessions, activityOf: (id) => acts[id as 'a'] ?? null })).sessions;
+    const by = (id: string) => shown.find((s) => s.id === id)!;
+    expect([by('a').glow, by('b').glow, by('c').glow, by('d').glow]).toEqual(['failed', 'working', 'idle', 'idle']);
+    expect(by('d').label).toBe('Sesión d');
+    expect(by('c').label).toMatch(/^Sesión c: /);
+  });
+});
+
+describe('deskModel calendar', () => {
+  it('warns without access', () => {
+    const c = deskModel(input({ meetings: meetings({ access: 'denied' }) })).calendar;
+    expect(c).toMatchObject({ glow: 'warning', label: 'Calendario: sin acceso' });
+  });
+  it('is idle while loading or empty', () => {
+    expect(deskModel(input()).calendar).toMatchObject({ glow: 'idle', label: 'Calendario: sin reuniones próximas', title: null });
+    expect(deskModel(input({ meetings: meetings() })).calendar.glow).toBe('idle');
+  });
+  it('is live during a meeting and waits when it is about to start', () => {
+    const live = deskModel(input({ meetings: meetings({ next: meeting('2026-12-15T09:30:00', '2026-12-15T10:30:00') }) })).calendar;
+    expect(live).toMatchObject({ glow: 'working', live: true, title: 'Daily' });
+    const soon = deskModel(input({ meetings: meetings({ next: meeting('2026-12-15T10:03:00', '2026-12-15T10:30:00') }) })).calendar;
+    expect(soon).toMatchObject({ glow: 'waits', live: false });
+    expect(soon.label).toMatch(/^Calendario: Daily a las \d{2}:\d{2}$/);
+  });
+  it('warns on a calendar error', () => {
+    expect(deskModel(input({ meetings: meetings({ error: 'boom' }) })).calendar.glow).toBe('warning');
+  });
+});
+
+describe('deskModel inbox', () => {
+  const wait = (id: string): AgentWait => ({ kind: 'approval', agentId: 'a', approval: { ...approvalFixture, id } });
+  const approval = (id: string): PendingApproval => ({ ...approvalFixture, id });
+
+  it('counts agent waits plus session approvals that are not already a wait', () => {
+    const m = deskModel(input({ waits: [wait('p1')], approvals: [approval('p1'), approval('p2')] })).inbox;
+    expect(m).toMatchObject({ count: 2, notes: 2, label: 'Bandeja: 2 pendientes' });
+  });
+  it('words one and none, and caps the notes', () => {
+    expect(deskModel(input()).inbox).toMatchObject({ count: 0, label: 'Bandeja: nada pendiente' });
+    expect(deskModel(input({ approvals: [approval('p2')] })).inbox.label).toBe('Bandeja: 1 pendiente');
+    const many = Array.from({ length: 9 }, (_, i) => approval(`x${i}`));
+    expect(deskModel(input({ approvals: many })).inbox).toMatchObject({ count: 9, notes: CAPACITY.notes });
+  });
+});
+
+describe('skyPhase', () => {
+  it.each([
+    ['07:59', 'dusk'], ['08:00', 'day'], ['18:59', 'day'], ['19:00', 'dusk'], ['20:59', 'dusk'], ['21:00', 'night'],
+    ['05:59', 'night'], ['06:00', 'dusk'],
+  ])('%s is %s', (time, phase) => {
+    expect(skyPhase(new Date(`2026-12-15T${time}:00`))).toBe(phase);
+  });
+});
+
+describe('deskTargets', () => {
+  it('lists every object in reading order, with the more-targets only on overflow', () => {
+    const few = deskModel(input({ agents: [agentIn('a', 'working')], sessions: [session('s1')], prs: prState([pr()]) }));
+    expect(deskTargets(few).map((t) => t.key)).toEqual(['calendar', 'prs', 'mech:a', 'dock', 'session:s1', 'inbox']);
+
+    const many = deskModel(input({
+      agents: Array.from({ length: 7 }, (_, i) => agentIn(`a${i}`, 'working')),
+      sessions: Array.from({ length: 7 }, (_, i) => session(`s${i}`)),
+    }));
+    const keys = deskTargets(many).map((t) => t.key);
+    expect(keys).toContain('mechs-more');
+    expect(keys.indexOf('mechs-more')).toBeLessThan(keys.indexOf('dock'));
+    expect(keys.indexOf('sessions-more')).toBeGreaterThan(keys.indexOf('session:' + many.sessions.shown[5]!.id));
+    expect(keys.at(-1)).toBe('inbox');
+  });
+
+  it('targets agents, sessions and panels with their labels', () => {
+    const model = deskModel(input({ agents: Array.from({ length: 7 }, (_, i) => agentIn(`a${i}`, 'working')) }));
+    const by = Object.fromEntries(deskTargets(model).map((t) => [t.key, t]));
+    expect(by['mechs-more']).toMatchObject({ label: '1 agentes más', target: { kind: 'panel', panel: 'agents' } });
+    expect(by['dock']).toMatchObject({ label: 'Lanzar agente', target: { kind: 'panel', panel: 'launch' } });
+    expect(by['calendar']!.target).toEqual({ kind: 'panel', panel: 'calendar' });
+    expect(by['prs']!.target).toEqual({ kind: 'panel', panel: 'prs' });
+    expect(by['inbox']!.target).toEqual({ kind: 'panel', panel: 'inbox' });
+    expect(by['mech:a0']!.target).toEqual({ kind: 'agent', id: 'a0' });
+  });
+});
