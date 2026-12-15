@@ -286,13 +286,19 @@ export function isUnder(path: string, root: string): boolean {
  */
 const PROGRAM_LIKE = /[{}()^|\\]/;
 
+/** Replaces a leading `~` or `$HOME` with the home directory, as the shell would. */
+export function expandHome(path: string, home: string = homedir()): string {
+  if (path === '~' || path.startsWith('~/')) return home + path.slice(1);
+  if (path.startsWith('$HOME')) return home + path.slice(5);
+  return path;
+}
+
 /** Resolves a token that looks like a path to an absolute one, or null when it is not a path. */
 export function pathOf(token: string, cwd: string, exists: (p: string) => boolean = existsSync, home: string = homedir()): string | null {
   let t = token;
   const eq = t.indexOf('=');
   if (t.startsWith('-') && eq !== -1) t = t.slice(eq + 1);
-  if (t === '~' || t.startsWith('~/')) t = home + t.slice(1);
-  if (t.startsWith('$HOME')) t = home + t.slice(5);
+  t = expandHome(t, home);
   // a real file wins over the shape of the text: a path may legitimately contain brackets
   if (PROGRAM_LIKE.test(t) && !exists(t)) return null;
   if (isAbsolute(t)) return t;

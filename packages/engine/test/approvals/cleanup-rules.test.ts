@@ -200,3 +200,34 @@ describe('classifyCleanupToolUse, review round 3', () => {
     expect(bash(command).outcome).toBe('deny');
   });
 });
+
+describe('classifyCleanupToolUse, ruling 8: ~ in the path fields of Read, Glob and Grep', () => {
+  it.each([
+    ['Read', { file_path: '~/.ssh/id' }],
+    ['Read', { file_path: '$HOME/.ssh/id' }],
+    ['Read', { file_path: '~/documents/x' }],
+    ['Glob', { pattern: '~/Documents/*' }],
+    ['Glob', { pattern: '*', path: '~/.ssh' }],
+    ['Grep', { pattern: 'x', path: '~/.ssh' }],
+    ['Grep', { pattern: 'x', path: '~' }],
+    ['Read', { file_path: '~demo/.ssh/id' }],
+    ['Read', { file_path: '~+/x' }],
+    ['Glob', { pattern: '~-/x/*' }],
+    ['Grep', { pattern: 'x', path: '~demo' }],
+  ])('denies: %s %j', (tool, input) => {
+    expect(classify(tool, input).outcome).toBe('deny');
+  });
+
+  it('denies a ~ path reached through a symlink', () => {
+    const realpath = (p: string) => (p.startsWith('/Users/demo/l') ? `/Users/demo/.ssh${p.slice('/Users/demo/l'.length)}` : p);
+    expect(classifyCleanupToolUse('Read', { file_path: '~/l/id' }, cwd, home, realpath).outcome).toBe('deny');
+  });
+
+  it.each([
+    ['Read', { file_path: '~/.npmrc' }],
+    ['Glob', { pattern: '~/Library/Caches/*' }],
+    ['Grep', { pattern: 'x', path: '~/Library/Logs' }],
+  ])('still allows outside protected folders: %s %j', (tool, input) => {
+    expect(classify(tool, input)).toEqual({ outcome: 'allow' });
+  });
+});

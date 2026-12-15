@@ -1,7 +1,7 @@
 import { realpathSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
-import { commands, gitSubcommand, isUnder, normalize, PATH_KEYS, pathOf, type Verdict } from './rules';
+import { commands, expandHome, gitSubcommand, isUnder, normalize, PATH_KEYS, pathOf, type Verdict } from './rules';
 
 /** Folders under the home directory the cleanup agent may never touch, not even to measure. */
 const FORBIDDEN = [
@@ -181,10 +181,14 @@ export function classifyCleanupToolUse(
   }
 
   const raws = PATH_KEYS.map((k) => input[k]).filter((v): v is string => typeof v === 'string');
-  if (toolName === 'Glob' && typeof input.pattern === 'string') raws.push(resolve(raws[0] ?? cwd, input.pattern));
+  const pattern = toolName === 'Glob' && typeof input.pattern === 'string' ? input.pattern : null;
+  const tilde = [...raws, pattern ?? ''].find((f) => UNRESOLVED_TILDE.test(f));
+  if (tilde) return deny(tilde);
+  const paths = raws.map((r) => resolve(cwd, expandHome(r, home)));
+  if (pattern !== null) paths.push(resolve(paths[0] ?? cwd, expandHome(pattern, home)));
   const traverses = toolName === 'Glob' || toolName === 'Grep';
-  for (const raw of raws) {
-    const hit = forbiddenReach(resolve(cwd, raw), traverses, home, realpath);
+  for (const path of paths) {
+    const hit = forbiddenReach(path, traverses, home, realpath);
     if (hit) return deny(hit);
   }
   if (toolName === 'Read' || traverses) return { outcome: 'allow' };
