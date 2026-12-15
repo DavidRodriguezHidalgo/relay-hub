@@ -139,7 +139,7 @@
   .desk-view { @apply relative min-h-0 min-w-0 flex-1 overflow-hidden rounded-2xl border-2 border-line bg-surface; }
   .desk-view__canvas { @apply block h-full w-full; }
   /* a clear hit area over a drawn object; its label is read, not shown */
-  .desk-view__target { @apply absolute overflow-hidden rounded-lg border-transparent bg-transparent p-0 text-[0px]; }
+  .desk-view__target { @apply absolute overflow-hidden rounded-lg border-transparent bg-transparent p-0 text-[0px] transition-none; }
   /* an object the scene has not drawn has no place: its button shows as a label while it has the focus */
   .desk-view__target--unplaced { @apply left-2 top-2 border-line bg-surface-2 px-2.5 py-1 text-[13px]; }
   .desk-view__target--unplaced:not(:focus-visible) { @apply sr-only; }
