@@ -8,7 +8,7 @@ export interface DeskScene {
   /** Where a target's object is on the canvas in CSS pixels, from deskTargets keys; null when not drawn. */
   rectOf(key: string): { x: number; y: number; width: number; height: number } | null;
   resize(width: number, height: number): void;
-  /** With reduced motion every frame shows the same instant, and a change of it is drawn at once. */
+  /** With reduced motion every frame is the scene at its first instant, with each light at its brightest; a change of it is drawn at once. */
   setReducedMotion(reduced: boolean): void;
   /** Runs or stops the animation loop; stopped, nothing is drawn until renderOnce or setRunning(true). */
   setRunning(running: boolean): void;

@@ -25,6 +25,33 @@ const framesIn = (page: Page, ms: number) =>
     return frames;
   }, ms);
 
+/** How many times the scene is drawn in `ms`: animation frames in which WebGL clears the canvas. */
+const drawsIn = (page: Page, ms: number) =>
+  page.evaluate(async (wait) => {
+    const gl = WebGL2RenderingContext.prototype;
+    const realClear = gl.clear;
+    const realFrame = window.requestAnimationFrame;
+    let cleared = false;
+    let draws = 0;
+    gl.clear = function (mask) {
+      cleared = true;
+      realClear.call(this, mask);
+    };
+    window.requestAnimationFrame = (callback) =>
+      realFrame((now) => {
+        cleared = false;
+        callback(now);
+        if (cleared) draws++;
+      });
+    await new Promise((done) => setTimeout(done, wait));
+    gl.clear = realClear;
+    window.requestAnimationFrame = realFrame;
+    return draws;
+  }, ms);
+
+const tellWindowShown = (app: ElectronApplication, shown: boolean) =>
+  app.evaluate(({ BrowserWindow }, message) => BrowserWindow.getAllWindows()[0]!.webContents.send(message.channel, message.shown), { channel: IPC.windowShown, shown });
+
 const onWindow = (app: ElectronApplication, method: 'minimize' | 'restore') =>
   app.evaluate(({ BrowserWindow }, name) => BrowserWindow.getAllWindows()[0]![name](), method);
 
@@ -123,6 +150,22 @@ test('the desk stops moving when the system asks for reduced motion, and moves a
 
   await page.emulateMedia({ reducedMotion: 'no-preference' });
   await expect.poll(() => framesIn(page, 500)).toBeGreaterThan(5);
+  await app.close();
+});
+
+test('the desk stops drawing when the app says its window is not shown, and draws again when it says it is', async () => {
+  const app = await launchWithFixtures(['no-prompt.jsonl']);
+  const page = await app.firstWindow();
+  await expect(placed(page, 'Lanzar agente')).toBeVisible({ timeout: 15_000 });
+  expect(await drawsIn(page, 500)).toBeGreaterThan(5);
+
+  // the window stays on screen: only the message says otherwise
+  await tellWindowShown(app, false);
+  await expect.poll(() => drawsIn(page, 500)).toBe(0);
+  expect(await page.evaluate(() => document.visibilityState)).toBe('visible');
+
+  await tellWindowShown(app, true);
+  await expect.poll(() => drawsIn(page, 500)).toBeGreaterThan(5);
   await app.close();
 });
 

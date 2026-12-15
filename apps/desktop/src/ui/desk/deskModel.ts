@@ -81,10 +81,9 @@ export function deskModel(input: DeskInput): DeskModel {
     CAPACITY.mechs,
   );
 
-  const severalRepos = new Set(prList.map((p) => p.repo)).size > 1;
   const prItems = ranked(
     prList.map((p) => ({
-      short: `#${p.number} ${severalRepos ? `${p.repo.split('/').at(-1)} ` : ''}${p.title}`,
+      short: `#${p.number} ${p.title}`,
       id: p.url, label: `${p.repo} #${p.number}: ${p.title}`, glow: PR_GLOW[p.kind], ciRed: p.kind === 'ci-failed', focused: false,
     })),
     CAPACITY.prs,
