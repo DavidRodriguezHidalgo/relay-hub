@@ -14,6 +14,7 @@ describe('classifyCleanupToolUse', () => {
     ['Bash', { command: 'du -sh ~/Library/Caches ~/Library/Containers/x' }],
     ['Glob', { path: '/Users/demo/.ssh' }],
     ['Bash', { command: 'ls ~/code/factorial' }],
+    ['Bash', { command: 'du -sh ~/code/factorial-worktrees/feat-x' }],
     ['Bash', { command: 'ls ~/Doc*' }],
     ['Bash', { command: 'du -sh ~' }],
     ['Glob', { pattern: '/Users/demo/Documents/**' }],

@@ -1,11 +1,13 @@
 import { randomUUID } from 'node:crypto';
 import { access, mkdir, realpath, rm, stat } from 'node:fs/promises';
-import { basename, dirname, isAbsolute, join, resolve } from 'node:path';
+import { basename, isAbsolute, join, resolve } from 'node:path';
 import { existsSync, readFileSync } from 'node:fs';
-import { homedir } from 'node:os';
+import { homedir, tmpdir } from 'node:os';
 import { type ApprovalDecision, type DeskPr, type ExternalSessions, type PrDeskState, type SessionState, type DeliveryMode, type MessageOrigin, type RunnerEvent, type RunState, type SessionSummary, type TranscriptEntry, type UpdateCheck, type ModelChoice, type AccountUsage, type SessionFailure, type NewSessionModel, type RelaySettings, type MeetingReminder, type MeetingsState, type ConnectionsState, type Agent, type AgentMessage, type AgentWait, type QueuedMessage, type IssuesState, type LiveEntry } from '@relay/shared';
 import { MeetingWatcher, type ReadCalendar } from './meetings/meeting-watcher';
 import { ApprovalQueue } from './approvals/approval-queue';
+import { classifyCleanupToolUse } from './approvals/cleanup-rules';
+import { isUnder } from './approvals/rules';
 import { QuestionQueue } from './questions/question-queue';
 import { ExecGitInfoProvider, type GitInfoProvider } from './git/git-info';
 import { SessionIndex } from './index/session-index';
@@ -77,6 +79,9 @@ const AGENT_PR_POLL_STATES: Agent['state'][] = ['done', 'needs-you'];
 const AGENT_RETIRED_ERROR = 'Este agente está retirado';
 const AGENT_NO_SESSION_ERROR = 'Este agente no llegó a tener sesión; retíralo y lánzalo de nuevo';
 
+/** Where cleanup agents get their folders by default: outside the home folder, which the cleanup rules guard. */
+export const DEFAULT_CLEANUP_DIR = join(tmpdir(), 'relay-cleanup');
+
 /** Something about an agent worth telling the user. */
 export type AgentEvent = { kind: 'needs-you' | 'done' | 'stuck'; agent: Agent };
 /**
@@ -126,7 +131,7 @@ export interface RelayEngineOptions {
   runCommand?: RunCommand;
   /** How long a connection check waits for a fresh calendar read before reporting the access it last read. */
   calendarCheckWaitMs?: number;
-  /** Where each cleanup agent gets its own folder; defaults to `cleanup` next to the database. */
+  /** Where each cleanup agent gets its own folder; defaults to `DEFAULT_CLEANUP_DIR`. */
   cleanupDir?: string;
 }
 
@@ -253,7 +258,7 @@ export class RelayEngine {
     if (opts.jira) engine.jira = opts.jira;
     if (opts.runCommand) engine.runCommand = opts.runCommand;
     if (opts.calendarCheckWaitMs !== undefined) engine.calendarCheckWaitMs = opts.calendarCheckWaitMs;
-    engine.cleanupDir = opts.cleanupDir ?? join(dirname(opts.dbPath), 'cleanup');
+    engine.cleanupDir = opts.cleanupDir ?? DEFAULT_CLEANUP_DIR;
     for (const a of engine.desk.list()) {
       if (a.task.kind === 'cleanup' && a.state !== 'retired' && a.sessionId) engine.approvals.useCleanupRules(a.sessionId);
     }
@@ -453,7 +458,11 @@ export class RelayEngine {
     if (live && live.state !== 'done') return live;
     if (live) await this.retireAgent(live.id);
     const agent = this.desk.create({ key: 'Limpieza', title: 'Liberar espacio', task: { kind: 'cleanup' } }, null, '');
-    const retired = this.desk.list().filter((a) => a.state === 'retired' && a.task.kind !== 'cleanup' && a.cwd).map((a) => a.cwd!);
+    // a worktree the cleanup rules deny, such as factorial's, is never offered
+    const retired = this.desk.list()
+      .filter((a) => a.state === 'retired' && a.task.kind !== 'cleanup' && a.cwd && existsSync(a.cwd))
+      .map((a) => a.cwd!)
+      .filter((p) => classifyCleanupToolUse('Read', { file_path: p }, this.cleanupDir).outcome !== 'deny');
     return this.startAgent(agent, async () => cleanupPrompt(retired), async () => {
       const cwd = join(this.cleanupDir, agent.id);
       await mkdir(cwd, { recursive: true });
@@ -620,18 +629,18 @@ export class RelayEngine {
     for (const w of this.desk.waits()) if (w.agentId === agentId) this.desk.removeWait(agentWaitId(w));
     // the interrupt withdraws the run's questions and permissions as cancelled, which leave the state alone
     if (agent.sessionId && this.runners.has(agent.sessionId)) await this.interrupt(agent.sessionId);
-    if (agent.task.kind === 'cleanup' && agent.cwd) {
+    if (agent.task.kind === 'cleanup' && agent.cwd && isUnder(agent.cwd, this.cleanupDir)) {
       await rm(agent.cwd, { recursive: true, force: true });
       this.desk.update(agentId, { cwd: null });
     }
   }
 
-  /** Removes a retired agent's worktree; git refuses when it holds changes not committed. */
+  /** Removes a retired agent's worktree; git refuses when it holds changes not committed, and one already gone counts as removed. */
   async deleteAgentWorktree(agentId: string): Promise<void> {
     const agent = this.agentOrThrow(agentId);
     if (agent.state !== 'retired') throw new Error('Retira el agente antes de borrar su carpeta');
     if (!agent.cwd) return;
-    await this.worktrees.removeWorktree(agent.cwd);
+    if (existsSync(agent.cwd)) await this.worktrees.removeWorktree(agent.cwd);
     this.desk.update(agentId, { cwd: null });
   }
 

@@ -16,6 +16,7 @@ const FORBIDDEN = [
   '.claude/sessions',
   'Library/Keychains',
   'code/factorial',
+  'code/factorial-worktrees',
 ];
 /** The only parts of `~/Library` the cleanup agent may reach. */
 const LIBRARY_ALLOWED = ['Library/Caches', 'Library/Developer', 'Library/Logs'];

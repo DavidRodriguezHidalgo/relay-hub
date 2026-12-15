@@ -1,11 +1,12 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { mkdir, mkdtemp, readdir, readFile, realpath, rm, utimes, writeFile } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { Agent, PendingQuestion } from '@relay/shared';
-import { RelayEngine } from '../../src/relay-engine';
+import { DEFAULT_CLEANUP_DIR, RelayEngine } from '../../src/relay-engine';
+import { classifyCleanupToolUse } from '../../src/approvals/cleanup-rules';
 import { cleanupPrompt } from '../../src/agents/agent-prompt';
 import type { AgentMessage } from '../../src/runner/agent-client';
 import { JiraClient } from '../../src/jira/jira-client';
@@ -64,7 +65,7 @@ describe('agent lifecycle', () => {
     await rm(root, { recursive: true, force: true });
   });
 
-  async function start(opts: { agentPrPollMs?: number; fresh?: boolean; origin?: string; branchGone?: boolean; clones?: Record<string, string> } = {}) {
+  async function start(opts: { agentPrPollMs?: number; fresh?: boolean; origin?: string; branchGone?: boolean; clones?: Record<string, string>; cleanupDir?: string } = {}) {
     if (opts.fresh !== false) {
       root = await realpath(await mkdtemp(join(tmpdir(), 'relay-agents-')));
       repo = join(root, 'repo');
@@ -97,6 +98,7 @@ describe('agent lifecycle', () => {
         removeWorktree,
       },
       agentPrPollMs: opts.agentPrPollMs,
+      cleanupDir: opts.cleanupDir ?? join(root, 'cleanup'),
     });
     return engine;
   }
@@ -127,9 +129,9 @@ describe('agent lifecycle', () => {
   }
 
 
-  async function restart() {
+  async function restart(opts: { cleanupDir?: string } = {}) {
     await engine!.close();
-    return start({ fresh: false });
+    return start({ fresh: false, ...opts });
   }
 
   it('refuses to launch until a repo is chosen, without creating an agent', async () => {
@@ -461,6 +463,17 @@ describe('agent lifecycle', () => {
     expect(removeWorktree).toHaveBeenLastCalledWith(agent.cwd);
   });
 
+  it('treats a worktree already gone from disk as deleted', async () => {
+    await start();
+    engine!.setAgentRepo(repo);
+    const agent = await launch();
+    await engine!.retireAgent(agent.id);
+    await rm(agent.cwd!, { recursive: true });
+    await engine!.deleteAgentWorktree(agent.id);
+    expect(removeWorktree).not.toHaveBeenCalled();
+    expect(engine!.agents()[0]!.cwd).toBeNull();
+  });
+
   it('retiring an agent that asks you interrupts its run and drops its waits; it stays retired', async () => {
     await start();
     engine!.setAgentRepo(repo);
@@ -757,6 +770,45 @@ describe('agent lifecycle', () => {
       await engine!.retireAgent(agent.id);
       expect(existsSync(agent.cwd!)).toBe(false);
       expect(removeWorktree).not.toHaveBeenCalled();
+    });
+
+    it('keeps its default folder outside every folder the cleanup rules protect', () => {
+      expect(classifyCleanupToolUse('Read', { file_path: join(DEFAULT_CLEANUP_DIR, 'a1', 'x') }, DEFAULT_CLEANUP_DIR, homedir()).outcome).not.toBe('deny');
+    });
+
+    it('leaves a folder outside its cleanup folder on disk when retired', async () => {
+      await start();
+      const agent = await launchWith(() => engine!.launchCleanupAgent(), 's-clean');
+      await restart({ cleanupDir: join(root, 'elsewhere') });
+      await engine!.retireAgent(agent.id);
+      expect(existsSync(agent.cwd!)).toBe(true);
+    });
+
+    it('leaves out retired worktrees that are gone from disk', async () => {
+      await start();
+      engine!.setAgentRepo(repo);
+      const gone = await launch('s-a', 'FCT-1');
+      await engine!.retireAgent(gone.id);
+      await rm(gone.cwd!, { recursive: true });
+      await launchWith(() => engine!.launchCleanupAgent(), 's-clean');
+      expect(client.received.at(-1)?.text).toBe(cleanupPrompt([]));
+    });
+
+    it('leaves out the worktrees of factorial', async () => {
+      await start();
+      vi.stubEnv('HOME', root);
+      try {
+        const factorial = join(root, 'code', 'factorial');
+        await mkdir(join(factorial, '.git'), { recursive: true });
+        engine!.setAgentRepo(factorial);
+        const agent = await launch('s-a', 'FCT-1');
+        expect(agent.cwd!.startsWith(join(root, 'code', 'factorial-worktrees'))).toBe(true);
+        await engine!.retireAgent(agent.id);
+        await launchWith(() => engine!.launchCleanupAgent(), 's-clean');
+        expect(client.received.at(-1)?.text).toBe(cleanupPrompt([]));
+      } finally {
+        vi.unstubAllEnvs();
+      }
     });
 
     it('tells the cleanup agent the worktrees of retired agents, and only those', async () => {
