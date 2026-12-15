@@ -100,6 +100,15 @@ describe('deskModel prs', () => {
     expect(label('review-requested', 'ci-running', 'ci-failed', 'ci-failed', 'ci-passing')).toBe('PRs: 5, 2 con CI rojo, 1 con CI en curso, 1 con revisión pedida');
   });
 
+  it('writes on each folder what tells its PR apart: the number first, then the title, with the repo between them only when there are several', () => {
+    const one = [pr({ number: 7, title: 'Fix flaky login' }), pr({ number: 8, title: 'Cache the totals' })];
+    expect(deskModel(input({ prs: prState(one) })).prs.shown.map((p) => p.short)).toEqual(['#7 Fix flaky login', '#8 Cache the totals']);
+    const several = [...one, pr({ repo: 'demo/shop', number: 3, title: 'Tidy the footer' })];
+    expect(deskModel(input({ prs: prState(several) })).prs.shown.map((p) => p.short)).toEqual([
+      '#7 relay Fix flaky login', '#8 relay Cache the totals', '#3 shop Tidy the footer',
+    ]);
+  });
+
   it('counts every PR in the name, also those that do not fit on the rack', () => {
     const prs = Array.from({ length: CAPACITY.prs + 2 }, (_, number) => pr({ kind: 'ci-failed', number }));
     expect(deskModel(input({ prs: prState(prs) })).prs.label).toBe(`PRs: ${CAPACITY.prs + 2}, ${CAPACITY.prs + 2} con CI rojo`);

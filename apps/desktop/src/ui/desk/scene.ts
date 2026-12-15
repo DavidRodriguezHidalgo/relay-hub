@@ -12,6 +12,8 @@ interface Section { root: T.Group; ticks: Tick[]; targets: Map<string, T.Object3
 
 const SANS = 'system-ui, sans-serif';
 const FPS = 30;
+/** A PR folder: how tall the front one is, how much taller each one behind it is, and how tall the row with its text and light is. */
+const PR_FOLDER = { front: 0.34, step: 0.17, row: 0.13 };
 const MAGENTA = 0xff2e88;
 const CYAN = 0x00e5ff;
 const GLOW: Record<Glow, number> = {
@@ -60,24 +62,23 @@ function texture(w: number, h: number, paint: Paint): T.CanvasTexture {
   return made;
 }
 
-/** The text in at most `max` lines of `width`, the last one cut with an ellipsis. */
+/** The text in at most `max` lines of `width`, broken between words; the last line is cut where it stops fitting, with an ellipsis. */
 function wrap(g: CanvasRenderingContext2D, text: string, width: number, max: number): string[] {
   const lines: string[] = [];
   let line = '';
   for (const word of text.split(/\s+/)) {
     const longer = line ? `${line} ${word}` : word;
-    if (!line || g.measureText(longer).width <= width) line = longer;
+    if (!line || lines.length === max - 1 || g.measureText(longer).width <= width) line = longer;
     else {
       lines.push(line);
       line = word;
     }
   }
   lines.push(line);
-  const kept = lines.slice(0, max);
-  let last = lines.length > max ? `${kept.at(-1)}…` : kept.at(-1)!;
-  while (last.length > 1 && g.measureText(last).width > width) last = `${last.slice(0, -2)}…`;
-  kept[kept.length - 1] = last;
-  return kept;
+  let last = lines.at(-1)!;
+  while (last.length > 1 && g.measureText(last).width > width) last = `${last.slice(0, -2).trimEnd()}…`;
+  lines[lines.length - 1] = last;
+  return lines;
 }
 
 const solid = (color: number, o: T.MeshStandardMaterialParameters = {}) => new T.MeshStandardMaterial({ color, roughness: 0.85, ...o });
@@ -450,29 +451,26 @@ export const createDeskScene: CreateDeskScene = async (canvas) => {
     box(rack, metal, [1.15, 0.08, 0.7], [0, 0.04, 0]);
     const strip = glowing();
     box(rack, strip, [1.05, 0.03, 0.02], [0, 0.045, 0.355]);
-    lamp(s, 'prs', part.glow, false, [strip]);
+    lamp(s, 'prs', part.glow === 'warning' ? 'warning' : 'idle', false, [strip]);
     const cover = solid(0x1e2030);
     part.shown.forEach((pr, i) => {
-      const h = 0.55 + i * 0.13;
+      const h = PR_FOLDER.front + i * PR_FOLDER.step;
       const folder = group(rack, [0, 0.08 + h * 0.475, 0.26 - i * 0.1]);
       folder.rotation.x = -0.3;
       box(folder, cover, [0.95, h, 0.04], [0, 0, 0]);
-      const bar = glowing();
-      box(folder, bar, [0.95, 0.06, 0.07], [0, h / 2 + 0.02, 0]);
-      lamp(s, 'prs', pr.glow, false, [bar], i);
-      const label = texture(256, 40, (g, w, hh) => {
+      const row = h / 2 - PR_FOLDER.row / 2 - 0.02;
+      const tab = glowing();
+      box(folder, tab, [0.07, PR_FOLDER.row, 0.06], [-0.44, row, 0.01]);
+      lamp(s, 'prs', pr.glow, false, [tab], i);
+      const label = texture(304, 52, (g, w, hh) => {
         g.fillStyle = '#15131f';
         g.fillRect(0, 0, w, hh);
-        g.fillStyle = css(GLOW[pr.glow]);
-        g.beginPath();
-        g.arc(20, 20, 10, 0, Math.PI * 2);
-        g.fill();
         g.fillStyle = '#f0e8ff';
-        g.font = `bold 21px ${SANS}`;
-        g.fillText(wrap(g, pr.label.split(':')[0] ?? '', w - 46, 1).join(''), 38, 27);
+        g.font = `bold 30px ${SANS}`;
+        g.fillText(wrap(g, pr.short ?? pr.label, w - 20, 1).join(''), 10, 37);
       });
-      sheet(folder, glowing(0xffffff, { map: label }), 0.9, 0.14, [0, h / 2 - 0.09, 0.022]);
-      if (pr.ciRed) ciNote(folder, 0.2, [0.33, h / 2 + 0.06, 0.045]);
+      sheet(folder, glowing(0xffffff, { map: label }), 0.76, PR_FOLDER.row, [0, row, 0.022]);
+      if (pr.ciRed) ciNote(folder, PR_FOLDER.row, [0.44, row, 0.045]);
     });
     if (part.more > 0) overflow(s, 'prs', rack, part.more, [0.3, 1.42, -0.45]);
     s.targets.set('prs', rack);

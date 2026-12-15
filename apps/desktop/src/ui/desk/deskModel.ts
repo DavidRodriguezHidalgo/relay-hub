@@ -9,7 +9,11 @@ export type Glow = 'waits' | 'failed' | 'running' | 'working' | 'review' | 'done
 export type SkyPhase = 'day' | 'dusk' | 'night';
 export type DeskPanel = 'calendar' | 'prs' | 'inbox' | 'agents' | 'sessions' | 'launch';
 export type DeskTarget = { kind: 'agent'; id: string } | { kind: 'session'; id: string } | { kind: 'panel'; panel: DeskPanel };
-export interface DeskItem { id: string; label: string; glow: Glow; ciRed: boolean; focused: boolean }
+export interface DeskItem {
+  id: string; label: string; glow: Glow; ciRed: boolean; focused: boolean;
+  /** What is written on the object, when that is not its label. */
+  short?: string;
+}
 export interface DeskModel {
   calendar: { glow: Glow; title: string | null; start: string | null; live: boolean; label: string };
   prs: { shown: DeskItem[]; more: number; glow: Glow; label: string };
@@ -77,8 +81,10 @@ export function deskModel(input: DeskInput): DeskModel {
     CAPACITY.mechs,
   );
 
+  const severalRepos = new Set(prList.map((p) => p.repo)).size > 1;
   const prItems = ranked(
     prList.map((p) => ({
+      short: `#${p.number} ${severalRepos ? `${p.repo.split('/').at(-1)} ` : ''}${p.title}`,
       id: p.url, label: `${p.repo} #${p.number}: ${p.title}`, glow: PR_GLOW[p.kind], ciRed: p.kind === 'ci-failed', focused: false,
     })),
     CAPACITY.prs,
