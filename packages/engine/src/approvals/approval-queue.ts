@@ -45,12 +45,17 @@ export class ApprovalQueue extends EventEmitter<QueueEvents> {
    * where only a known cleanup form skips its card; the user turns this on deliberately.
    */
   private allowAll = false;
-  /** Sessions of the cleanup agent, whose calls follow the cleanup rules. */
-  private readonly cleanupSessions = new Set<string>();
+  /** Sessions of the cleanup agent, whose calls follow the cleanup rules, with the retired worktrees each may remove. */
+  private readonly cleanupSessions = new Map<string, string[]>();
 
   constructor(
     private readonly store?: AllowedPatternStore,
-    private readonly classifyCleanup: (toolName: string, input: Record<string, unknown>, cwd: string) => Verdict = classifyCleanupToolUse,
+    private readonly classifyCleanup: (toolName: string, input: Record<string, unknown>, cwd: string, retiredWorktrees: string[]) => Verdict = (
+      toolName,
+      input,
+      cwd,
+      retiredWorktrees,
+    ) => classifyCleanupToolUse(toolName, input, cwd, undefined, undefined, { retiredWorktrees }),
   ) {
     super();
     for (const { sessionId, patternKey } of store?.allowedPatterns() ?? []) {
@@ -66,13 +71,14 @@ export class ApprovalQueue extends EventEmitter<QueueEvents> {
   }
 
   /** From now on the session's calls are judged by the cleanup rules, and its cards are for one call only. */
-  useCleanupRules(sessionId: string): void {
-    this.cleanupSessions.add(sessionId);
+  useCleanupRules(sessionId: string, retiredWorktrees: string[] = []): void {
+    this.cleanupSessions.set(sessionId, retiredWorktrees);
   }
 
   private classify(req: Omit<ApprovalRequest, 'signal'>): Verdict {
-    return this.cleanupSessions.has(req.sessionId)
-      ? this.classifyCleanup(req.toolName, req.input, req.cwd)
+    const retired = this.cleanupSessions.get(req.sessionId);
+    return retired
+      ? this.classifyCleanup(req.toolName, req.input, req.cwd, retired)
       : classifyToolUse(req.toolName, req.input, req.cwd, req.blockedPath);
   }
 

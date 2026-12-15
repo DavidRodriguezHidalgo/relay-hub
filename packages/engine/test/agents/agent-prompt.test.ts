@@ -86,6 +86,8 @@ describe('cleanupPrompt', () => {
 
   it('asks for deletes in the plain forms the cleanup rules recognise', () => {
     expect(p).toMatch(/un `rm -rf` por ruta absoluta.*sin `cd`/s);
+    expect(p).toMatch(/Borra con `rm -rf` solo dentro de `~\/Library\/Caches`.*`~\/\.npm`.*Cualquier otra cosa.*mi aprobación/s);
+    expect(p).not.toContain('--volumes');
     for (const c of ['docker system prune -af', 'pnpm store prune', 'npm cache clean --force', 'brew cleanup -s', 'xcrun simctl delete unavailable']) {
       expect(p).toContain(`\`${c}\``);
       expect(knownCleanupForm(c)).toBe(true);

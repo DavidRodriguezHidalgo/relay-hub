@@ -262,7 +262,7 @@ export class RelayEngine {
     if (opts.calendarCheckWaitMs !== undefined) engine.calendarCheckWaitMs = opts.calendarCheckWaitMs;
     engine.cleanupDir = opts.cleanupDir ?? DEFAULT_CLEANUP_DIR;
     for (const a of engine.desk.list()) {
-      if (a.task.kind === 'cleanup' && a.state !== 'retired' && a.sessionId) engine.approvals.useCleanupRules(a.sessionId);
+      if (a.task.kind === 'cleanup' && a.state !== 'retired' && a.sessionId) engine.approvals.useCleanupRules(a.sessionId, engine.retiredWorktrees());
     }
     engine.agentPrTimer = setInterval(() => void engine.pollAgentPrs(), opts.agentPrPollMs ?? DEFAULT_AGENT_PR_POLL_MS);
     engine.agentPrTimer.unref?.();
@@ -468,16 +468,22 @@ export class RelayEngine {
     if (live && live.state !== 'done') return live;
     if (live) await this.retireAgent(live.id);
     const agent = this.desk.create({ key: 'Limpieza', title: 'Liberar espacio', task: { kind: 'cleanup' } }, null, '');
-    // a worktree the cleanup rules deny, such as factorial's, is never offered
-    const retired = this.desk.list()
-      .filter((a) => a.state === 'retired' && a.task.kind !== 'cleanup' && a.cwd && existsSync(a.cwd))
-      .map((a) => a.cwd!)
-      .filter((p) => classifyCleanupToolUse('Read', { file_path: p }, this.cleanupDir).outcome !== 'deny');
+    const retired = this.retiredWorktrees();
     return this.startAgent(agent, async () => cleanupPrompt(retired), async () => {
       const cwd = join(this.cleanupDir, agent.id);
       await mkdir(cwd, { recursive: true });
       return cwd;
     });
+  }
+
+  /** Worktrees of agents retired from the desk that are still on disk: the ones the cleanup agent may remove. */
+  private retiredWorktrees(): string[] {
+    // a worktree the cleanup rules deny, such as factorial's, is never offered
+    return this.desk
+      .list()
+      .filter((a) => a.state === 'retired' && a.task.kind !== 'cleanup' && a.cwd && existsSync(a.cwd))
+      .map((a) => a.cwd!)
+      .filter((p) => classifyCleanupToolUse('Read', { file_path: p }, this.cleanupDir).outcome !== 'deny');
   }
 
   /**
@@ -521,7 +527,7 @@ export class RelayEngine {
       await this.createSession({
         project: cwd, prompt: text, origin: 'user', inPlace: true,
         onSessionId: (sessionId) => {
-          if (agent.task.kind === 'cleanup') this.approvals.useCleanupRules(sessionId);
+          if (agent.task.kind === 'cleanup') this.approvals.useCleanupRules(sessionId, this.retiredWorktrees());
           this.desk.update(id, { sessionId, state: 'working' });
         },
       });

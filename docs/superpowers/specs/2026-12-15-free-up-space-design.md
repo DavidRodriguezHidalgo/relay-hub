@@ -81,14 +81,19 @@ clasificador propio con tres salidas:
 
 **«Permitir todas las acciones».** Con el ajuste activado, el agente de limpieza se salta la tarjeta
 solo con las formas de limpieza que Relay entiende por completo: `rm`/`rmdir` de rutas absolutas (o con
-`~`/`$HOME`), los comandos de limpieza de cada herramienta (`docker … prune`, `npm cache clean --force`,
-`npm cache verify`, `pnpm store prune`, `yarn cache clean`, `brew cleanup`, `xcrun simctl delete
-unavailable`) y `git worktree remove|prune` sin `--force`, sin `cd`, variables, envoltorios
-(`sudo`, `env`, `xargs`…), intérpretes ni redirecciones salvo a /dev/null. Cualquier otro comando sigue
-pidiendo tarjeta aunque el ajuste esté activado. Borrar, mover, copiar o cambiar en bloque una carpeta que
-es o contiene una carpeta protegida (`rm -rf ~`, `mv ~/code …`, `chmod -R … ~`) se deniega siempre,
-con el ajuste o sin él, igual que cualquier ruta prohibida: no son una tarjeta, son un límite.
-*(Decisión del usuario.)*
+`~`/`$HOME`) dentro de las carpetas de cachés (`~/Library/Caches`, `~/Library/Developer`,
+`~/Library/Logs`, `~/.npm`, `~/.pnpm-store`, `~/.cache`, `~/.yarn/cache`, `~/Library/pnpm/store` y la
+carpeta temporal del sistema), los comandos de limpieza de cada herramienta (`docker system|image|builder|container
+prune`, sin volúmenes, que pueden guardar bases de datos locales; `npm cache clean --force`, `npm cache
+verify`, `pnpm store prune`, `yarn cache clean`, `brew cleanup`, `xcrun simctl delete unavailable`),
+`git worktree prune` y `git worktree remove` sin `--force` de un worktree de agente retirado. Todo ello
+sin `cd`, variables, envoltorios (`sudo`, `env`, `xargs`…), intérpretes ni redirecciones salvo a
+/dev/null. Cualquier otro comando sigue pidiendo tarjeta aunque el ajuste esté activado. Borrar, mover,
+copiar o cambiar en bloque una carpeta que es o contiene una carpeta protegida (`rm -rf ~`, `mv ~/code …`,
+`chmod -R … ~`), o una ruta que sube con `..` tras un comodín o cuyo comodín alcanza un enlace a una
+carpeta protegida, se deniega siempre, con el ajuste o sin él, igual que cualquier ruta prohibida: no son
+una tarjeta, son un límite. *(Decisión del usuario.)*
+
 
 
 **Worktrees de Relay.** El agente solo propone worktrees de agentes retirados de la mesa; nunca el de

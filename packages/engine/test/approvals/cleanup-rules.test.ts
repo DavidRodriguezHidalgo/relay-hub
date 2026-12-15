@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { tmpdir } from 'node:os';
 import { classifyCleanupToolUse, knownCleanupForm } from '../../src/approvals/cleanup-rules';
 
 const home = '/Users/demo';
@@ -399,20 +400,21 @@ describe('classifyCleanupToolUse, known forms: deleting a folder that is or hold
     },
   );
 
-  const known = (command: string) => knownCleanupForm(command, home, (p) => p);
+  const retiredWorktrees = ['/Users/demo/code/relay-hub-worktrees/x'];
+  const known = (command: string) => knownCleanupForm(command, home, (p) => p, { retiredWorktrees });
   it.each([
     'rm -rf ~/Library/Caches/com.example',
     'rm -rf ~/Library/Developer/Xcode/DerivedData/*',
     'rm -rf $HOME/Library/Caches/x',
     'rm -rf ${HOME}/Library/Caches/x',
-    'rm -r -f -v -- /Users/demo/Library/Caches/x /tmp/old',
+    'rm -r -f -v -- /Users/demo/Library/Caches/x /Users/demo/Library/Caches/y',
     'rmdir -v /Users/demo/Library/Caches/empty',
     'docker system prune -af',
     'docker image prune --all --force --filter until=24h',
     'docker builder prune -f',
     'docker container prune --force',
-    'docker volume prune -f --filter=label=x',
-    'docker system prune -a -f --volumes',
+    'docker image prune -f --filter=label=x',
+    'docker system prune -a -f',
     'pnpm store prune',
     'npm cache clean --force',
     'npm cache verify',
@@ -507,5 +509,115 @@ describe('classifyCleanupToolUse, known forms: deleting a folder that is or hold
 
   it('B: a known form whose path a symlink leads into a protected folder is not known', () => {
     expect(knownCleanupForm('rm -rf ~/Library/Caches/homelink/', home, homelink)).toBe(false);
+  });
+});
+
+describe('classifyCleanupToolUse, known forms round 2', () => {
+  // an in-memory disk: ~/Library/Caches holds a link to the home folder, one to Documents and a plain folder
+  const entries: Record<string, string[]> = {
+    '/Users/demo/Library/Caches': ['homelink', 'docs-link', 'com.example', 'sub'],
+  };
+  const readdir = (dir: string) => {
+    const e = entries[dir];
+    if (!e) throw new Error(`ENOENT ${dir}`);
+    return e;
+  };
+  const links: [string, string][] = [
+    ['/Users/demo/Library/Caches/homelink', '/Users/demo'],
+    ['/Users/demo/Library/Caches/docs-link', '/Users/demo/Documents'],
+  ];
+  const realpath = (p: string) => {
+    for (const [from, to] of links) if (p === from || p.startsWith(`${from}/`)) return to + p.slice(from.length);
+    return p;
+  };
+  const retiredWorktrees = ['/Users/demo/code/relay-hub-worktrees/agent-a'];
+  const verdict = (command: string) => classifyCleanupToolUse('Bash', { command }, cwd, home, realpath, { readdir, retiredWorktrees });
+  const known = (command: string) => knownCleanupForm(command, home, realpath, { readdir, retiredWorktrees });
+
+  it.each([
+    'rm -rf ~/Library/Caches/*/../../../Documents',
+    'rm -rf ~/Library/Caches/*/../../Keychains',
+    'rm -rf ~/Library/Caches/?ub/../../../.ssh',
+    'rm -rf ~/Library/Caches/[s]ub/../../../Desktop',
+    'rm -rf ~/Library/Developer/*/../../../code/factorial',
+    'rm -rf /Users/demo/Library/Caches/*/../../../Documents',
+    'rm -rf ~/Library/Caches/*/../x',
+  ])('G1: denies a path with .. after a glob: %s', (command) => {
+    expect(verdict(command).outcome).toBe('deny');
+    expect(known(command)).toBe(false);
+  });
+
+  it('G1: denies a Glob pattern with .. after a glob', () => {
+    expect(classifyCleanupToolUse('Glob', { pattern: '/Users/demo/Library/Caches/*/../../../Documents/*' }, cwd, home, realpath, { readdir }).outcome).toBe('deny');
+  });
+
+  it.each(['rm -rf ~/Library/Caches/*/', 'rm -rf ~/Library/Caches/home*/', 'rm -rf ~/Library/Caches/*/Documents', 'rm -rf ~/Library/Caches/h*/.ssh'])(
+    'G2: denies a glob that a symlink it matches leads into a protected folder: %s',
+    (command) => {
+      expect(verdict(command).outcome).toBe('deny');
+      expect(known(command)).toBe(false);
+    },
+  );
+
+  it('G2: denies reading through a glob that matches a link into a protected folder', () => {
+    expect(verdict('cat ~/Library/Caches/d*/x').outcome).toBe('deny');
+  });
+
+  it('G2: a glob over a folder it cannot read is not a known form', () => {
+    expect(verdict('rm -rf ~/Library/Caches/gone/*/x').outcome).toBe('ask');
+    expect(known('rm -rf ~/Library/Caches/gone/*/x')).toBe(false);
+  });
+
+  it('G2: a glob whose last part is the glob still deletes the links, not what they lead to', () => {
+    expect(verdict('rm -rf ~/Library/Caches/*').outcome).toBe('ask');
+    expect(known('rm -rf ~/Library/Caches/*')).toBe(true);
+  });
+
+  it.each([
+    'rm -rf ~/code/relay-hub',
+    'rm -rf ~/code/relay-hub-worktrees',
+    'rm -rf ~/.claude/projects',
+    'rm -rf ~/.zshrc',
+    'rm -rf ~/.gitconfig',
+    'rm -rf /Applications/Xcode.app',
+    'rm -rf /opt/homebrew',
+    'rm -rf /usr/local',
+    'rm -rf /tmp',
+    'rm -rf /Volumes/Backup',
+    'rm -rf ~/.cargo ~/.rustup',
+    'rm -rf ~/Documents.old',
+    'rm -rf ~/Library/Caches/a /tmp/x',
+    'rm -rf "~/Library/Caches/a"',
+    "rm -rf '$HOME/Library/Caches/a'",
+    'git worktree remove /Users/demo/code/relay-hub-worktrees/other',
+    'git -C ~/code/relay-hub worktree remove /Users/demo/code/relay-hub-worktrees/agent-a',
+    'git -C /Users/demo/code/relay-hub-worktrees/other worktree remove /Users/demo/code/relay-hub-worktrees/agent-a',
+    'docker volume prune -f',
+    'docker volume prune -af',
+    'docker system prune -af --volumes',
+  ])('G3/G4: not a known form: %s', (command) => {
+    expect(known(command)).toBe(false);
+  });
+
+  it.each([
+    'rm -rf ~/Library/Caches/com.example',
+    'rm -rf ~/Library/Caches',
+    'rm -rf ~/Library/Logs/x',
+    'rm -rf ~/Library/Developer/Xcode/DerivedData/*',
+    'rm -rf ~/.npm/_cacache',
+    'rm -rf ~/.pnpm-store/v3',
+    'rm -rf ~/.cache/x',
+    'rm -rf ~/.yarn/cache/x',
+    'rm -rf ~/Library/pnpm/store/v3',
+    `rm -rf ${tmpdir()}/relay-old`,
+    'git worktree remove /Users/demo/code/relay-hub-worktrees/agent-a',
+    'git -C /Users/demo/code/relay-hub-worktrees/agent-a worktree remove /Users/demo/code/relay-hub-worktrees/agent-a',
+    'git worktree prune',
+  ])('G3: known form: %s', (command) => {
+    expect(known(command)).toBe(true);
+  });
+
+  it('G3: git worktree remove is not known without a list of retired worktrees', () => {
+    expect(knownCleanupForm('git worktree remove /Users/demo/code/relay-hub-worktrees/agent-a', home, realpath)).toBe(false);
   });
 });

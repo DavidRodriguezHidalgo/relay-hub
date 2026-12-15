@@ -186,11 +186,11 @@ describe('ApprovalQueue.needsApproval for AskUserQuestion', () => {
 describe('ApprovalQueue for a cleanup session', () => {
   const home = '/Users/demo';
   const cleanupCwd = '/tmp/relay-cleanup/a1';
-  const classifyCleanup = (toolName: string, input: Record<string, unknown>, at: string) =>
-    classifyCleanupToolUse(toolName, input, at, home, (p) => p);
+  const classifyCleanup = (toolName: string, input: Record<string, unknown>, at: string, retiredWorktrees: string[] = []) =>
+    classifyCleanupToolUse(toolName, input, at, home, (p) => p, { readdir: () => [], retiredWorktrees });
   const cleanupQueue = (store?: AllowedPatternStore) => {
     const q = new ApprovalQueue(store, classifyCleanup);
-    q.useCleanupRules('c1');
+    q.useCleanupRules('c1', ['/Users/demo/code/relay-hub-worktrees/x']);
     return q;
   };
   const call = (toolName: string, input: Record<string, unknown>) => ({ sessionId: 'c1', toolName, input, cwd: cleanupCwd });
@@ -262,6 +262,12 @@ describe('ApprovalQueue for a cleanup session', () => {
     'find -L ~/Library/Caches -delete',
     'rm -rf old-cache',
     'cd ~/Library/Caches && rm -rf old',
+    'rm -rf ~/Library/Caches/*/../../../Documents',
+    'rm -rf ~/code/relay-hub',
+    'rm -rf /tmp',
+    'docker volume prune -f',
+    'docker system prune -af --volumes',
+    'git worktree remove /Users/demo/code/relay-hub-worktrees/not-retired',
   ])('allow-all never lets through a line the rules do not fully understand: %s', async (command) => {
     const q = cleanupQueue();
     q.setAllowAll(true);

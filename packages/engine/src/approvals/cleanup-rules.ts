@@ -1,5 +1,5 @@
-import { realpathSync } from 'node:fs';
-import { homedir } from 'node:os';
+import { readdirSync, realpathSync } from 'node:fs';
+import { homedir, tmpdir } from 'node:os';
 import { basename, dirname, isAbsolute, join, resolve } from 'node:path';
 import { commands, expandHome, gitSubcommand, isUnder, normalize, PATH_KEYS, type Verdict } from './rules';
 
@@ -26,7 +26,7 @@ const FORBIDDEN = [
   '.npmrc',
 ];
 /** The only parts of `~/Library` the cleanup agent may reach. */
-const LIBRARY_ALLOWED = ['Library/Caches', 'Library/Developer', 'Library/Logs'];
+const LIBRARY_ALLOWED = ['Library/Caches', 'Library/Developer', 'Library/Logs', 'Library/pnpm/store'];
 
 /**
  * Programs that only read when run by name with no redirect except to /dev/null; `measures` refuses
@@ -174,7 +174,7 @@ function workingDirs(lines: string[][], cwd: string, home: string, realpath: (p:
  * The protected path one word of a command reaches, or null. The word is split at redirects and
  * brace-expanded; a relative path is resolved against every folder the line may run in.
  */
-function protectedIn(token: string, dirs: string[], traverses: boolean, home: string, realpath: (p: string) => string): string | null {
+function protectedIn(token: string, dirs: string[], traverses: boolean, home: string, disk: Disk): string | null {
   for (const piece of token.split(REDIRECT_OPERATOR).filter(Boolean)) {
     const words = expandBraces(piece);
     if (!words) return piece;
@@ -184,8 +184,9 @@ function protectedIn(token: string, dirs: string[], traverses: boolean, home: st
       for (const t of word.includes('=') ? [word, word.slice(word.indexOf('=') + 1)] : [word]) {
         if (t === '' || t.startsWith('-')) continue;
         const path = expandHome(t, home);
-        for (const p of isAbsolute(path) ? [path] : dirs.map((d) => resolve(d, path))) {
-          const hit = forbiddenReach(p, traverses, home, realpath);
+        // joined unnormalised, so `*/..` reaches forbiddenReach as written
+        for (const p of isAbsolute(path) ? [path] : dirs.map((d) => `${d}/${path}`)) {
+          const hit = forbiddenReach(p, traverses, home, disk);
           if (hit) return hit;
         }
       }
@@ -210,12 +211,72 @@ export function realpathOfExisting(p: string): string {
   }
 }
 
+/** What the cleanup rules read from the disk: real paths, and the names in a folder. */
+type Disk = { realpath: (p: string) => string; readdir: (dir: string) => string[] };
+
+export interface CleanupOptions {
+  /** The names in a folder; one that cannot be read gives none. */
+  readdir?: (dir: string) => string[];
+  /** Worktrees of agents retired from the desk: the only ones `git worktree remove` may remove without a card. */
+  retiredWorktrees?: string[];
+}
+
+/** A matcher for one path part of a glob; a part it cannot translate matches every name. */
+function globPart(part: string): RegExp {
+  if (part.includes('{')) return /^/;
+  let source = '';
+  for (let i = 0; i < part.length; i += 1) {
+    const c = part[i]!;
+    const close = c === '[' ? part.indexOf(']', i + 2) : -1;
+    if (c === '*') source += '.*';
+    else if (c === '?') source += '.';
+    else if (close !== -1) {
+      source += `[${part.slice(i + 1, close).replace(/^!/, '^').replace(/\\/g, '\\\\')}]`;
+      i = close;
+    } else source += c.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  }
+  try {
+    return new RegExp(`^${source}$`, 'i');
+  } catch {
+    return /^/;
+  }
+}
+
+function namesIn(dir: string, readdir: (dir: string) => string[]): string[] {
+  try {
+    return readdir(dir);
+  } catch {
+    return [];
+  }
+}
+
+/** True when a glob part of `p` has more path after it, so what it matches is a folder it goes into. */
+function globsIntoFolder(p: string): boolean {
+  return p.split('/').slice(0, -1).some((part) => GLOB.test(part));
+}
+
 /**
  * The forbidden folder `p` reaches, or null, judged both as spelled and with its symlinks followed.
  * A glob, and a program that walks folders, also reach the forbidden folders inside the one they
- * are given, and those are named instead.
+ * are given, and those are named instead. A glob part with more path after it is matched against
+ * the folder before it, and each name it matches is judged with that path.
  */
-function forbiddenReach(p: string, traverses: boolean, home: string, realpath: (p: string) => string): string | null {
+function forbiddenReach(p: string, traverses: boolean, home: string, disk: Disk): string | null {
+  const parts = p.split('/');
+  const g = parts.findIndex((part) => GLOB.test(part));
+  if (g !== -1 && g < parts.length - 1) {
+    // `*/..` leaves whatever the glob matched, which is known only once the shell has expanded it
+    if (parts.slice(g + 1).includes('..')) return p;
+    const dir = parts.slice(0, g).join('/') || '/';
+    const match = globPart(parts[g]!);
+    const names = namesIn(dir, disk.readdir).filter((n) => match.test(n));
+    if (names.length > MAX_BRACE_WORDS) return p;
+    for (const name of names) {
+      const hit = forbiddenReach([dir, name, ...parts.slice(g + 1)].join('/'), traverses, home, disk);
+      if (hit) return hit;
+    }
+  }
+  const { realpath } = disk;
   let spelled = p;
   const glob = spelled.search(GLOB);
   if (glob !== -1) {
@@ -278,8 +339,13 @@ const RM_OPTIONS = /^-[rRfvd]+$/;
 const NOT_PLAIN = /[$`{}()\\!]|[<>]\(/;
 /** Options that make a program follow symlinks into the folders they lead to. */
 const LINK_FOLLOWING = new Set(['-L', '-follow', '-H']);
-const DOCKER_PRUNE_OBJECTS = new Set(['system', 'image', 'builder', 'container', 'volume']);
-const DOCKER_PRUNE_OPTIONS = new Set(['--all', '--force', '--volumes']);
+// volumes are left out: they can hold local databases
+const DOCKER_PRUNE_OBJECTS = new Set(['system', 'image', 'builder', 'container']);
+const DOCKER_PRUNE_OPTIONS = new Set(['--all', '--force']);
+/** `~` or `$HOME` next to a quote, which the shell may leave unexpanded. */
+const QUOTED_HOME = /["'][~$]|~["']/;
+/** Folders under the home folder whose contents are caches a known `rm` may delete; the system temp folder is one too. */
+const CLEANUP_ROOTS = ['Library/Caches', 'Library/Developer', 'Library/Logs', '.npm', '.pnpm-store', '.cache', '.yarn/cache', 'Library/pnpm/store'];
 /** Cleanup commands known word for word. */
 const FIXED_FORMS = [
   ['npm', 'cache', 'clean', '--force'],
@@ -290,8 +356,8 @@ const FIXED_FORMS = [
   ['git', 'worktree', 'prune'],
 ];
 
-/** True when a command, its program first, is one of the known cleanup forms; `deletable` judges each path it deletes. */
-function knownDelete(tokens: string[], deletable: (t: string) => boolean): boolean {
+/** True when a command, its program first, is one of the known cleanup forms; `deletable` judges each path `rm` deletes, `retired` each worktree git removes. */
+function knownDelete(tokens: string[], deletable: (t: string) => boolean, retired: (t: string) => boolean): boolean {
   if (FIXED_FORMS.some((f) => f.length === tokens.length && f.every((w, i) => tokens[i] === w))) return true;
   const [cmd, ...args] = tokens;
   if (cmd === 'rm' || cmd === 'rmdir') {
@@ -313,8 +379,8 @@ function knownDelete(tokens: string[], deletable: (t: string) => boolean): boole
   }
   if (cmd === 'brew') return args[0] === 'cleanup' && args.slice(1).every((a) => a === '-s' || /^--prune=(\d+|all)$/.test(a));
   if (cmd === 'git') {
-    const rest = args[0] === '-C' && args[1] !== undefined && deletable(args[1]) ? args.slice(2) : args;
-    return rest.length === 3 && rest[0] === 'worktree' && rest[1] === 'remove' && deletable(rest[2]!) && !GLOB.test(rest[2]!);
+    const rest = args[0] === '-C' && args[1] !== undefined && retired(args[1]) ? args.slice(2) : args;
+    return rest.length === 3 && rest[0] === 'worktree' && rest[1] === 'remove' && retired(rest[2]!);
   }
   return false;
 }
@@ -325,11 +391,27 @@ function knownDelete(tokens: string[], deletable: (t: string) => boolean): boole
  * worktree remove|prune`), with no wrapper, assignment, `cd`, shell syntax, expansion other than
  * the home folder, redirect except to /dev/null or `2>&1`, or option that follows symlinks.
  */
-export function knownCleanupForm(command: string, home: string = homedir(), realpath: (p: string) => string = realpathOfExisting): boolean {
-  if (NOT_PLAIN.test(command.replace(/\$\{HOME\}|\$HOME\b/g, ''))) return false;
+export function knownCleanupForm(
+  command: string,
+  home: string = homedir(),
+  realpath: (p: string) => string = realpathOfExisting,
+  options: CleanupOptions = {},
+): boolean {
+  if (NOT_PLAIN.test(command.replace(/\$\{HOME\}|\$HOME\b/g, '')) || QUOTED_HOME.test(command)) return false;
+  const disk: Disk = { realpath, readdir: options.readdir ?? readdirSync };
+  const roots = [...CLEANUP_ROOTS.map((r) => join(home, r)), tmpdir()].flatMap((r) => [r, resolve(realpath(r))]);
+  const inRoot = (p: string) => roots.some((r) => isUnder(p.toLowerCase(), r.toLowerCase()));
   const deletable = (t: string) => {
     const path = expandHome(t, home);
-    return isAbsolute(path) && forbiddenReach(path, true, home, realpath) === null;
+    if (!isAbsolute(path) || globsIntoFolder(path) || forbiddenReach(path, true, home, disk) !== null) return false;
+    const glob = path.search(GLOB);
+    const base = resolve(glob === -1 ? path : path.slice(0, path.lastIndexOf('/', glob)) || '/');
+    return inRoot(base) && inRoot(resolve(realpath(base)));
+  };
+  const worktrees = (options.retiredWorktrees ?? []).map((w) => resolve(w));
+  const retired = (t: string) => {
+    const path = expandHome(t, home);
+    return isAbsolute(path) && !GLOB.test(path) && worktrees.includes(resolve(path)) && forbiddenReach(path, true, home, disk) === null;
   };
   return commands(command.replace(FD_DUPLICATE, ' ')).every((raw) => {
     const kept = withoutNullRedirects(raw);
@@ -338,7 +420,7 @@ export function knownCleanupForm(command: string, home: string = homedir(), real
     const tokens = normalize(kept);
     // a wrapper or an assignment is dropped by `normalize`; a program given by path or in capitals is renamed by it
     if (tokens.length !== kept.length || tokens[0] !== kept[0]) return false;
-    return measures(tokens) || knownDelete(tokens, deletable);
+    return measures(tokens) || knownDelete(tokens, deletable, retired);
   });
 }
 
@@ -352,7 +434,9 @@ export function classifyCleanupToolUse(
   cwd: string,
   home: string = homedir(),
   realpath: (p: string) => string = realpathOfExisting,
+  options: CleanupOptions = {},
 ): Verdict {
+  const disk: Disk = { realpath, readdir: options.readdir ?? readdirSync };
   const deny = (p: string): Verdict => ({ outcome: 'deny', message: `La limpieza no puede tocar ${p}: es una carpeta protegida.` });
   const ask = (summary: string, known = false): Verdict => ({
     outcome: 'ask',
@@ -378,23 +462,25 @@ export function classifyCleanupToolUse(
     for (const { raw, tokens } of [{ raw: words, tokens: [] as string[] }, ...all]) {
       const traverses = TRAVERSING.has(tokens[0] ?? '');
       for (const token of raw) {
-        const hit = protectedIn(token, dirs, traverses, home, realpath);
+        const hit = protectedIn(token, dirs, traverses, home, disk);
         if (hit) return deny(hit);
       }
     }
     const measuring = all.every(({ kept, tokens, assigns }) => onlyReads(kept, tokens, assigns));
-    return !UNRESOLVED.test(command) && measuring ? { outcome: 'allow' } : ask(command, knownCleanupForm(command, home, realpath));
+    return !UNRESOLVED.test(command) && measuring ? { outcome: 'allow' } : ask(command, knownCleanupForm(command, home, realpath, options));
   }
 
   const raws = PATH_KEYS.map((k) => input[k]).filter((v): v is string => typeof v === 'string');
   const pattern = toolName === 'Glob' && typeof input.pattern === 'string' ? input.pattern : null;
   const tilde = [...raws, pattern ?? ''].find((f) => UNRESOLVED_TILDE.test(f));
   if (tilde) return deny(tilde);
-  const paths = raws.map((r) => resolve(cwd, expandHome(r, home)));
-  if (pattern !== null) paths.push(resolve(paths[0] ?? cwd, expandHome(pattern, home)));
+  // joined unnormalised, so `*/..` reaches forbiddenReach as written
+  const from = (dir: string, p: string) => (isAbsolute(p) ? p : `${dir}/${p}`);
+  const paths = raws.map((r) => from(cwd, expandHome(r, home)));
+  if (pattern !== null) paths.push(from(paths[0] ?? cwd, expandHome(pattern, home)));
   const traverses = toolName === 'Glob' || toolName === 'Grep';
   for (const path of paths) {
-    const hit = forbiddenReach(path, traverses, home, realpath);
+    const hit = forbiddenReach(path, traverses, home, disk);
     if (hit) return deny(hit);
   }
   if (toolName === 'Read' || traverses) return { outcome: 'allow' };
