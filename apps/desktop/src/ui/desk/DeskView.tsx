@@ -24,6 +24,8 @@ export function DeskView({ model, active, createScene = loadScene, onActivate, o
   const [scene, setScene] = useState<DeskScene | null>(null);
   const [rects, setRects] = useState<Record<string, Rect | null>>({});
   const [reducedMotion] = useState(prefersReducedMotion);
+  /** The canvas size the scene was last given; a new one moves the objects, so they are drawn and measured again. */
+  const [size, setSize] = useState('');
   const targets = deskTargets(model);
 
   useEffect(() => {
@@ -48,20 +50,22 @@ export function DeskView({ model, active, createScene = loadScene, onActivate, o
 
   useEffect(() => {
     if (!scene) return;
-    const draw = () => {
-      scene.update(model);
-      if (reducedMotion) scene.renderOnce();
-      setRects(Object.fromEntries(deskTargets(model).map((t) => [t.key, scene.rectOf(t.key)])));
-    };
-    draw();
     const observer = new ResizeObserver(() => {
       const { width, height } = canvas.current!.getBoundingClientRect();
+      if (width === 0 || height === 0) return;
       scene.resize(width, height);
-      draw();
+      setSize(`${width}x${height}`);
     });
     observer.observe(canvas.current!);
     return () => observer.disconnect();
-  }, [scene, model, reducedMotion]);
+  }, [scene]);
+
+  useEffect(() => {
+    if (!scene || !active) return;
+    scene.update(model);
+    if (reducedMotion) scene.renderOnce();
+    setRects(Object.fromEntries(deskTargets(model).map((t) => [t.key, scene.rectOf(t.key)])));
+  }, [scene, model, active, reducedMotion, size]);
 
   useEffect(() => {
     if (!scene) return;

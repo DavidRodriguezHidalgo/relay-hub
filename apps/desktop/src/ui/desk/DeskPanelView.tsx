@@ -6,7 +6,7 @@ import { DeskWaits } from '../DeskWaits';
 import type { FloorProps } from '../Floor';
 import { IssuePicker } from '../IssuePicker';
 import { MeetingRoom } from '../MeetingRoom';
-import { sessionApprovals } from '../officeData';
+import { launchHandlers, sessionApprovals } from '../officeData';
 import { SessionList } from '../SessionList';
 import type { DeskPanel } from './deskModel';
 
@@ -32,6 +32,7 @@ export function DeskPanelView({ panel, onPanel, meetings, prs, approvals, sessio
 
   const deskApprovals = sessionApprovals(approvals, waits);
   const deskPrs = prs?.prs ?? [];
+  const launch = launchHandlers(agentApi, agents, onSelectAgent);
   return (
     <aside className="desk-panel" aria-label={TITLE[panel]}>
       <header className="desk-panel__header">
@@ -47,7 +48,7 @@ export function DeskPanelView({ panel, onPanel, meetings, prs, approvals, sessio
           <DeskPrs
             state={prs}
             agents={agents}
-            onFix={async (pr) => onSelectAgent((await agentApi.launchPrAgent(pr.repo, pr.number)).id)}
+            onFix={launch.onFix}
             onSelectAgent={onSelectAgent}
           />
         </>
@@ -66,9 +67,9 @@ export function DeskPanelView({ panel, onPanel, meetings, prs, approvals, sessio
       {panel === 'launch' && (
         <IssuePicker
           load={agentApi.issues}
-          activeKeys={agents.filter((a) => a.state !== 'retired').map((a) => a.key)}
-          onLaunch={async (key, note) => onSelectAgent((await agentApi.launchAgent(key, note)).id)}
-          onLaunchBrief={async (text) => onSelectAgent((await agentApi.launchBriefAgent(text)).id)}
+          activeKeys={launch.activeKeys}
+          onLaunch={launch.onLaunch}
+          onLaunchBrief={launch.onLaunchBrief}
           onClose={() => onPanel(null)}
         />
       )}

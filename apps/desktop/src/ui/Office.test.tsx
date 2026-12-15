@@ -83,8 +83,15 @@ async function renderDesk(over: Partial<Props> = {}) {
 }
 
 describe('Office', () => {
+  /** Tells the desk its canvas changed size, as the browser would. */
+  let resized: () => void;
+
   beforeEach(() => {
+    resized = () => undefined;
     vi.stubGlobal('ResizeObserver', class {
+      constructor(callback: () => void) {
+        resized = callback;
+      }
       observe() {}
       disconnect() {}
     });
@@ -276,6 +283,28 @@ describe('Office', () => {
     act(() => void document.dispatchEvent(new Event('visibilitychange')));
     expect(scene.setRunning).toHaveBeenLastCalledWith(false);
     visibility.mockRestore();
+  });
+
+  it('leaves the scene alone while a conversation covers it, and draws it again on coming back', async () => {
+    vi.stubGlobal('matchMedia', () => ({ matches: true }));
+    const { given, rerender, scene, container } = await renderDesk();
+    rerender(<Office {...given} hidden />);
+    for (const call of [scene.update, scene.renderOnce, scene.resize]) call.mockClear();
+    rerender(<Office {...given} hidden activityOf={() => null} />);
+    act(() => resized());
+    expect(scene.update).not.toHaveBeenCalled();
+    expect(scene.renderOnce).not.toHaveBeenCalled();
+    expect(scene.resize).not.toHaveBeenCalled();
+
+    rerender(<Office {...given} />);
+    expect(scene.update).toHaveBeenCalledTimes(1);
+    expect(scene.renderOnce).toHaveBeenCalledTimes(1);
+
+    vi.spyOn(container.querySelector('canvas')!, 'getBoundingClientRect').mockReturnValue({ width: 800, height: 500 } as DOMRect);
+    act(() => resized());
+    expect(scene.resize).toHaveBeenCalledWith(800, 500);
+    expect(scene.update).toHaveBeenCalledTimes(2);
+    expect(scene.renderOnce).toHaveBeenCalledTimes(2);
   });
 
   it('never animates with reduced motion: it draws once after each update', async () => {

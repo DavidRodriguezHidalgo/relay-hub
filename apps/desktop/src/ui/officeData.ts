@@ -1,4 +1,4 @@
-import type { Agent, AgentWait, PendingApproval, SessionSummary } from '@relay/shared';
+import type { Agent, AgentWait, DeskPr, PendingApproval, RelayApi, SessionSummary } from '@relay/shared';
 
 /** How many of your latest sessions the office lists. */
 const SHOWN = 30;
@@ -18,4 +18,18 @@ export function mySessions(sessions: SessionSummary[], agents: Agent[]): Session
     .filter((s) => !agentSessions.has(s.id) && !s.continuedIn && !inHiddenFolder(s.cwd))
     .sort((a, b) => b.lastActivity.localeCompare(a.lastActivity))
     .slice(0, SHOWN);
+}
+
+/** What launching an agent from the office needs: the issues already taken, and each way to launch, which selects the new agent. */
+export function launchHandlers(
+  agentApi: Pick<RelayApi, 'launchAgent' | 'launchPrAgent' | 'launchBriefAgent'>,
+  agents: Agent[],
+  onSelectAgent: (id: string) => void,
+) {
+  return {
+    activeKeys: agents.filter((a) => a.state !== 'retired').map((a) => a.key),
+    onLaunch: async (key: string, note: string | null) => onSelectAgent((await agentApi.launchAgent(key, note)).id),
+    onLaunchBrief: async (text: string) => onSelectAgent((await agentApi.launchBriefAgent(text)).id),
+    onFix: async (pr: DeskPr) => onSelectAgent((await agentApi.launchPrAgent(pr.repo, pr.number)).id),
+  };
 }

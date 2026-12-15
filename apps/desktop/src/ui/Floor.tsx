@@ -6,7 +6,7 @@ import { DeskPrs } from './DeskPrs';
 import { DeskWaits } from './DeskWaits';
 import { IssuePicker } from './IssuePicker';
 import { MeetingRoom } from './MeetingRoom';
-import { sessionApprovals } from './officeData';
+import { launchHandlers, sessionApprovals } from './officeData';
 import { SessionList, type SessionActivity } from './SessionList';
 
 export interface FloorProps {
@@ -38,6 +38,7 @@ export function Floor({ meetings, prs, approvals, sessions, onDecide, agents, wa
     onSelectAgent(id);
   };
   const deskPrs = prs?.prs ?? [];
+  const launch = launchHandlers(agentApi, agents, select);
   return (
     <main className="floor" aria-label="Oficina">
       <MeetingRoom state={meetings} />
@@ -51,7 +52,7 @@ export function Floor({ meetings, prs, approvals, sessions, onDecide, agents, wa
         <DeskPrs
           state={prs}
           agents={agents}
-          onFix={async (pr) => select((await agentApi.launchPrAgent(pr.repo, pr.number)).id)}
+          onFix={launch.onFix}
           onSelectAgent={select}
         />
       </section>
@@ -69,9 +70,9 @@ export function Floor({ meetings, prs, approvals, sessions, onDecide, agents, wa
         {picking && (
           <IssuePicker
             load={agentApi.issues}
-            activeKeys={agents.filter((a) => a.state !== 'retired').map((a) => a.key)}
-            onLaunch={async (key, note) => onSelectAgent((await agentApi.launchAgent(key, note)).id)}
-            onLaunchBrief={async (text) => onSelectAgent((await agentApi.launchBriefAgent(text)).id)}
+            activeKeys={launch.activeKeys}
+            onLaunch={launch.onLaunch}
+            onLaunchBrief={launch.onLaunchBrief}
             onClose={() => setPicking(false)}
           />
         )}
