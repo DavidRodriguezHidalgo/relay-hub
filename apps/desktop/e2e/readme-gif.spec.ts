@@ -1,5 +1,5 @@
 import { _electron as electron, test, type Page } from '@playwright/test';
-import { IPC, type Agent, type AgentMessage, type AgentWait, type AccountUsage, type CalendarEvent, type ModelChoice, type NewSessionModel, type TranscriptEntry } from '@relay/shared';
+import { IPC, type Agent, type AgentMessage, type AgentWait, type AccountUsage, type CalendarEvent, type ExternalSessions, type ModelChoice, type NewSessionModel, type RunState, type TranscriptEntry } from '@relay/shared';
 import { execFileSync } from 'node:child_process';
 import { mkdir, rm, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
@@ -15,7 +15,13 @@ const root = '/tmp/relay-demo';
 const frames = resolve(__dirname, '../test-results/readme-gif');
 const gif = resolve(__dirname, '../../../docs/media/office.gif');
 
-const minutesFromNow = (m: number) => new Date(Date.now() + m * 60_000).toISOString();
+// The window's clock is held at 22:10, so the desk is drawn at night whenever this runs, and every
+// demo time counts from it. It is tomorrow's 22:10: the main process keeps the real clock and would
+// drop a meeting that had already ended.
+const now = new Date();
+now.setDate(now.getDate() + 1);
+now.setHours(22, 10, 0, 0);
+const minutesFromNow = (m: number) => new Date(now.getTime() + m * 60_000).toISOString();
 
 function agent(over: Partial<Agent> & Pick<Agent, 'id' | 'key' | 'title' | 'state'>): Agent {
   return {
@@ -114,7 +120,7 @@ const usage: AccountUsage = {
     { kind: 'five-hour', percent: 34, resetsAt: minutesFromNow(140) },
     { kind: 'seven-day', percent: 21, resetsAt: minutesFromNow(4 * 24 * 60) },
   ],
-  checkedAt: new Date().toISOString(),
+  checkedAt: now.toISOString(),
 };
 
 const calendar: { access: 'granted'; events: CalendarEvent[] } = {
@@ -133,6 +139,24 @@ const calendar: { access: 'granted'; events: CalendarEvent[] } = {
     },
   ],
 };
+
+// the user's own Claude Code sessions, one per monitor; Claude Code's process registry would say which are open
+const sessions = [
+  { id: 's-demo-1', title: 'Revisar el informe de ventas', minutesAgo: 6, external: 'waiting' },
+  { id: 's-demo-2', title: 'Migrar los tests a Vitest', minutesAgo: 2, external: 'busy' },
+  { id: 's-demo-3', title: 'Ordenar las dependencias', minutesAgo: 95, external: null },
+] as const;
+const external: ExternalSessions = Object.fromEntries(sessions.flatMap((s) => (s.external ? [[s.id, s.external]] : [])));
+const runState: RunState = { states: {}, approvals: [], questions: [], external, queue: {} };
+
+function transcript(s: (typeof sessions)[number], cwd: string): string {
+  const line = { sessionId: s.id, cwd, gitBranch: 'main', isSidechain: false };
+  return [
+    { type: 'ai-title', aiTitle: s.title, sessionId: s.id },
+    { ...line, type: 'user', uuid: `${s.id}-u`, parentUuid: null, timestamp: minutesFromNow(-s.minutesAgo - 1), message: { role: 'user', content: s.title } },
+    { ...line, type: 'assistant', uuid: `${s.id}-a`, parentUuid: `${s.id}-u`, timestamp: minutesFromNow(-s.minutesAgo), message: { role: 'assistant', content: [{ type: 'text', text: 'Miro primero cómo está hecho ahora.' }] } },
+  ].map((l) => `${JSON.stringify(l)}\n`).join('');
+}
 
 /** The desk with the calendar lit → the question answered in the inbox → a new agent from the empty pad → the red-CI folder → «Vista lista». */
 async function walkThrough(page: Page): Promise<void> {
@@ -175,8 +199,10 @@ test('records the office walkthrough for the README', async () => {
   test.setTimeout(180_000);
   await rm(root, { recursive: true, force: true });
   await rm(frames, { recursive: true, force: true });
-  await mkdir(join(root, 'projects'), { recursive: true });
-  await mkdir(join(root, 'home', 'code', 'shop', '.git'), { recursive: true });
+  const shop = join(root, 'home', 'code', 'shop');
+  await mkdir(join(root, 'projects', 'shop'), { recursive: true });
+  await mkdir(join(shop, '.git'), { recursive: true });
+  for (const s of sessions) await writeFile(join(root, 'projects', 'shop', `${s.id}.jsonl`), transcript(s, shop));
   await mkdir(frames, { recursive: true });
   await writeFile(join(root, 'calendar.json'), JSON.stringify(calendar));
 
@@ -188,7 +214,8 @@ test('records the office walkthrough for the README', async () => {
   await page.setViewportSize({ width: 1280, height: 800 });
   // reduced motion holds the rain still: with it moving every frame differs and the GIF weighs 3.3 MB instead of 0.5 MB
   await page.emulateMedia({ colorScheme: 'dark', reducedMotion: 'reduce' });
-  await page.evaluate((repo) => window.relay.setAgentRepo(repo), join(root, 'home', 'code', 'shop'));
+  await page.clock.setFixedTime(now);
+  await page.evaluate((repo) => window.relay.setAgentRepo(repo), shop);
 
   // The engine keeps its own (empty) agents; the window is answered with the demo ones instead,
   // and answering or launching only changes that demo state.
@@ -205,18 +232,19 @@ test('records the office walkthrough for the README', async () => {
       answer(demo.ipc.agentMessages, () => state.messages);
       answer(demo.ipc.agentConversation, (agentId: string) => demo.conversations[agentId] ?? []);
       answer(demo.ipc.messageAgent, (agentId: string, text: string) => {
-        const message: AgentMessage = { id: `m${state.messages.length + 1}`, agentId, text, at: new Date().toISOString(), state: 'delivered', sendId: null };
+        const message: AgentMessage = { id: `m${state.messages.length + 1}`, agentId, text, at: demo.now, state: 'delivered', sendId: null };
         state = { ...state, messages: [...state.messages, message] };
         push();
         return message;
       });
       answer(demo.ipc.resendAgentMessage, (id: string) => {
         const lost = state.messages.find((m) => m.id === id)!;
-        const message: AgentMessage = { ...lost, id: `m${state.messages.length + 1}`, at: new Date().toISOString(), state: 'delivered' };
+        const message: AgentMessage = { ...lost, id: `m${state.messages.length + 1}`, at: demo.now, state: 'delivered' };
         state = { ...state, messages: [...state.messages.map((m) => (m.id === id ? { ...m, state: 'resent' as const } : m)), message] };
         push();
         return message;
       });
+      answer(demo.ipc.runState, () => demo.runState);
       answer(demo.ipc.accountUsage, () => demo.usage);
       answer(demo.ipc.availableModels, () => demo.models);
       answer(demo.ipc.newSessionModel, () => demo.newSessionModel);
@@ -246,12 +274,12 @@ test('records the office walkthrough for the README', async () => {
         return launched;
       });
     },
-    { agents, waits, usage, titles, models, newSessionModel, conversations, ipc: IPC },
+    { agents, waits, runState, now: now.toISOString(), usage, titles, models, newSessionModel, conversations, ipc: IPC },
   );
   await page.reload();
   // every object the walkthrough clicks is drawn and holds its demo data
   const placed = page.locator('.desk-view__target:not(.desk-view__target--unplaced)');
-  for (const name of [/^Calendario: Daily del equipo/, 'PRs: 1', 'DEMO-2: Te necesita', 'Lanzar agente', 'Bandeja: 1 pendiente']) {
+  for (const name of [/^Calendario: Daily del equipo/, 'PRs: 1', 'DEMO-2: Te necesita', 'Lanzar agente', 'Revisar el informe de ventas: Te espera', 'Bandeja: 1 pendiente']) {
     await placed.and(page.getByRole('button', { name })).waitFor({ timeout: 15_000 });
   }
 
