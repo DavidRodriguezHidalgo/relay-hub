@@ -26,6 +26,11 @@ function level(glow: Glow, t: number): number {
   return 1;
 }
 
+/** A CI light bar: a running check blinks on and off; the other states move as everywhere. */
+function ciLevel(glow: Glow, t: number): number {
+  return glow === 'working' ? (Math.cos(t * 5) > 0 ? 1 : 0.2) : level(glow, t);
+}
+
 const SKIES: Record<SkyPhase, { top: string; bottom: string; far: string; near: string; lit: number; ambient: [number, number, number]; sun: number }> = {
   day: { top: '#56637a', bottom: '#a9b5c4', far: '#6c788c', near: '#454e60', lit: 0.05, ambient: [0x9fb0c8, 0x1a1a24, 2.2], sun: 0xc0cce0 },
   dusk: { top: '#2a1850', bottom: '#ff8a4a', far: '#3a2450', near: '#170f26', lit: 0.18, ambient: [0x9a6ab0, 0x1a1420, 1.9], sun: 0xff9a6a },
@@ -162,6 +167,8 @@ export const createDeskScene: CreateDeskScene = async (canvas, { reducedMotion }
   // ——— the room, the window and the light ———
   const metal = solid(0x23242f, { roughness: 0.5, metalness: 0.2 });
   const dark = solid(0x2a2c3a, { roughness: 0.5 });
+  /** Used by the furniture and by the sections alike. */
+  const shared = new Set<unknown>([HALO, metal, dark]);
   sheet(scene, solid(0x1a1730), 40, 20, [0, 3, -1.78]).castShadow = false;
   flat(sheet(scene, solid(0x07070c), 40, 20, [0, -3, 4]));
   box(scene, solid(0x1d1d2b, { roughness: 0.4, metalness: 0.2 }), [7, 0.25, 3.4], [0, -0.125, 0]);
@@ -269,9 +276,25 @@ export const createDeskScene: CreateDeskScene = async (canvas, { reducedMotion }
   };
   ticks.push((t) => neon.forEach(([color, base], i) => color.set(base).multiplyScalar(0.85 + 0.15 * Math.sin(t * 2 + i))));
   sheet(scene, accent(MAGENTA, { map: HALO, ...SEE }), 6.2, 3.4, [0, 1.2, -1.765]);
-  box(scene, accent(CYAN), [6.7, 0.03, 0.03], [0, -0.262, 1.69]);
-  // centred on the LED and set behind the desk's front face, which hides its upper half: light spilling from under the edge
-  sheet(scene, accent(CYAN, { map: HALO, ...SEE, opacity: 0.9, blending: T.AdditiveBlending }), 8.6, 2.6, [0, -0.3, 1.68]);
+  // the LED runs under the front edge; its light grazes up the desk's front face and hangs below the underside, never above it
+  box(scene, accent(CYAN), [6.9, 0.05, 0.05], [0, -0.28, 1.7]);
+  const graze = texture(8, 32, (g, w, h) => {
+    const up = g.createLinearGradient(0, h, 0, 0);
+    up.addColorStop(0, 'rgba(255,255,255,.6)');
+    up.addColorStop(1, 'rgba(255,255,255,.04)');
+    g.fillStyle = up;
+    g.fillRect(0, 0, w, h);
+  });
+  sheet(scene, accent(CYAN, { map: graze, ...SEE }), 7, 0.25, [0, -0.125, 1.702]);
+  const spill = texture(256, 128, (g, w, h) => {
+    const down = g.createRadialGradient(w / 2, 0, 0, w / 2, 0, w / 2);
+    down.addColorStop(0, 'rgba(255,255,255,.8)');
+    down.addColorStop(0.45, 'rgba(255,255,255,.25)');
+    down.addColorStop(1, 'rgba(255,255,255,0)');
+    g.fillStyle = down;
+    g.fillRect(0, 0, w, h);
+  });
+  sheet(scene, accent(CYAN, { map: spill, ...SEE, blending: T.AdditiveBlending }), 8.6, 1.4, [0, -0.95, 1.69]);
   const wet = texture(256, 128, (g, w, h) => {
     for (let i = 0; i < 9; i++) {
       const streak = g.createLinearGradient(0, 0, 0, h);
@@ -362,11 +385,11 @@ export const createDeskScene: CreateDeskScene = async (canvas, { reducedMotion }
   // ——— the things of the day ———
   const WHITE = new T.Color(0xffffff);
   /** Lights the materials in a state's colour, moving as that state does, brighter while the object is focused or under the pointer. */
-  function lamp(s: Section, key: string, glow: Glow, focused: boolean, materials: T.MeshBasicMaterial[], phase = 0, color = GLOW[glow]) {
+  function lamp(s: Section, key: string, glow: Glow, focused: boolean, materials: T.MeshBasicMaterial[], phase = 0, color = GLOW[glow], pulse = level) {
     s.ticks.push((t) => {
       const marked = focused || highlight === key;
       for (const material of materials) {
-        material.color.set(color).multiplyScalar(level(glow, t + phase) * (marked ? 1.5 : 1));
+        material.color.set(color).multiplyScalar(pulse(glow, t + phase) * (marked ? 1.5 : 1));
         if (marked) material.color.lerp(WHITE, 0.3);
       }
     });
@@ -420,7 +443,7 @@ export const createDeskScene: CreateDeskScene = async (canvas, { reducedMotion }
       box(folder, cover, [0.95, h, 0.04], [0, 0, 0]);
       const bar = glowing();
       box(folder, bar, [0.95, 0.06, 0.07], [0, h / 2 + 0.02, 0]);
-      lamp(s, 'prs', pr.glow, false, [bar], i);
+      lamp(s, 'prs', pr.glow, false, [bar], i, GLOW[pr.glow], ciLevel);
       const label = texture(256, 40, (g, w, hh) => {
         g.fillStyle = '#15131f';
         g.fillRect(0, 0, w, hh);
@@ -581,13 +604,14 @@ export const createDeskScene: CreateDeskScene = async (canvas, { reducedMotion }
     s.targets.set('inbox', tray);
   }
 
-  /** Frees what a part of the scene made for itself. Unit shapes and the halo are shared, so they go only with the whole scene. */
+  /** Frees what a part of the scene made for itself. Unit shapes and what is in `shared` go only with the whole scene. */
   function free(root: T.Object3D, everything: boolean) {
     root.traverse((o) => {
       if (!(o instanceof T.Mesh)) return;
       if (everything) o.geometry.dispose();
       for (const material of [o.material].flat()) {
-        if ('map' in material && material.map instanceof T.Texture && (everything || material.map !== HALO)) material.map.dispose();
+        if (!everything && shared.has(material)) continue;
+        if ('map' in material && material.map instanceof T.Texture && (everything || !shared.has(material.map))) material.map.dispose();
         material.dispose();
       }
     });
