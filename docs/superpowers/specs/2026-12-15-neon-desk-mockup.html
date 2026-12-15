@@ -1,0 +1,614 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Relay Hub · mesa cyberpunk</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { font-family: system-ui, -apple-system, sans-serif; background: #0d0d12; color: #f2f0ea; line-height: 1.45; padding: 1.75rem 2rem 3rem; }
+  h1 { font-size: 1.6rem; font-weight: 650; }
+  .subtitle { color: #a9a6a0; margin: .35rem 0 1.5rem; }
+  .options { display: grid; grid-template-columns: repeat(auto-fit, minmax(380px, 1fr)); gap: 1.1rem; }
+  .option { position: relative; background: #191920; border: 2px solid #32323c; border-radius: 14px; overflow: hidden; cursor: pointer; transition: border-color .15s, transform .15s; }
+  .option:hover { border-color: #8a8a94; transform: translateY(-2px); }
+  .option:focus-visible { outline: 3px solid #7df9ff; outline-offset: 2px; }
+  .option.selected { border-color: #ff2e88; box-shadow: 0 0 0 3px rgba(255, 46, 136, .3); }
+  .option.selected::after { content: 'Elegida'; position: absolute; top: .6rem; right: .6rem; z-index: 2; background: #ff2e88; color: #fff; font-size: .75rem; font-weight: 700; padding: .15rem .55rem; border-radius: 999px; }
+  .stage { position: relative; }
+  .stage canvas { display: block; width: 100%; aspect-ratio: 16 / 10; background: #000; }
+  .stage.crt::after { content: ''; position: absolute; inset: 0; pointer-events: none; background: repeating-linear-gradient(to bottom, rgba(0, 0, 0, .16) 0 1px, transparent 1px 3px); }
+  .caption { padding: .8rem 1rem 1rem; }
+  .caption h2 { font-size: 1.05rem; font-weight: 650; display: flex; align-items: center; gap: .5rem; }
+  .hour { font-size: .72rem; font-weight: 600; color: #cfcbc2; background: #2e2e38; border-radius: 999px; padding: .1rem .5rem; }
+  .caption p { color: #b5b2ab; font-size: .9rem; margin-top: .2rem; }
+  .fallback { padding: 2rem 1rem; text-align: center; color: #ffb4a8; font-size: .9rem; }
+  .legend { margin-top: 1.75rem; }
+  .legend h3 { font-size: .8rem; text-transform: uppercase; letter-spacing: .06em; color: #a9a6a0; margin-bottom: .6rem; }
+  .legend ul { list-style: none; display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: .4rem 1.5rem; font-size: .9rem; color: #d6d3cc; }
+  .legend b { color: #fff; font-weight: 600; }
+  .note { margin-top: 1rem; font-size: .8rem; color: #8d8a84; }
+</style>
+</head>
+<body>
+  <h1>¿Qué cyberpunk quieres para tu mesa?</h1>
+  <p class="subtitle">La misma mesa en tres versiones cyberpunk, con datos de demostración. Haz clic en la que prefieras; pasa el ratón por encima para girar la cámara.</p>
+
+  <div class="options">
+    <div class="option" data-choice="lluvia" onclick="toggleSelect(this)" role="button" tabindex="0">
+      <div class="stage"><canvas data-theme="lluvia" aria-label="Mesa oscura con neón magenta y cian frente a una ciudad lluviosa"></canvas></div>
+      <div class="caption">
+        <h2>Neón en la lluvia <span class="hour">23:40 · noche</span></h2>
+        <p>Apartamento a oscuras, neón magenta y cian, ventanal a una ciudad con carteles luminosos bajo la lluvia y reflejos sobre la mesa.</p>
+      </div>
+    </div>
+    <div class="option" data-choice="hacker" onclick="toggleSelect(this)" role="button" tabindex="0">
+      <div class="stage crt"><canvas data-theme="hacker" aria-label="Taller de hacker con monitores de terminal verde y ámbar"></canvas></div>
+      <div class="caption">
+        <h2>Taller de hacker <span class="hour">03:10 · madrugada</span></h2>
+        <p>Mesa revuelta de cables, tres monitores con terminal verde y ámbar, estación de soldadura y drones con LED como agentes.</p>
+      </div>
+    </div>
+    <div class="option" data-choice="holo" onclick="toggleSelect(this)" role="button" tabindex="0">
+      <div class="stage"><canvas data-theme="holo" aria-label="Mesa negra con paneles holográficos flotantes"></canvas></div>
+      <div class="caption">
+        <h2>Hologramas limpios <span class="hour">06:30 · amanecer</span></h2>
+        <p>Mesa negra y lisa; reuniones, PR y sesiones son paneles holográficos flotantes y los agentes, avatares proyectados.</p>
+      </div>
+    </div>
+  </div>
+
+  <div class="legend">
+    <h3>Qué es cada cosa en la mesa</h3>
+    <ul>
+      <li><b>Panel "HOY"</b>: reuniones de hoy, la próxima iluminada.</li>
+      <li><b>Carpetas o tarjetas en el archivador</b>: tus PR; la barra de luz es el CI (verde, ámbar o rojo) y la roja late y lleva nota roja.</li>
+      <li><b>Mechs, drones o avatares sobre su base de luz</b>: agentes. Azul y en movimiento el que trabaja, ámbar parpadeando el que te espera (mano levantada o dron que sube), verde fijo el que ha terminado.</li>
+      <li><b>Pantallas o paneles flotantes</b>: tus sesiones (Trabajando, Te espera, Abierta y parada).</li>
+      <li><b>Notas en la bandeja</b>: aprobaciones y preguntas pendientes.</li>
+      <li><b>Ventana a la ciudad</b>: sigue la hora real; aquí cada opción fija una hora.</li>
+    </ul>
+    <p class="note">Maqueta: nombres de reuniones y PR inventados.</p>
+  </div>
+
+<script type="module">
+const SANS = 'system-ui, sans-serif';
+const MONO = 'ui-monospace, Menlo, monospace';
+const THEMES = {
+  lluvia: {
+    wall: 0x141222, floor: 0x07070c, desk: 0x15151d, deskRough: .25, deskMetal: .5, metal: 0x23242f, frame: 0x0a0a10, mat: 0x0b0b10,
+    robot: 0x2a2c3a, robotTrim: 0x5a5f7c, pot: 0x23242f, leaf: 0x2f7a6a, mug: 0x3a3f55, folder: 0x1e2030, keys: '#101016',
+    window: { x: -1.7, y: 2.05, w: 3.6, h: 1.6 }, sky: ['#0a0618', '#3a1450'], rain: true, reflections: true,
+    sun: { color: 0x8a7cff, intensity: .9, pos: [-3, 5, 4] }, hemi: [0x6a5ab0, 0x1a1420, 1.0],
+    hues: [.9, .5], halo: true, strip: true, wash: 9, screenGlow: 5, glowColor: 0x9ab4ff, agentGlow: 2, font: SANS,
+    board: { bg: '#120f1e', head: '#ff2e88', fg: '#b6b0d8', hi: '#00e5ff', hiFg: '#04222a' },
+    label: { bg: '#15131f', fg: '#f0e8ff' }, note: ['#ff5fb0', '#7df9ff'],
+    screen: { bg: '#0b0a14', panel: '#18162a', line: '#4a4380' },
+    monitors: 'dual', agent: 'mech', headset: true, plant: true,
+  },
+  hacker: {
+    wall: 0x1a1f1c, floor: 0x090b0a, desk: 0x2a2620, deskRough: .7, deskMetal: 0, metal: 0x2c2f2c, frame: 0x101210, mat: 0x121412,
+    robot: 0x3a3f3a, robotTrim: 0x7a8070, pot: 0x2c2f2c, leaf: 0x2f7a5a, mug: 0x5a5040, folder: 0x3a3a30, keys: '#0c0f0c',
+    window: { x: -2.3, y: 2.2, w: 1.5, h: 1.15 }, sky: ['#05080a', '#0f2a22'],
+    sun: { color: 0xa0c8b0, intensity: .8, pos: [-3, 5, 4] }, hemi: [0x5a8070, 0x14100c, 1.0],
+    hues: [.36, .1], halo: true, strip: false, wash: 5, screenGlow: 5, glowColor: 0x7dff9a, agentGlow: 1.5, font: MONO, scan: true, lamp: 30,
+    board: { bg: '#06120a', head: '#1f8a4a', fg: '#7dffb0', hi: '#ffb020', hiFg: '#2a1800' },
+    label: { bg: '#0a140c', fg: '#9dffc0' }, note: ['#ffb020', '#9dffc0'],
+    screen: { bg: '#04100a', panel: '#081a10', line: '#2fae62' },
+    monitors: 'stack', agent: 'drone', cables: true, solder: true,
+  },
+  holo: {
+    wall: 0x10141c, floor: 0x06080c, desk: 0x0a0b10, deskRough: .15, deskMetal: .6, metal: 0x1a1c24, frame: 0x0a0c12, mat: 0x07080c,
+    robot: 0x2a2c3a, robotTrim: 0x5a5f7c, pot: 0x1a1c24, leaf: 0x3f8f7a, mug: 0xe8ecf4, folder: 0x1e2030, keys: 'rgba(0,10,20,.75)',
+    window: { x: 0, y: 2.25, w: 6.4, h: 1.45 }, sky: ['#1a1040', '#ff9a6a'],
+    sun: { color: 0xb0c8ff, intensity: 1.0, pos: [-3, 5, 4] }, hemi: [0x6080b0, 0x101018, 1.0],
+    hues: [.52, .76], halo: false, strip: true, wash: 4, screenGlow: 5, glowColor: 0x7df9ff, agentGlow: 2, font: SANS, holo: true,
+    board: { bg: 'rgba(0,40,60,.5)', head: 'rgba(0,229,255,.85)', fg: '#bff6ff', hi: '#ffffff', hiFg: '#003040' },
+    label: { bg: 'rgba(0,40,60,.55)', fg: '#e0fbff' }, note: ['#ffb020', '#7df9ff'],
+    screen: { bg: 'rgba(0,40,60,.45)', panel: 'rgba(0,90,120,.35)', line: 'rgba(140,240,255,.7)' },
+    monitors: 'holo', agent: 'holo', plant: true,
+  },
+};
+
+const MEETINGS = [['09:30', 'Daily'], ['11:00', 'Revisión de diseño'], ['16:00', 'Demo semanal']];
+const NEXT_MEETING = 1;
+const PRS = [['demo/shop #42', 0xff3344], ['demo/api #17', 0xffa826], ['demo/web #8', 0x30e07a]];
+const SESSIONS = [['Trabajando', '#1f9fe0'], ['Te espera', '#f08c00'], ['Abierta, parada', '#7c7f8c']];
+const INBOX = ['¿Aprobar\ndespliegue?', 'Pregunta\ndel agente'];
+const AGENTS = ['working', 'waiting', 'done'];
+const STATUS = { working: 0x35b8ff, waiting: 0xffa826, done: 0x30e07a };
+const SIGNS = [[.1, .4, 'BAR', '#ff2e88'], [.44, .28, '24H', '#00e5ff'], [.74, .45, 'RAMEN', '#ffe14a']];
+
+const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
+const noise = i => { const x = Math.sin(i * 127.1) * 43758.5453; return x - Math.floor(x); };
+
+function fail(canvas, text) {
+  const div = document.createElement('div');
+  div.className = 'fallback';
+  div.textContent = text;
+  canvas.replaceWith(div);
+}
+
+let T;
+try {
+  T = await import('https://unpkg.com/three@0.170.0/build/three.module.js');
+} catch (e) {
+  document.querySelectorAll('canvas[data-theme]').forEach(c => fail(c, 'No se pudo cargar three.js desde el CDN (¿sin conexión?).'));
+}
+
+function texture(w, h, draw) {
+  const c = document.createElement('canvas');
+  c.width = w; c.height = h;
+  draw(c.getContext('2d'), w, h);
+  const t = new T.CanvasTexture(c);
+  t.colorSpace = T.SRGBColorSpace;
+  t.anisotropy = 4;
+  return t;
+}
+
+function buildDesk(theme) {
+  const scene = new T.Scene();
+  scene.background = new T.Color(theme.wall);
+  const animated = [];
+  const accents = [];
+
+  const mat = (color, o = {}) => new T.MeshStandardMaterial({ color, roughness: .85, ...o });
+  const glowing = color => new T.MeshBasicMaterial({ color, toneMapped: false });
+  const hologram = (color, opacity) => new T.MeshBasicMaterial({ color, transparent: true, opacity, blending: T.AdditiveBlending, depthWrite: false, toneMapped: false });
+  const add = (geo, material, pos, parent = scene) => {
+    const m = new T.Mesh(geo, material);
+    m.position.set(...pos);
+    m.castShadow = m.receiveShadow = !material.isMeshBasicMaterial;
+    parent.add(m);
+    return m;
+  };
+  const group = (pos, parent = scene) => { const g = new T.Group(); g.position.set(...pos); parent.add(g); return g; };
+  const box = (w, h, d) => new T.BoxGeometry(w, h, d);
+  const cyl = (rt, rb, h) => new T.CylinderGeometry(rt, rb, h, 24);
+  const sph = r => new T.SphereGeometry(r, 16, 12);
+  const sheet = (w, h, tex, pos, parent, basic = true, o = {}) => {
+    const material = basic ? new T.MeshBasicMaterial({ map: tex, toneMapped: false, ...o }) : new T.MeshStandardMaterial({ map: tex, roughness: .9, ...o });
+    const m = new T.Mesh(new T.PlaneGeometry(w, h), material);
+    m.position.set(...pos);
+    m.receiveShadow = !basic;
+    parent.add(m);
+    return m;
+  };
+  const see = { transparent: true, depthWrite: false };
+  const panelOpts = theme.holo ? { ...see, side: T.DoubleSide } : {};
+  const scan = (g, w, h) => {
+    if (!theme.scan) return;
+    g.fillStyle = 'rgba(0,0,0,.28)';
+    for (let y = 0; y < h; y += 4) g.fillRect(0, y, w, 2);
+  };
+  const accent = (which, o = {}) => {
+    const m = new T.MeshBasicMaterial({ toneMapped: false, ...o });
+    accents.push([m.color, which]);
+    return m;
+  };
+  animated.push(t => accents.forEach(([color, which], i) => color.setHSL(theme.hues[which], 1, .55 * (.85 + .15 * Math.sin(t * 2 + i)))));
+
+  const metal = mat(theme.metal, { roughness: .5, metalness: .2 });
+
+  // Room
+  add(new T.PlaneGeometry(40, 20), mat(theme.wall), [0, 3, -1.78]).castShadow = false;
+  const floor = add(new T.PlaneGeometry(40, 20), mat(theme.floor), [0, -3, 4]);
+  floor.rotation.x = -Math.PI / 2;
+  add(box(7, .25, 3.4), mat(theme.desk, { roughness: theme.deskRough, metalness: theme.deskMetal }), [0, -.125, 0]);
+
+  // Window onto the city
+  const W = theme.window;
+  const win = group([W.x, W.y, -1.74]);
+  sheet(W.w, W.h, texture(512, Math.round(512 * W.h / W.w), (g, w, h) => {
+    const grad = g.createLinearGradient(0, 0, 0, h);
+    grad.addColorStop(0, theme.sky[0]); grad.addColorStop(1, theme.sky[1]);
+    g.fillStyle = grad; g.fillRect(0, 0, w, h);
+    for (let layer = 0; layer < 2; layer++) {
+      const n = 12 + layer * 6, bw = w / n;
+      for (let i = 0; i < n; i++) {
+        const bh = h * (.3 + noise(i + layer * 50) * (.55 - layer * .2)), x = i * bw;
+        g.fillStyle = layer ? '#07080f' : '#11132a';
+        g.fillRect(x, h - bh, bw + 1, bh);
+        for (let k = 0; k < 40; k++) {
+          if (noise(i * 40 + k + layer * 999) > .3) continue;
+          g.fillStyle = k % 3 ? 'rgba(255,214,130,.8)' : 'rgba(125,249,255,.8)';
+          g.fillRect(x + 3 + (k % 4) * (bw / 4), h - bh + 6 + Math.floor(k / 4) * (bh / 10), bw / 8, 3);
+        }
+      }
+    }
+    const size = Math.round(h * .12);
+    g.font = `bold ${size}px ${SANS}`; g.lineWidth = 2;
+    for (const [x, y, text, color] of SIGNS) {
+      g.shadowColor = color; g.shadowBlur = 14; g.strokeStyle = g.fillStyle = color;
+      g.strokeRect(x * w - 6, y * h - size, g.measureText(text).width + 12, size * 1.3);
+      g.fillText(text, x * w, y * h);
+    }
+    g.shadowBlur = 0;
+    scan(g, w, h);
+  }), [0, 0, 0], win);
+  if (theme.rain) {
+    const rain = texture(64, 128, (g, w, h) => {
+      g.strokeStyle = 'rgba(190,225,255,.55)'; g.lineWidth = 1;
+      for (let i = 0; i < 26; i++) {
+        const x = noise(i) * w, y = noise(i + 77) * h;
+        g.beginPath(); g.moveTo(x, y); g.lineTo(x - 2, y + 12); g.stroke();
+      }
+    });
+    rain.wrapS = rain.wrapT = T.RepeatWrapping;
+    rain.repeat.set(W.w * 1.6, W.h * 1.3);
+    sheet(W.w, W.h, rain, [0, 0, .02], win, true, see);
+    animated.push(t => { rain.offset.y = t * 1.4; });
+  }
+  const frame = mat(theme.frame);
+  for (const y of [-1, 1]) add(box(W.w + .16, .09, .08), frame, [0, y * (W.h / 2 + .04), .03], win);
+  const panes = Math.max(1, Math.round(W.w / 1.2));
+  for (let k = 0; k <= panes; k++) add(box(k % panes ? .05 : .09, W.h, .08), frame, [-W.w / 2 + k * W.w / panes, 0, .03], win);
+
+  // Lights
+  scene.add(new T.HemisphereLight(...theme.hemi));
+  const sun = new T.DirectionalLight(theme.sun.color, theme.sun.intensity);
+  sun.position.set(...theme.sun.pos);
+  sun.castShadow = true;
+  sun.shadow.mapSize.set(1024, 1024);
+  Object.assign(sun.shadow.camera, { left: -5, right: 5, top: 5, bottom: -5, near: .5, far: 20 });
+  sun.shadow.bias = -.0005;
+  scene.add(sun);
+
+  // Neon: halo behind the monitors, strip and spill under the desk edge, streaks reflected on the desk
+  if (theme.halo) {
+    const halo = sheet(5.5, 3, texture(128, 128, (g, w, h) => {
+      const grad = g.createRadialGradient(w / 2, h / 2, 0, w / 2, h / 2, w / 2);
+      grad.addColorStop(0, 'rgba(255,255,255,.85)'); grad.addColorStop(1, 'rgba(255,255,255,0)');
+      g.fillStyle = grad; g.fillRect(0, 0, w, h);
+    }), [0, 1.2, -1.765], scene, true, see);
+    accents.push([halo.material.color, 0]);
+  }
+  const wash = new T.PointLight(0xffffff, theme.wash, 7);
+  wash.position.set(0, 1.3, -1.45);
+  scene.add(wash);
+  accents.push([wash.color, 0]);
+  if (theme.strip) {
+    add(box(6.9, .05, .05), accent(1), [0, -.28, 1.7]);
+    const spill = sheet(7, .8, texture(8, 64, (g, w, h) => {
+      const grad = g.createLinearGradient(0, 0, 0, h);
+      grad.addColorStop(0, 'rgba(255,255,255,.4)'); grad.addColorStop(1, 'rgba(255,255,255,0)');
+      g.fillStyle = grad; g.fillRect(0, 0, w, h);
+    }), [0, -.7, 1.69], scene, true, see);
+    accents.push([spill.material.color, 1]);
+  }
+  if (theme.reflections) {
+    const wet = sheet(7, 3.4, texture(256, 128, (g, w, h) => {
+      for (let i = 0; i < 9; i++) {
+        const x = noise(i + 5) * w, sw = 8 + noise(i + 30) * 22;
+        const grad = g.createLinearGradient(0, 0, 0, h);
+        grad.addColorStop(0, i % 2 ? 'rgba(0,229,255,.55)' : 'rgba(255,46,136,.6)'); grad.addColorStop(1, 'rgba(0,0,0,0)');
+        g.fillStyle = grad; g.fillRect(x, 0, sw, h);
+      }
+    }), [0, .004, 0], scene, true, { ...see, blending: T.AdditiveBlending });
+    wet.rotation.x = -Math.PI / 2;
+  }
+
+  // Sessions: one window per session on monitors or floating panels
+  const sessionsTexture = (list, aspect, line = theme.screen.line) => texture(Math.round(288 * aspect), 288, (g, w, h) => {
+    g.fillStyle = theme.screen.bg; g.fillRect(0, 0, w, h);
+    const ww = (w - 12) / list.length - 10;
+    list.forEach(([name, color], i) => {
+      const x = 12 + i * (ww + 10);
+      g.fillStyle = theme.screen.panel; g.fillRect(x, 14, ww, h - 28);
+      g.fillStyle = color; g.fillRect(x, 14, ww, 40);
+      g.fillStyle = '#ffffff'; g.font = `bold 22px ${theme.font}`; g.fillText(name, x + 8, 42);
+      g.fillStyle = line;
+      for (let l = 0; l < 8; l++) g.fillRect(x + 10, 70 + l * 24, 30 + ((l * 37 + i * 53) % Math.max(30, ww - 60)), 8);
+    });
+    scan(g, w, h);
+  });
+  const flatMonitor = (x, turn, w, h, list, line) => {
+    const m = group([x, 0, -1]);
+    m.rotation.y = turn;
+    add(box(.6, .04, .35), metal, [0, .02, 0], m);
+    add(cyl(.05, .05, .6), metal, [0, .3, 0], m);
+    add(box(w + .1, h + .1, .07), metal, [0, .62 + h / 2, 0], m);
+    sheet(w, h, sessionsTexture(list, w / h, line), [0, .62 + h / 2, .04], m);
+  };
+  if (theme.monitors === 'dual') {
+    flatMonitor(-.93, .2, 1.7, 1, SESSIONS.slice(0, 2));
+    flatMonitor(.93, -.2, 1.7, 1, SESSIONS.slice(2));
+  } else if (theme.monitors === 'stack') {
+    flatMonitor(-1.5, .4, 1.15, .8, SESSIONS.slice(0, 1), '#d9962a');
+    add(box(1.4, 1.15, 1), mat(0x4a4a44, { roughness: .6 }), [0, .575, -.95]);
+    add(box(1.2, .95, .04), mat(0x161614), [0, .6, -.44]);
+    sheet(1.1, .85, sessionsTexture(SESSIONS.slice(1, 2), 1.1 / .85), [0, .6, -.415], scene);
+    flatMonitor(1.5, -.4, 1.15, .8, SESSIONS.slice(2), '#d9962a');
+  } else {
+    add(box(3.8, .03, .08), accent(0), [0, .015, -.85]);
+    SESSIONS.forEach((session, i) => {
+      const p = group([(i - 1) * 1.25, 1.25, -.85]);
+      p.rotation.y = -(i - 1) * .25;
+      sheet(1.15, .8, sessionsTexture([session], 1.15 / .8), [0, 0, 0], p, true, panelOpts);
+      animated.push(t => { p.position.y = 1.25 + Math.sin(t * 1.2 + i) * .03; });
+    });
+  }
+  const glow = new T.PointLight(theme.glowColor, theme.screenGlow, 6);
+  glow.position.set(0, 1.1, -.2);
+  scene.add(glow);
+
+  // Meetings board: today's meetings, next one lit
+  const meetingsTexture = texture(256, 212, (g, w, h) => {
+    const b = theme.board;
+    g.fillStyle = b.bg; g.fillRect(0, 0, w, h);
+    g.fillStyle = b.head; g.fillRect(0, 0, w, 40);
+    g.fillStyle = '#ffffff'; g.font = `bold 24px ${theme.font}`; g.fillText('HOY', 12, 29);
+    MEETINGS.forEach(([hour, name], i) => {
+      const y = 52 + i * 52;
+      const next = i === NEXT_MEETING;
+      if (next) { g.fillStyle = b.hi; g.fillRect(6, y, w - 12, 46); }
+      g.fillStyle = next ? b.hiFg : b.fg;
+      g.font = `bold 20px ${theme.font}`; g.fillText(hour, 12, y + 30);
+      g.font = `${next ? 'bold ' : ''}17px ${theme.font}`; g.fillText(name, 76, y + 30);
+    });
+    scan(g, w, h);
+  });
+  const board = group([-2.5, 0, .3]);
+  board.rotation.y = .38;
+  if (theme.holo) {
+    add(cyl(.3, .3, .03), accent(0), [0, .015, 0], board);
+    const p = sheet(.95, .79, meetingsTexture, [0, .7, 0], board, true, panelOpts);
+    animated.push(t => { p.position.y = .7 + Math.sin(t * 1.2 + 4) * .03; });
+  } else {
+    const easel = add(box(.95, .8, .05), metal, [0, .37, 0], board);
+    easel.rotation.x = -.4;
+    sheet(.87, .72, meetingsTexture, [0, 0, .03], easel);
+  }
+
+  // PRs in a file sorter: light bar shows CI, red sticky note on the failing one
+  const rack = group([2.5, 0, .05]);
+  rack.rotation.y = -.32;
+  add(box(1.15, .08, .7), metal, [0, .04, 0], rack);
+  if (theme.holo) add(box(1.05, .02, .6), accent(0), [0, .085, 0], rack);
+  PRS.forEach(([title, ci], i) => {
+    const h = .6 + i * .2;
+    const folder = add(box(.95, h, .04), theme.holo ? hologram(ci, .22) : mat(theme.folder), [0, (theme.holo ? .25 : .08) + h / 2 * .95, .2 - i * .17], rack);
+    folder.rotation.x = -.3;
+    const bar = add(box(.95, .06, .07), glowing(ci), [0, h / 2 + .02, 0], folder);
+    sheet(.9, .17, texture(256, 48, (g, w, hh) => {
+      g.fillStyle = theme.label.bg; g.fillRect(0, 0, w, hh);
+      g.fillStyle = '#' + ci.toString(16).padStart(6, '0'); g.beginPath(); g.arc(24, 24, 13, 0, Math.PI * 2); g.fill();
+      g.fillStyle = theme.label.fg; g.font = `bold 23px ${theme.font}`; g.fillText(title, 46, 32);
+    }), [0, h / 2 - .12, .022], folder, true, panelOpts);
+    if (i === 0) {
+      const sticky = sheet(.24, .24, texture(64, 64, (g, w, hh) => {
+        g.fillStyle = '#ff3344'; g.fillRect(0, 0, w, hh);
+        g.fillStyle = '#ffffff'; g.font = `bold 26px ${theme.font}`; g.fillText('CI', 16, 42);
+      }), [.3, -.14, .024], folder);
+      sticky.rotation.z = -.12;
+      animated.push(t => bar.material.color.setHex(ci).multiplyScalar(.55 + .45 * Math.sin(t * 4)));
+    }
+  });
+
+  // Inbox tray: approvals and questions waiting on you
+  const tray = group([1.9, 0, 1.2]);
+  tray.rotation.y = -.12;
+  add(box(1.05, .05, .7), metal, [0, .025, 0], tray);
+  for (const [w, d, x, z] of [[1.05, .04, 0, -.33], [.04, .7, -.505, 0], [.04, .7, .505, 0]]) add(box(w, .14, d), metal, [x, .07, z], tray);
+  INBOX.forEach((text, i) => {
+    const n = sheet(.42, .42, texture(128, 128, (g, w, h) => {
+      g.fillStyle = theme.note[i]; g.fillRect(0, 0, w, h);
+      g.fillStyle = '#1a1620'; g.font = `bold 20px ${theme.font}`;
+      text.split('\n').forEach((line, l) => g.fillText(line, 8, 50 + l * 28));
+    }), [-.24 + i * .48, .056 + i * .002, 0], tray);
+    n.rotation.x = -Math.PI / 2;
+    n.rotation.z = i ? -.12 : .1;
+  });
+
+  // Agents: status colour on the base pad and on the figure
+  AGENTS.forEach((state, i) => {
+    const color = STATUS[state];
+    const bot = group([-.9 + i * .75, 0, .5]);
+    const lit = glowing(color);
+    add(cyl(.27, .27, .02), lit, [0, .01, 0], bot);
+    const light = new T.PointLight(color, theme.agentGlow, 1.8);
+    light.position.set(0, .35, .35);
+    bot.add(light);
+    const fig = group([0, .02, 0], bot);
+    const ghost = theme.agent === 'holo' ? hologram(color, .5) : null;
+    const body = ghost || mat(theme.robot, { roughness: .5 });
+    const trim = ghost || mat(theme.robotTrim, { roughness: .5 });
+    let arms = [], head = null, rotors = null;
+    if (theme.agent === 'drone') {
+      add(sph(.14), body, [0, 0, 0], fig).scale.set(1, .55, 1);
+      add(box(.1, .04, .02), lit, [0, 0, .135], fig);
+      add(sph(.05), lit, [0, -.07, 0], fig);
+      for (const turn of [-1, 1]) add(box(.5, .02, .03), trim, [0, 0, 0], fig).rotation.y = turn * Math.PI / 4;
+      rotors = [[-1, -1], [1, -1], [-1, 1], [1, 1]].map(([sx, sz]) => {
+        add(cyl(.012, .012, .07), trim, [sx * .17, .035, sz * .17], fig);
+        return add(box(.2, .008, .03), trim, [sx * .17, .075, sz * .17], fig);
+      });
+    } else {
+      if (ghost) add(new T.ConeGeometry(.27, .95, 24, 1, true), hologram(color, .12), [0, .475, 0], bot).rotation.x = Math.PI;
+      for (const x of [-.08, .08]) add(box(.11, .1, .13), trim, [x, .05, 0], fig);
+      add(box(.32, .3, .24), body, [0, .25, 0], fig);
+      add(box(.46, .08, .2), trim, [0, .39, 0], fig);
+      add(box(.12, .1, .02), lit, [0, .27, .125], fig);
+      head = group([0, .52, 0], fig);
+      add(box(.28, .22, .22), body, [0, 0, 0], head);
+      add(box(.24, .06, .02), lit, [0, .01, .115], head);
+      arms = [-1, 1].map(side => {
+        const pivot = group([side * .2, .36, 0], fig);
+        add(box(.07, .2, .07), trim, [0, -.1, 0], pivot);
+        return pivot;
+      });
+      if (state === 'done') head.rotation.x = .25;
+    }
+    animated.push(t => {
+      if (state === 'waiting') {
+        const on = Math.sin(t * 6) > 0;
+        lit.color.setHex(color).multiplyScalar(on ? 1 : .2);
+        light.intensity = on ? theme.agentGlow * 1.5 : .1;
+      }
+      if (ghost) ghost.opacity = .42 + .12 * Math.sin(t * 23 + i * 2);
+      if (rotors) {
+        fig.position.y = state === 'working' ? .4 + Math.sin(t * 3) * .03 : state === 'waiting' ? .58 + Math.sin(t * 5) * .08 : .09;
+        fig.rotation.z = state === 'working' ? Math.sin(t * 2) * .1 : 0;
+        if (state !== 'done') rotors.forEach(r => { r.rotation.y = t * 30; });
+      } else if (state === 'working') {
+        fig.position.y = .02 + Math.abs(Math.sin(t * 3)) * .03;
+        arms.forEach((a, k) => { a.rotation.x = -1.1 + Math.sin(t * 9 + k * Math.PI) * .3; });
+      } else if (state === 'waiting') {
+        arms[0].rotation.z = -2.8 + Math.sin(t * 5) * .25;
+      }
+    });
+  });
+
+  // Keyboard with glow between the keys, mouse and desk mat
+  add(box(2.4, .012, .85), mat(theme.mat), [.1, .006, 1.22]);
+  const kb = group([-.1, 0, 1.22]);
+  if (!theme.holo) add(box(1.5, .06, .5), metal, [0, .03, 0], kb);
+  const backlight = texture(256, 4, (g, w, h) => {
+    const grad = g.createLinearGradient(0, 0, w, 0);
+    for (let s = 0; s <= 4; s++) grad.addColorStop(s / 4, `hsl(${theme.hues[s % 2] * 360}, 100%, 55%)`);
+    g.fillStyle = grad; g.fillRect(0, 0, w, h);
+  });
+  backlight.wrapS = T.RepeatWrapping;
+  sheet(1.46, .46, backlight, [0, .062, 0], kb).rotation.x = -Math.PI / 2;
+  sheet(1.46, .46, texture(448, 160, g => {
+    g.fillStyle = theme.keys;
+    for (let r = 0; r < 5; r++) for (let c = 0; c < 14; c++) g.fillRect(c * 32 + 4, r * 32 + 4, 24, 24);
+  }), [0, .066, 0], kb, true, { transparent: true }).rotation.x = -Math.PI / 2;
+  animated.push(t => { backlight.offset.x = -t * .15; });
+  add(sph(.1), metal, [.95, .05, 1.25]).scale.set(.75, .5, 1.2);
+  add(box(.02, .01, .1), accent(1), [.95, .1, 1.2]);
+
+  // Mug with steam
+  const mug = group([-1.55, 0, 1.1]);
+  add(cyl(.16, .14, .3), mat(theme.mug, { roughness: .4 }), [0, .15, 0], mug);
+  add(cyl(.14, .14, .01), mat(0x3a2418), [0, .301, 0], mug);
+  add(new T.TorusGeometry(.09, .025, 8, 16), mat(theme.mug, { roughness: .4 }), [.18, .15, 0], mug);
+  for (let i = 0; i < 3; i++) {
+    const puff = new T.Mesh(sph(.05), new T.MeshBasicMaterial({ color: 0xffffff, transparent: true, depthWrite: false }));
+    mug.add(puff);
+    animated.push(t => {
+      const p = (t * .22 + i / 3) % 1;
+      puff.position.set(Math.sin(t + i * 2) * .04, .36 + p * .5, 0);
+      puff.scale.setScalar(.6 + p);
+      puff.material.opacity = .45 * (1 - p);
+    });
+  }
+
+  if (theme.plant) {
+    const plant = group([-2.95, 0, -1.05]);
+    add(cyl(.24, .17, .32), mat(theme.pot), [0, .16, 0], plant);
+    for (let i = 0; i < 7; i++) {
+      const stem = group([0, .3, 0], plant);
+      stem.rotation.set(0, i * 0.9, .25 + (i % 3) * .22);
+      add(sph(.1), mat(theme.leaf, { roughness: .7 }), [0, .32, 0], stem).scale.set(1, 3, .45);
+      animated.push(t => { stem.rotation.z = .25 + (i % 3) * .22 + Math.sin(t * .8 + i) * .02; });
+    }
+  }
+
+  if (theme.headset) {
+    const hs = group([2.95, 0, -1.15]);
+    hs.rotation.y = -.5;
+    add(cyl(.2, .22, .05), metal, [0, .025, 0], hs);
+    add(cyl(.03, .03, .95), metal, [0, .5, 0], hs);
+    add(new T.TorusGeometry(.24, .035, 8, 24, Math.PI), mat(theme.robot, { roughness: .5 }), [0, .95, 0], hs);
+    for (const side of [-1, 1]) {
+      add(cyl(.12, .12, .1), mat(theme.robot, { roughness: .5 }), [side * .24, .9, 0], hs).rotation.z = Math.PI / 2;
+      add(cyl(.07, .07, .11), accent(0), [side * .25, .9, 0], hs).rotation.z = Math.PI / 2;
+    }
+  }
+
+  if (theme.cables) {
+    const cable = (points, color) => add(new T.TubeGeometry(new T.CatmullRomCurve3(points.map(([x, z]) => new T.Vector3(x, .02, z))), 32, .02, 6), mat(color, { roughness: .6 }), [0, 0, 0]);
+    cable([[-1.5, -.9], [-1.9, -.2], [-1.2, .2], [-2.2, .9], [-3.4, 1]], 0x111111);
+    cable([[0, -.4], [.5, .05], [1.3, .1], [1.25, .7], [.7, 1.2]], 0x9a2222);
+    cable([[1.5, -.9], [1.9, -.5], [1.6, .4], [3.4, .7]], 0xc9a227);
+    cable([[-.6, -.5], [-.45, .15], [-1.4, .45], [-1.15, 1.5], [-.4, 1.68]], 0x2a5aa8);
+  }
+
+  if (theme.solder) {
+    const station = group([-2.75, 0, 1.3]);
+    add(box(.4, .2, .3), metal, [0, .1, 0], station);
+    add(sph(.03), glowing(0xffa826), [-.1, .12, .15], station);
+    add(cyl(.05, .09, .2), mat(0x8a8a80, { metalness: .6, roughness: .4 }), [.35, .1, 0], station);
+    const iron = group([.35, .15, 0], station);
+    iron.rotation.z = -.9;
+    add(cyl(.03, .03, .3), mat(0x2a5aa8), [0, .28, 0], iron);
+    add(cyl(.015, .008, .14), glowing(0xff7a2a), [0, .06, 0], iron);
+    const pcb = add(box(.5, .015, .32), mat(0x1f6a3a), [.75, .008, .15], station);
+    for (let k = 0; k < 4; k++) add(box(.05, .02, .05), glowing(k % 2 ? 0x30e07a : 0xffa826), [-.15 + k * .1, .015, (k % 2) * .1 - .05], pcb);
+  }
+
+  if (theme.lamp) {
+    const lamp = group([2.95, 0, -1.2]);
+    add(cyl(.26, .28, .06), metal, [0, .03, 0], lamp);
+    const lower = group([0, .06, 0], lamp);
+    lower.rotation.z = -.3;
+    add(cyl(.025, .025, 1.1), metal, [0, .55, 0], lower);
+    const upper = group([0, 1.1, 0], lower);
+    upper.rotation.z = 1.4;
+    add(cyl(.025, .025, .9), metal, [0, .45, 0], upper);
+    const shade = add(new T.ConeGeometry(.24, .3, 24, 1, true), mat(theme.robotTrim, { side: T.DoubleSide, roughness: .5 }), [0, .9, 0], upper);
+    shade.rotation.z = -1.1;
+    add(sph(.07), glowing(0xffd9a0), [0, -.08, 0], shade);
+    const spot = new T.SpotLight(0xffc98a, theme.lamp, 12, 1.1, .7, 1.5);
+    spot.position.set(2.3, 1.45, -1.1);
+    spot.target.position.set(.8, 0, .5);
+    scene.add(spot, spot.target);
+  }
+
+  return { scene, animated };
+}
+
+const views = [];
+if (T) {
+  for (const canvas of document.querySelectorAll('canvas[data-theme]')) {
+    let renderer;
+    try {
+      renderer = new T.WebGLRenderer({ canvas, antialias: true });
+    } catch (e) {
+      fail(canvas, 'Este navegador no pudo iniciar WebGL.');
+      continue;
+    }
+    renderer.setPixelRatio(Math.min(devicePixelRatio, 1.5));
+    renderer.shadowMap.enabled = true;
+    renderer.shadowMap.type = T.PCFSoftShadowMap;
+    renderer.toneMapping = T.ACESFilmicToneMapping;
+    renderer.toneMappingExposure = 1.1;
+    const camera = new T.PerspectiveCamera(40, 16 / 10, .1, 60);
+    const view = { renderer, camera, ...buildDesk(THEMES[canvas.dataset.theme]), hovered: false, angle: 0 };
+    canvas.addEventListener('pointerenter', () => { view.hovered = true; });
+    canvas.addEventListener('pointerleave', () => { view.hovered = false; });
+    new ResizeObserver(() => {
+      const w = canvas.clientWidth, h = canvas.clientHeight;
+      if (!w || !h) return;
+      renderer.setSize(w, h, false);
+      camera.aspect = w / h;
+      camera.updateProjectionMatrix();
+    }).observe(canvas);
+    views.push(view);
+  }
+
+  const start = performance.now();
+  const frame = now => {
+    const t = still ? 0 : (now - start) / 1000;
+    for (const v of views) {
+      v.animated.forEach(fn => fn(t));
+      const target = v.hovered ? Math.sin(now / 1800) * .35 : 0;
+      v.angle += (target - v.angle) * .05;
+      v.camera.position.set(Math.sin(v.angle) * 7.6, 3.2, Math.cos(v.angle) * 7.6);
+      v.camera.lookAt(0, .9, 0);
+      v.renderer.render(v.scene, v.camera);
+    }
+    requestAnimationFrame(frame);
+  };
+  requestAnimationFrame(frame);
+}
+
+for (const option of document.querySelectorAll('.option')) {
+  option.addEventListener('keydown', e => {
+    if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); option.click(); }
+  });
+}
+</script>
+</body>
+</html>

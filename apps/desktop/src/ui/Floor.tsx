@@ -6,9 +6,10 @@ import { DeskPrs } from './DeskPrs';
 import { DeskWaits } from './DeskWaits';
 import { IssuePicker } from './IssuePicker';
 import { MeetingRoom } from './MeetingRoom';
+import { launchHandlers, sessionApprovals } from './officeData';
 import { SessionList, type SessionActivity } from './SessionList';
 
-interface Props {
+export interface FloorProps {
   meetings: MeetingsState | null;
   prs: PrDeskState | null;
   approvals: PendingApproval[];
@@ -27,10 +28,9 @@ interface Props {
 }
 
 /** The office floor: the meeting room and your desk side by side, the agents' area below. */
-export function Floor({ meetings, prs, approvals, sessions, onDecide, agents, waits, focusedId, onSelectAgent, onSelectSession, activityOf, agentApi }: Props) {
+export function Floor({ meetings, prs, approvals, sessions, onDecide, agents, waits, focusedId, onSelectAgent, onSelectSession, activityOf, agentApi }: FloorProps) {
   const [picking, setPicking] = useState(false);
-  // an approval an agent waits on is on the desk as that wait
-  const sessionApprovals = approvals.filter((a) => !waits.some((w) => w.kind === 'approval' && w.approval.id === a.id));
+  const deskApprovals = sessionApprovals(approvals, waits);
   // a notification click must show its agent even while the picker is open
   useEffect(() => setPicking(false), [focusedId]);
   const select = (id: string) => {
@@ -38,6 +38,7 @@ export function Floor({ meetings, prs, approvals, sessions, onDecide, agents, wa
     onSelectAgent(id);
   };
   const deskPrs = prs?.prs ?? [];
+  const launch = launchHandlers(agentApi, agents, select);
   return (
     <main className="floor" aria-label="Oficina">
       <MeetingRoom state={meetings} />
@@ -45,13 +46,13 @@ export function Floor({ meetings, prs, approvals, sessions, onDecide, agents, wa
         <h2 className="floor__heading">
           <span aria-hidden="true">📥</span> Tu mesa
         </h2>
-        {sessionApprovals.length === 0 && waits.length === 0 && deskPrs.length === 0 && !prs?.error && <p className="meeting-room__note">Nada pendiente</p>}
+        {deskApprovals.length === 0 && waits.length === 0 && deskPrs.length === 0 && !prs?.error && <p className="meeting-room__note">Nada pendiente</p>}
         {waits.length > 0 && <DeskWaits waits={waits} agents={agents} answer={agentApi.answerAgentWait} onSelect={select} />}
-        <ApprovalsDrawer approvals={sessionApprovals} sessions={sessions} onDecide={onDecide} />
+        <ApprovalsDrawer approvals={deskApprovals} sessions={sessions} onDecide={onDecide} />
         <DeskPrs
           state={prs}
           agents={agents}
-          onFix={async (pr) => select((await agentApi.launchPrAgent(pr.repo, pr.number)).id)}
+          onFix={launch.onFix}
           onSelectAgent={select}
         />
       </section>
@@ -69,9 +70,9 @@ export function Floor({ meetings, prs, approvals, sessions, onDecide, agents, wa
         {picking && (
           <IssuePicker
             load={agentApi.issues}
-            activeKeys={agents.filter((a) => a.state !== 'retired').map((a) => a.key)}
-            onLaunch={async (key, note) => onSelectAgent((await agentApi.launchAgent(key, note)).id)}
-            onLaunchBrief={async (text) => onSelectAgent((await agentApi.launchBriefAgent(text)).id)}
+            activeKeys={launch.activeKeys}
+            onLaunch={launch.onLaunch}
+            onLaunchBrief={launch.onLaunchBrief}
             onClose={() => setPicking(false)}
           />
         )}
