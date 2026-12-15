@@ -12,10 +12,11 @@ export type Verdict =
       summary: string;
       /** Names the offending step or directory, so "allow this kind" covers exactly that. */
       patternKey: string;
-    };
+    }
+  | { outcome: 'deny'; message: string };
 
 const FILE_TOOLS = new Set(['Edit', 'Write', 'Read', 'MultiEdit', 'NotebookEdit']);
-const PATH_KEYS = ['file_path', 'path', 'notebook_path'];
+export const PATH_KEYS = ['file_path', 'path', 'notebook_path'];
 /** Absolute roots a command may touch without asking. */
 const SAFE_ROOTS = ['/tmp', '/private/tmp', '/dev', '/usr', '/bin', '/sbin', '/opt/homebrew'];
 /** Programs that only run the command that follows them. */
@@ -122,7 +123,7 @@ function extractSubshells(line: string): { outer: string; inner: string[] } {
 }
 
 /** Every command in the line, including those nested in subshells and `sh -c` strings, as tokens. */
-function commands(line: string, depth = 0): string[][] {
+export function commands(line: string, depth = 0): string[][] {
   if (depth > 4) return [];
   const { outer, inner } = extractSubshells(line);
   const result: string[][] = inner.flatMap((s) => commands(s, depth + 1));
@@ -139,7 +140,7 @@ function commands(line: string, depth = 0): string[][] {
 }
 
 /** Drops env assignments and wrappers so the real program is first; lowercases its name. */
-function normalize(tokens: string[]): string[] {
+export function normalize(tokens: string[]): string[] {
   let i = 0;
   while (i < tokens.length && (/^[A-Za-z_][A-Za-z0-9_]*=/.test(tokens[i]!) || WRAPPERS.has(basename(tokens[i]!).toLowerCase()))) {
     i += 1;
@@ -150,7 +151,7 @@ function normalize(tokens: string[]): string[] {
 }
 
 /** Skips git's global options (`-c k=v`, `-C dir`, `--git-dir=…`) so the subcommand comes first. */
-function gitSubcommand(tokens: string[]): { sub: string | undefined; rest: string[] } {
+export function gitSubcommand(tokens: string[]): { sub: string | undefined; rest: string[] } {
   let i = 1;
   while (i < tokens.length && tokens[i]!.startsWith('-')) {
     i += tokens[i] === '-c' || tokens[i] === '-C' ? 2 : 1;
@@ -235,7 +236,7 @@ export function destructiveSteps(command: string): DestructiveStep[] {
   return steps;
 }
 
-function isUnder(path: string, root: string): boolean {
+export function isUnder(path: string, root: string): boolean {
   const rel = relative(root, path);
   return rel === '' || (!rel.startsWith('..') && !isAbsolute(rel));
 }
@@ -249,12 +250,12 @@ function isUnder(path: string, root: string): boolean {
 const PROGRAM_LIKE = /[{}()^|\\]/;
 
 /** Resolves a token that looks like a path to an absolute one, or null when it is not a path. */
-function pathOf(token: string, cwd: string, exists: (p: string) => boolean = existsSync): string | null {
+export function pathOf(token: string, cwd: string, exists: (p: string) => boolean = existsSync, home: string = homedir()): string | null {
   let t = token;
   const eq = t.indexOf('=');
   if (t.startsWith('-') && eq !== -1) t = t.slice(eq + 1);
-  if (t === '~' || t.startsWith('~/')) t = homedir() + t.slice(1);
-  if (t.startsWith('$HOME')) t = homedir() + t.slice(5);
+  if (t === '~' || t.startsWith('~/')) t = home + t.slice(1);
+  if (t.startsWith('$HOME')) t = home + t.slice(5);
   // a real file wins over the shape of the text: a path may legitimately contain brackets
   if (PROGRAM_LIKE.test(t) && !exists(t)) return null;
   if (isAbsolute(t)) return t;

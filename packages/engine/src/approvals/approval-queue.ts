@@ -73,6 +73,7 @@ export class ApprovalQueue extends EventEmitter<QueueEvents> {
     if (this.allowAll) return Promise.resolve({ behavior: 'allow' });
     const verdict = classifyToolUse(req.toolName, req.input, req.cwd, req.blockedPath);
     if (verdict.outcome === 'allow') return Promise.resolve({ behavior: 'allow' });
+    if (verdict.outcome === 'deny') return Promise.resolve({ behavior: 'deny', message: verdict.message });
     if (this.allowed.get(req.sessionId)?.has(verdict.patternKey)) return Promise.resolve({ behavior: 'allow' });
     if (req.signal.aborted) return Promise.resolve({ behavior: 'deny', message: 'aborted' });
     const approval: PendingApproval = {

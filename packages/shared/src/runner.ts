@@ -14,7 +14,7 @@ export interface LiveEntry extends TranscriptEntry {
   notice?: string;
 }
 
-export type ApprovalReason = 'destructive-git' | 'outside-cwd' | 'blocked-path';
+export type ApprovalReason = 'destructive-git' | 'outside-cwd' | 'blocked-path' | 'cleanup';
 
 export interface PendingApproval {
   id: string;

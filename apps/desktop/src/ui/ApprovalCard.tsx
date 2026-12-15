@@ -11,6 +11,7 @@ const REASONS: Record<PendingApproval['reason'], string> = {
   'destructive-git': 'Comando de git destructivo',
   'outside-cwd': 'Toca una ruta fuera de la carpeta de la sesión',
   'blocked-path': 'Ruta bloqueada por Claude Code',
+  cleanup: 'La limpieza quiere borrar o cambiar algo',
 };
 
 /** A command longer than this is folded away: the card has to stay readable next to the chat. */
