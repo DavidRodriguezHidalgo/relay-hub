@@ -46,7 +46,7 @@ describe('SdkAgentClient', () => {
       { kind: 'updated', id: 'k1', status: 'completed', background: false, description: 'hecho' },
       { kind: 'updated', id: 'k2', status: null, background: null, description: null },
       { kind: 'ended', id: 'k1' },
-      { kind: 'background-set', ids: ['k2', 'k4'] },
+      { kind: 'background-set', ids: ['k2'] },
     ]);
   });
 
@@ -103,7 +103,7 @@ describe('SdkAgentClient', () => {
     const msgs = await collect(run.messages);
     await run.interrupt();
 
-    expect(seen!.options).toMatchObject({ resume: 'abc', cwd: '/r', permissionMode: 'acceptEdits', settingSources: ['user', 'project', 'local'] });
+    expect(seen!.options).toMatchObject({ resume: 'abc', cwd: '/r', permissionMode: 'acceptEdits', settingSources: ['user', 'project', 'local'], agentProgressSummaries: true });
     expect(typeof seen!.options!.canUseTool).toBe('function');
     expect(msgs).toEqual([
       { type: 'init', sessionId: 'abc', model: 'm' },

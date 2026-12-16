@@ -883,12 +883,12 @@ export class RelayEngine {
     this.approvals.setAllowAll(on);
   }
 
-  /** Sessions with a turn in flight, for the quit confirmation. */
-  activeSessions(): { id: string; title: string; state: SessionState }[] {
+  /** Sessions with a turn in flight or tasks running in the background, for the quit confirmation. */
+  activeSessions(): { id: string; title: string; state: SessionState; background: number }[] {
     const titles = new Map(this.listSessions().map((s) => [s.id, s.title]));
     return [...this.runners.entries()]
-      .filter(([, r]) => r.state === 'running' || r.state === 'waiting-approval')
-      .map(([id, r]) => ({ id, title: titles.get(id) ?? id, state: r.state }));
+      .map(([id, r]) => ({ id, title: titles.get(id) ?? id, state: r.state, background: r.tasks.length }))
+      .filter((s) => s.state === 'running' || s.state === 'waiting-approval' || s.background > 0);
   }
 
   /** Main-repo roots of the sessions on this machine, with how many sessions each has. */

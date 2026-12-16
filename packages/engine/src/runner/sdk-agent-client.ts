@@ -104,7 +104,7 @@ function mapTask(m: SDKMessage): TaskEvent | null {
     case 'task_notification':
       return m.ambient || m.skip_transcript ? null : { kind: 'ended', id: m.task_id };
     case 'background_tasks_changed':
-      return { kind: 'background-set', ids: m.tasks.map((t) => t.task_id) };
+      return { kind: 'background-set', ids: m.tasks.filter((t) => !t.ambient).map((t) => t.task_id) };
     default:
       return null;
   }
@@ -167,6 +167,7 @@ function runOptions(opts: AgentStartOptions): Options {
   return {
     ...base,
     permissionMode: 'acceptEdits',
+    agentProgressSummaries: true,
     settingSources: ['user', 'project', 'local'],
     ...(needsApproval
       ? {

@@ -107,6 +107,42 @@ describe('SessionRunner tasks', () => {
     expect(runner.tasks.map((t) => t.id)).toEqual(['fg', 'b2']);
   });
 
+  it('lists a task as background when the set named it before it started', async () => {
+    const { client, runner } = await started();
+    client.task({ kind: 'background-set', ids: ['k'] });
+    client.taskStarted('k', 'uno', { background: false });
+    await tick();
+    expect(runner.tasks.map((t) => [t.id, t.background])).toEqual([['k', true]]);
+  });
+
+  it('forgets the last background set when the tasks are cleared', async () => {
+    const { client, runner } = await started();
+    client.task({ kind: 'background-set', ids: ['k'] });
+    await runner.close();
+    await runner.send('again', { mode: 'steer', origin: 'user' });
+    await tick();
+    client.taskStarted('k', 'uno', { background: false });
+    await tick();
+    expect(runner.tasks.map((t) => [t.id, t.background])).toEqual([['k', false]]);
+  });
+
+  it('drops foreground tasks when the turn ends, and keeps background ones', async () => {
+    const { client, runner, lists } = await started();
+    client.taskStarted('fg');
+    client.taskStarted('bg', 'uno', { background: true });
+    await tick();
+    client.result();
+    await tick();
+    expect(runner.tasks.map((t) => t.id)).toEqual(['bg']);
+    expect(lists.at(-1)?.map((t) => t.id)).toEqual(['bg']);
+    const seen = lists.length;
+    await runner.send('more', { mode: 'steer', origin: 'user' });
+    await tick();
+    client.result();
+    await tick();
+    expect(lists).toHaveLength(seen);
+  });
+
   it('starts a new run with an empty list, telling listeners when there was something to clear', async () => {
     const { client, runner, lists } = await started();
     client.taskStarted('k1');

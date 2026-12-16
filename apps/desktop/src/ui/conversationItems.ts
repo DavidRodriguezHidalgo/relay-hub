@@ -80,6 +80,12 @@ function changeOf(name: string, input: unknown): string | null {
   return null;
 }
 
+/** What opening an action shows: a subagent's prompt then its result, an edit's change, else the tool output. */
+function detailOf(name: string, input: unknown, r: ToolResult | undefined): string {
+  if (name === 'Agent' || name === 'Task') return [str((input as Record<string, unknown> | null)?.prompt), r?.text ?? ''].filter((t) => t !== '').join('\n\n');
+  return (r?.isError ? null : changeOf(name, input)) ?? r?.text ?? '';
+}
+
 type AppNotice = { icon: string; text: string; detail?: string };
 
 // &amp; goes last so an escaped "&lt;" stays literal
@@ -220,7 +226,7 @@ export function conversationItems(entries: ViewEntry[]): ConversationItem[] {
           line: actionLine(b.name, b.input),
           result: r ? summarise(b.name, r) : null,
           isError: r?.isError ?? false,
-          detail: (r?.isError ? null : changeOf(b.name, b.input)) ?? r?.text ?? '',
+          detail: detailOf(b.name, b.input, r),
           at: e.timestamp,
         });
       }

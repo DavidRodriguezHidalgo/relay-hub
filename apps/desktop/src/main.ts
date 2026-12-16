@@ -23,6 +23,7 @@ import { createTray } from './tray';
 import { calendarAlert, trayTitle } from './calendar-status';
 import { startCrashReporting, reportingChoice, setReportingChoice } from './telemetry';
 import { withHomebrewPath } from './homebrew-path';
+import { quitLabel } from './quit-warning';
 
 // MAIN_WINDOW_VITE_DEV_SERVER_URL and MAIN_WINDOW_VITE_NAME are declared by forge.env.d.ts.
 
@@ -317,11 +318,8 @@ app.on('window-all-closed', () => {
 let quitting = false;
 let confirming = false;
 
-/** The states `activeSessions` reports, as the quit dialog says them. */
-const SESSION_STATE_LABEL: Record<string, string> = { running: 'trabajando', 'waiting-approval': 'esperando permiso' };
-
 /** Asks before quitting while sessions are mid-turn; quitting interrupts them. */
-async function confirmQuit(active: { title: string; state: string }[]): Promise<boolean> {
+async function confirmQuit(active: { title: string; state: string; background: number }[]): Promise<boolean> {
   if (active.length === 0) return true;
   const { response } = await dialog.showMessageBox({
     type: 'warning',
@@ -329,7 +327,7 @@ async function confirmQuit(active: { title: string; state: string }[]): Promise<
     defaultId: 1,
     cancelId: 1,
     message: 'Hay agentes trabajando',
-    detail: `${active.map((s) => `• ${s.title} (${SESSION_STATE_LABEL[s.state] ?? s.state})`).join('\n')}\n\nSalir los interrumpe.`,
+    detail: `${active.map((s) => `• ${s.title} (${quitLabel(s)})`).join('\n')}\n\nSalir los interrumpe.`,
   });
   return response === 0;
 }

@@ -456,7 +456,19 @@ describe('RelayEngine', () => {
     expect(engine!.activeSessions()).toEqual([]);
     await engine!.send({ sessionId: 's-basic', prompt: 'x', mode: 'steer', origin: 'user' });
     await tick();
-    expect(engine!.activeSessions()).toEqual([{ id: 's-basic', title: 'Add tests for the zero-rate case', state: 'running' }]);
+    expect(engine!.activeSessions()).toEqual([{ id: 's-basic', title: 'Add tests for the zero-rate case', state: 'running', background: 0 }]);
+  });
+
+  it('activeSessions also lists an idle session that still has background tasks', async () => {
+    const client = new FakeAgentClient();
+    await startWithBasic(client);
+    await engine!.send({ sessionId: 's-basic', prompt: 'x', mode: 'steer', origin: 'user' });
+    await tick();
+    client.taskStarted('bg', 'uno', { background: true });
+    client.taskStarted('fg');
+    client.result();
+    await tick();
+    expect(engine!.activeSessions()).toEqual([{ id: 's-basic', title: 'Add tests for the zero-rate case', state: 'idle', background: 1 }]);
   });
 
   function fakeWorktrees(roots: Record<string, string>) {

@@ -25,6 +25,14 @@ describe('conversationItems', () => {
     ]);
   });
 
+  it('opens a subagent line on the prompt it was given, then its result', () => {
+    const use = entry('assistant', [{ kind: 'tool_use', id: 't1', name: 'Agent', input: { description: 'Buscar X', prompt: 'Busca X en src' } }]);
+    const [running] = conversationItems([use]);
+    expect(running).toMatchObject({ detail: 'Busca X en src' });
+    const [done] = conversationItems([use, entry('user', [{ kind: 'tool_result', toolUseId: 't1', text: 'Está en a.ts', isError: false }])]);
+    expect(done).toMatchObject({ detail: 'Busca X en src\n\nEstá en a.ts' });
+  });
+
   it('uses the first line of an error result', () => {
     const [a] = conversationItems([
       entry('assistant', [{ kind: 'tool_use', id: 't1', name: 'Read', input: { file_path: '/a' } }]),

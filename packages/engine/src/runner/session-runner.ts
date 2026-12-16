@@ -90,6 +90,8 @@ export class SessionRunner extends EventEmitter<RunnerEvents> {
   private readonly sent: QueuedMessage[] = [];
   /** Subagents and background commands the run reports as live, by task id. */
   private readonly taskMap = new Map<string, SessionTask>();
+  /** Ids of the last background set the runtime reported. */
+  private backgroundIds = new Set<string>();
   /** Who started the turn in progress: its entries carry this origin. */
   private turnOrigin: MessageOrigin | null = null;
   /** Set while fail() tears down, so cancelled approvals do not flip the state back to running. */
@@ -186,7 +188,7 @@ export class SessionRunner extends EventEmitter<RunnerEvents> {
           kind: e.taskKind,
           description: e.description,
           subagentType: e.subagentType,
-          background: e.background,
+          background: e.background || this.backgroundIds.has(e.id),
           startedAt: new Date().toISOString(),
           toolUses: 0,
           lastTool: null,
@@ -206,6 +208,7 @@ export class SessionRunner extends EventEmitter<RunnerEvents> {
         break;
       case 'background-set': {
         const live = new Set(e.ids);
+        this.backgroundIds = live;
         for (const t of next.values()) {
           if (live.has(t.id)) next.set(t.id, { ...t, background: true });
           else if (t.background) next.delete(t.id);
@@ -219,8 +222,18 @@ export class SessionRunner extends EventEmitter<RunnerEvents> {
     this.emit('tasks', this.tasks);
   }
 
+  /** A foreground task cannot outlive its turn. */
+  private dropForegroundTasks(): void {
+    const kept = [...this.taskMap.values()].filter((t) => t.background);
+    if (kept.length === this.taskMap.size) return;
+    this.taskMap.clear();
+    for (const t of kept) this.taskMap.set(t.id, t);
+    this.emit("tasks", this.tasks);
+  }
+
   /** Forgets every task: the process that ran them is gone. */
   private clearTasks(): void {
+    this.backgroundIds = new Set();
     if (this.taskMap.size === 0) return;
     this.taskMap.clear();
     this.emit('tasks', []);
@@ -400,6 +413,7 @@ export class SessionRunner extends EventEmitter<RunnerEvents> {
    * queued turns, every earlier send was folded into this turn and is settled too.
    */
   private settleTurn(settledSendIds: string[], queuedTurns: number | null, aborted: boolean): void {
+    this.dropForegroundTasks();
     const interrupted = aborted || this.aborting !== null;
     // stopped, not answered: they are shown as lost rather than done, and never emitted as done first
     const stopped = this.aborting ? [...this.aborting] : [];
