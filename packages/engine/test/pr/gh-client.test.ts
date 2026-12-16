@@ -139,6 +139,33 @@ describe('ExecGhClient.deskPrs', () => {
     expect(calls).toHaveLength(1);
   });
 
+  it('keeps only submitted reviews by a known author, and maps an APPROVED decision', async () => {
+    const { run } = gh([mine({
+      reviewDecision: 'APPROVED',
+      latestReviews: { nodes: [
+        { author: { __typename: 'User', login: 'ana' }, state: 'APPROVED', submittedAt: '2026-12-02T10:00:00Z' },
+        { author: { __typename: 'User', login: 'bo' }, state: 'PENDING', submittedAt: null },
+        { author: null, state: 'COMMENTED', submittedAt: '2026-12-03T10:00:00Z' },
+      ] },
+    }, 'SUCCESS')]);
+    const [pr] = await new ExecGhClient(run).deskPrs('me');
+    expect(pr?.review?.decision).toBe('APPROVED');
+    expect(pr?.review?.reviews).toEqual([{ login: 'ana', state: 'APPROVED', at: '2026-12-02T10:00:00Z', bot: false }]);
+  });
+
+  it('skips a review request that has no slug or login', async () => {
+    const { run } = gh([mine({
+      reviewRequests: { nodes: [
+        { requestedReviewer: { __typename: 'Team', name: 'Core' } },
+        { requestedReviewer: { __typename: 'User', name: 'Bo' } },
+        { requestedReviewer: { __typename: 'User', login: 'cy', name: 'Cy' } },
+        { requestedReviewer: null },
+      ] },
+    }, 'SUCCESS')]);
+    const [pr] = await new ExecGhClient(run).deskPrs('me');
+    expect(pr?.review?.requests).toEqual([{ kind: 'user', login: 'cy', name: 'Cy' }]);
+  });
+
   it('reports a PR whose rollup state is ERROR', async () => {
     const { run } = gh([mine({}, 'ERROR')], [], [[lint]]);
     expect((await new ExecGhClient(run).deskPrs('me')).map((p) => [p.kind, p.failingChecks])).toEqual([['ci-failed', ['ci/lint']]]);

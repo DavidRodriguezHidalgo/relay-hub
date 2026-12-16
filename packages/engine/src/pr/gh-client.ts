@@ -75,7 +75,7 @@ type GqlPr = {
   reviewDecision?: PrReview['decision'];
   mergeable?: string;
   baseRefName?: string;
-  latestReviews?: { nodes: { author: { __typename: string; login: string } | null; state: PrReviewer['state']; submittedAt: string }[] };
+  latestReviews?: { nodes: { author: { __typename: string; login: string } | null; state: string; submittedAt: string | null }[] };
   reviewThreads?: { nodes: { isResolved: boolean }[] };
   reviewRequests?: { nodes: { requestedReviewer: { __typename: string; slug?: string; login?: string; name?: string } | null }[] };
 };
@@ -90,17 +90,23 @@ type GqlContext = {
 };
 type GqlChecks = { pullRequest: { commits: { nodes: { commit: { oid: string; statusCheckRollup: { contexts: { nodes: GqlContext[] } } | null } }[] } } | null } | null;
 
+/** A review that is still PENDING has no submittedAt and is not part of the review state. */
+const SUBMITTED_STATES: readonly string[] = ['APPROVED', 'CHANGES_REQUESTED', 'COMMENTED', 'DISMISSED'];
+
 const reviewOf = (pr: GqlPr): PrReview => ({
   decision: pr.reviewDecision ?? null,
   reviews: (pr.latestReviews?.nodes ?? [])
-    .flatMap((r) => (r.author ? [{ login: r.author.login, state: r.state, at: r.submittedAt, bot: r.author.__typename === 'Bot' }] : []))
+    .flatMap((r): PrReviewer[] =>
+      r.author && r.submittedAt && SUBMITTED_STATES.includes(r.state as PrReviewer['state'])
+        ? [{ login: r.author.login, state: r.state as PrReviewer['state'], at: r.submittedAt, bot: r.author.__typename === 'Bot' }]
+        : [])
     .sort((a, b) => b.at.localeCompare(a.at)),
   unresolvedThreads: (pr.reviewThreads?.nodes ?? []).filter((t) => !t.isResolved).length,
   conflicting: pr.mergeable === 'CONFLICTING',
   requests: (pr.reviewRequests?.nodes ?? []).flatMap((n): PrRequest[] => {
     const r = n.requestedReviewer;
-    if (r?.__typename === 'Team') return [{ kind: 'team', slug: r.slug ?? '', name: r.name ?? '' }];
-    if (r?.__typename === 'User') return [{ kind: 'user', login: r.login ?? '', name: r.name ?? '' }];
+    if (r?.__typename === 'Team' && r.slug) return [{ kind: 'team', slug: r.slug, name: r.name ?? '' }];
+    if (r?.__typename === 'User' && r.login) return [{ kind: 'user', login: r.login, name: r.name ?? '' }];
     return [];
   }),
   baseRefName: pr.baseRefName ?? '',
