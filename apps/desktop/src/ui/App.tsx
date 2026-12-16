@@ -341,6 +341,7 @@ export function App() {
           waits={waits.filter((w) => w.agentId === focused.id)}
           messages={messages.filter((m) => m.agentId === focused.id)}
           prs={prs?.prs ?? []}
+          tasks={(focused.sessionId && run.tasks[focused.sessionId]) || []}
           api={window.relay}
           onBack={() => setFocusedAgent(null)}
         />
@@ -352,6 +353,7 @@ export function App() {
           elsewhere={run.external[openSession.id]}
           activity={sessionActivity(openSession.id, run)}
           approvals={run.approvals.filter((a) => a.sessionId === openSession.id)}
+          tasks={run.tasks[openSession.id] ?? []}
           onDecide={(id, d) => void window.relay.decide(id, d)}
           api={window.relay}
           onBack={() => setOpenSessionId(null)}

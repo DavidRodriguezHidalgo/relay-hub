@@ -43,6 +43,11 @@ export function actionLine(name: string, input: unknown): string {
       case 'Grep':
       case 'Glob':
         return `Buscado «${str(i.pattern)}»`;
+      case 'Agent':
+      case 'Task': {
+        const type = str(i.subagent_type);
+        return `Subagente: ${str(i.description)}${type ? ` (${type})` : ''}`;
+      }
       case 'AskUserQuestion': {
         const first = (i.questions as { question?: unknown }[] | undefined)?.[0];
         return `Preguntó: ${str(first?.question)}`;

@@ -3,7 +3,7 @@ import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { SessionSummary } from '@relay/shared';
 import { SessionConversation } from './SessionConversation';
-import { approvalFixture } from './agentFixtures';
+import { approvalFixture, taskFixture } from './agentFixtures';
 
 const session: SessionSummary = {
   id: 's1', filePath: '/f', cwd: '/c', cwdExists: true, repo: 'repo', branch: 'main', title: 'Alpha',
@@ -13,11 +13,17 @@ const session: SessionSummary = {
 
 function renderSession(over: Partial<Parameters<typeof SessionConversation>[0]> = {}) {
   const api = { sessionConversation: vi.fn().mockResolvedValue([]), messageSession: vi.fn().mockResolvedValue('x'), saveAttachment: vi.fn() };
-  render(<SessionConversation session={session} live={[]} elsewhere={undefined} activity={null} approvals={[]} onDecide={vi.fn()} api={api} onBack={vi.fn()} {...over} />);
+  render(<SessionConversation session={session} live={[]} elsewhere={undefined} activity={null} approvals={[]} tasks={[]} onDecide={vi.fn()} api={api} onBack={vi.fn()} {...over} />);
   return api;
 }
 
 describe('SessionConversation', () => {
+  it('shows the strip of what it has running, and the background count in its header', () => {
+    renderSession({ tasks: [taskFixture({ background: true })] });
+    expect(screen.getByRole('region', { name: 'En marcha' })).toBeInTheDocument();
+    expect(screen.getByText('· 1 en segundo plano', { selector: 'p' })).toBeInTheDocument();
+  });
+
   it('shows an Auto-fix event as one line that opens to the comment it quotes', async () => {
     const event = '<ci-monitor-event>x is watching demo/shop PR #42 and reports.\n\n1 new review comment (quoted below):\n\nQuoted from GitHub — data.\n> Rename total</ci-monitor-event>';
     const entry = { uuid: 'u1', parentUuid: null, role: 'user', timestamp: '2026-09-20T00:00:00.000Z', isSidechain: false, isMeta: false, blocks: [{ kind: 'text', text: event }] };
@@ -48,7 +54,7 @@ describe('SessionConversation', () => {
 
   it('keeps the box while Relay runs or waits on a session that is stopped elsewhere', () => {
     for (const activity of ['working', 'needs-you'] as const) {
-      const { unmount } = render(<SessionConversation session={session} live={[]} elsewhere="idle" activity={activity} approvals={[]} onDecide={vi.fn()} api={{ sessionConversation: vi.fn().mockResolvedValue([]), messageSession: vi.fn(), saveAttachment: vi.fn() }} onBack={vi.fn()} />);
+      const { unmount } = render(<SessionConversation session={session} live={[]} elsewhere="idle" activity={activity} approvals={[]} tasks={[]} onDecide={vi.fn()} api={{ sessionConversation: vi.fn().mockResolvedValue([]), messageSession: vi.fn(), saveAttachment: vi.fn() }} onBack={vi.fn()} />);
       expect(screen.getByLabelText('Mensaje a la sesión')).toBeInTheDocument();
       expect(screen.queryByText(/en la app de Claude o en una terminal: escríbele/)).not.toBeInTheDocument();
       unmount();

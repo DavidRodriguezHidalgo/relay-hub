@@ -212,6 +212,11 @@ describe('conversationItems', () => {
 });
 
 describe('actionLine', () => {
+  it('names a subagent by its task and type', () => {
+    expect(actionLine('Agent', { description: 'Buscar X', prompt: 'p', subagent_type: 'Explore' })).toBe('Subagente: Buscar X (Explore)');
+    expect(actionLine('Task', { description: 'Buscar X', prompt: 'p' })).toBe('Subagente: Buscar X');
+  });
+
   it('counts no lines for an empty side of an edit', () => {
     expect(actionLine('Edit', { file_path: 'src/a.ts', old_string: '', new_string: 'x\ny' })).toBe('Editado src/a.ts · +2 −0');
   });
