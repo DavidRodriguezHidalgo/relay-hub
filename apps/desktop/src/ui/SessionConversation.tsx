@@ -1,7 +1,8 @@
-import type { ApprovalDecision, ExternalState, LiveEntry, PendingApproval, RelayApi, SessionSummary } from '@relay/shared';
+import type { ApprovalDecision, ExternalState, LiveEntry, PendingApproval, RelayApi, SessionSummary, SessionTask } from '@relay/shared';
 import { ApprovalCard } from './ApprovalCard';
 import { Compose, Item, useFollow } from './AgentConversation';
 import { SESSION_ACTIVITY, type SessionActivity } from './SessionList';
+import { RunningTasks, backgroundCount } from './RunningTasks';
 import { conversationItems } from './conversationItems';
 import { useConversation } from './useConversation';
 
@@ -14,15 +15,18 @@ interface Props {
   activity: SessionActivity | null;
   /** What this session waits on you to allow; it stays on Tu mesa too. */
   approvals: PendingApproval[];
+  /** The subagents and background commands it is running. */
+  tasks: SessionTask[];
   onDecide: (id: string, decision: ApprovalDecision) => void;
   api: Pick<RelayApi, 'sessionConversation' | 'messageSession' | 'saveAttachment'>;
   onBack: () => void;
 }
 
 /** One of your own Claude Code sessions on its own screen, read again whenever its file changes. */
-export function SessionConversation({ session, live, elsewhere, activity, approvals, onDecide, api, onBack }: Props) {
+export function SessionConversation({ session, live, elsewhere, activity, approvals, tasks, onDecide, api, onBack }: Props) {
   const { entries, error } = useConversation(api.sessionConversation, session.id, session.id, live, session.lastActivity);
   const { list, onScroll } = useFollow();
+  const background = backgroundCount(tasks);
   return (
     <section className="conversation" aria-label={`Conversación de ${session.title}`}>
       <header className="conversation__head">
@@ -35,6 +39,7 @@ export function SessionConversation({ session, live, elsewhere, activity, approv
           {session.branch && ` · ${session.branch}`}
         </p>
         {activity && <p className={`session-list__state session-list__state--${activity}`}>{SESSION_ACTIVITY[activity]}</p>}
+        {background && <p className="session-list__state">{background}</p>}
         {session.prUrl && (
           <a href={session.prUrl} target="_blank" rel="noreferrer">
             PR #{session.prNumber}
@@ -48,7 +53,7 @@ export function SessionConversation({ session, live, elsewhere, activity, approv
       )}
       <ol ref={list} className="conversation__list" onScroll={onScroll}>
         {conversationItems(entries).map((item) => (
-          <Item key={item.id} item={item} />
+          <Item key={item.id} item={item} tasks={tasks} />
         ))}
         {approvals.map((a) => (
           <li key={a.id} className="conversation__waits">
@@ -56,6 +61,7 @@ export function SessionConversation({ session, live, elsewhere, activity, approv
           </li>
         ))}
       </ol>
+      <RunningTasks tasks={tasks} />
       {!session.cwdExists ? (
         <p className="conversation__empty">Su carpeta ya no existe, así que no se le puede escribir.</p>
       ) : elsewhere === 'busy' || elsewhere === 'waiting' ? (

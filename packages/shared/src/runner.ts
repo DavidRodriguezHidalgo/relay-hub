@@ -64,6 +64,20 @@ export type ApprovalDecision =
 export type ExternalState = 'busy' | 'waiting' | 'idle';
 export type ExternalSessions = Record<string, ExternalState>;
 
+/** A subagent or background command a session is running right now. */
+export interface SessionTask {
+  id: string;
+  toolUseId: string | null;
+  kind: 'agent' | 'command' | 'other';
+  description: string;
+  subagentType: string | null;
+  background: boolean;
+  startedAt: string;
+  toolUses: number;
+  lastTool: string | null;
+  summary: string | null;
+}
+
 export type RunnerEvent =
   | { type: 'state'; sessionId: string; state: SessionState; error: string | null }
   | { type: 'entry'; sessionId: string; entry: LiveEntry }
@@ -73,6 +87,8 @@ export type RunnerEvent =
   | { type: 'question-resolved'; questionId: string }
   | { type: 'external'; external: ExternalSessions }
   | { type: 'queue'; sessionId: string; queue: QueuedMessage[] }
+  /** The running subagents and background commands of a session, whole. */
+  | { type: 'tasks'; sessionId: string; tasks: SessionTask[] }
   /** A turn ended: who started it, its last reply, and how it ended. */
   | { type: 'turn-end'; sessionId: string; origins: MessageOrigin[]; lastText: string | null; error: string | null; aborted: boolean };
 
@@ -83,4 +99,6 @@ export interface RunState {
   external: ExternalSessions;
   /** Recent instructions per session, and what became of each. */
   queue: Record<string, QueuedMessage[]>;
+  /** What each session is running in subagents and in the background. */
+  tasks: Record<string, SessionTask[]>;
 }

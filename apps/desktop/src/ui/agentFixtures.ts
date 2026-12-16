@@ -1,4 +1,4 @@
-import type { Agent, PendingApproval, PendingQuestion } from '@relay/shared';
+import type { Agent, PendingApproval, PendingQuestion, SessionTask } from '@relay/shared';
 
 /** An agent for tests; anything given replaces the default. */
 export function agentFixture(over: Partial<Agent> = {}): Agent {
@@ -18,3 +18,11 @@ export const approvalFixture: PendingApproval = {
   id: 'p1', sessionId: 's1', toolName: 'Bash', input: { command: 'git push -f' }, summary: 'git push -f', reason: 'destructive-git',
   cwd: '/code/wt/fct-1', createdAt: '2026-12-09T09:00:00.000Z',
 };
+
+/** A running subagent for tests; anything given replaces the default. */
+export function taskFixture(over: Partial<SessionTask> = {}): SessionTask {
+  return {
+    id: 't1', toolUseId: 'tu1', kind: 'agent', description: 'Buscar X', subagentType: 'Explore', background: false,
+    startedAt: '2026-12-10T10:00:00.000Z', toolUses: 3, lastTool: 'Grep', summary: null, ...over,
+  };
+}

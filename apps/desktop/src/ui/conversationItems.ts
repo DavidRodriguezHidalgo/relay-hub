@@ -43,6 +43,12 @@ export function actionLine(name: string, input: unknown): string {
       case 'Grep':
       case 'Glob':
         return `Buscado «${str(i.pattern)}»`;
+      case 'Agent':
+      case 'Task': {
+        const type = str(i.subagent_type);
+        const description = str(i.description).trim();
+        return `Subagente${description ? `: ${description}` : ''}${type ? ` (${type})` : ''}`;
+      }
       case 'AskUserQuestion': {
         const first = (i.questions as { question?: unknown }[] | undefined)?.[0];
         return `Preguntó: ${str(first?.question)}`;
@@ -73,6 +79,12 @@ function changeOf(name: string, input: unknown): string | null {
   if (name === 'Edit') return [...marked('-', str(i.old_string)), ...marked('+', str(i.new_string))].join('\n');
   if (name === 'Write') return marked('+', str(i.content)).join('\n');
   return null;
+}
+
+/** What opening an action shows: a subagent's prompt then its result, an edit's change, else the tool output. */
+function detailOf(name: string, input: unknown, r: ToolResult | undefined): string {
+  if (name === 'Agent' || name === 'Task') return [str((input as Record<string, unknown> | null)?.prompt), r?.text ?? ''].filter((t) => t !== '').join('\n\n');
+  return (r?.isError ? null : changeOf(name, input)) ?? r?.text ?? '';
 }
 
 type AppNotice = { icon: string; text: string; detail?: string };
@@ -215,7 +227,7 @@ export function conversationItems(entries: ViewEntry[]): ConversationItem[] {
           line: actionLine(b.name, b.input),
           result: r ? summarise(b.name, r) : null,
           isError: r?.isError ?? false,
-          detail: (r?.isError ? null : changeOf(b.name, b.input)) ?? r?.text ?? '',
+          detail: detailOf(b.name, b.input, r),
           at: e.timestamp,
         });
       }

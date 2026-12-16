@@ -883,12 +883,12 @@ export class RelayEngine {
     this.approvals.setAllowAll(on);
   }
 
-  /** Sessions with a turn in flight, for the quit confirmation. */
-  activeSessions(): { id: string; title: string; state: SessionState }[] {
+  /** Sessions with a turn in flight or tasks running in the background, for the quit confirmation. */
+  activeSessions(): { id: string; title: string; state: SessionState; background: number }[] {
     const titles = new Map(this.listSessions().map((s) => [s.id, s.title]));
     return [...this.runners.entries()]
-      .filter(([, r]) => r.state === 'running' || r.state === 'waiting-approval')
-      .map(([id, r]) => ({ id, title: titles.get(id) ?? id, state: r.state }));
+      .map(([id, r]) => ({ id, title: titles.get(id) ?? id, state: r.state, background: r.tasks.filter((t) => t.background).length }))
+      .filter((s) => s.state === 'running' || s.state === 'waiting-approval' || s.background > 0);
   }
 
   /** Main-repo roots of the sessions on this machine, with how many sessions each has. */
@@ -1056,6 +1056,7 @@ export class RelayEngine {
       questions: this.questions.pending(),
       external: this.external,
       queue: Object.fromEntries([...this.runners].map(([id, r]) => [id, r.queue])),
+      tasks: Object.fromEntries([...this.runners].map(([id, r]) => [id, r.tasks])),
     };
   }
 
@@ -1110,6 +1111,7 @@ export class RelayEngine {
       this.scheduleIdleClose(sessionId, state);
     });
     runner.on('entry', (entry) => this.publish({ type: 'entry', sessionId, entry }));
+    runner.on('tasks', (tasks) => this.publish({ type: 'tasks', sessionId, tasks }));
     runner.on('queue', (queue) => {
       this.publish({ type: 'queue', sessionId, queue });
       this.agentQueueChanged(sessionId, queue);
@@ -1177,6 +1179,11 @@ export class RelayEngine {
       this.idleTimers.delete(sessionId);
       const runner = this.runners.get(sessionId);
       if (!runner || (runner.state !== 'idle' && runner.state !== 'error')) return;
+      // closing would end the subagents and background commands it still lists
+      if (runner.tasks.length > 0) {
+        this.scheduleIdleClose(sessionId, 'idle');
+        return;
+      }
       this.runners.delete(sessionId);
       void runner.close();
     }, this.idleTimeoutMs);

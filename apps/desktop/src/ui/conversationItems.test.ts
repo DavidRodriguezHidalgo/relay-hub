@@ -25,6 +25,14 @@ describe('conversationItems', () => {
     ]);
   });
 
+  it('opens a subagent line on the prompt it was given, then its result', () => {
+    const use = entry('assistant', [{ kind: 'tool_use', id: 't1', name: 'Agent', input: { description: 'Buscar X', prompt: 'Busca X en src' } }]);
+    const [running] = conversationItems([use]);
+    expect(running).toMatchObject({ detail: 'Busca X en src' });
+    const [done] = conversationItems([use, entry('user', [{ kind: 'tool_result', toolUseId: 't1', text: 'Está en a.ts', isError: false }])]);
+    expect(done).toMatchObject({ detail: 'Busca X en src\n\nEstá en a.ts' });
+  });
+
   it('uses the first line of an error result', () => {
     const [a] = conversationItems([
       entry('assistant', [{ kind: 'tool_use', id: 't1', name: 'Read', input: { file_path: '/a' } }]),
@@ -212,6 +220,16 @@ describe('conversationItems', () => {
 });
 
 describe('actionLine', () => {
+  it('names a subagent by its task and type', () => {
+    expect(actionLine('Agent', { description: 'Buscar X', prompt: 'p', subagent_type: 'Explore' })).toBe('Subagente: Buscar X (Explore)');
+    expect(actionLine('Task', { description: 'Buscar X', prompt: 'p' })).toBe('Subagente: Buscar X');
+  });
+
+  it('names a subagent without a description by its type, or not at all', () => {
+    expect(actionLine('Agent', { prompt: 'p' })).toBe('Subagente');
+    expect(actionLine('Agent', { prompt: 'p', subagent_type: 'Explore' })).toBe('Subagente (Explore)');
+  });
+
   it('counts no lines for an empty side of an edit', () => {
     expect(actionLine('Edit', { file_path: 'src/a.ts', old_string: '', new_string: 'x\ny' })).toBe('Editado src/a.ts · +2 −0');
   });

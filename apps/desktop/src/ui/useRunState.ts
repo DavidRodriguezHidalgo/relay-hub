@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import type { ExternalSessions, LiveEntry, PendingApproval, PendingQuestion, QueuedMessage, RunState, RunnerEvent } from '@relay/shared';
+import type { ExternalSessions, LiveEntry, PendingApproval, PendingQuestion, QueuedMessage, RunState, RunnerEvent, SessionTask } from '@relay/shared';
 
 export interface RunView {
   states: RunState['states'];
@@ -8,11 +8,12 @@ export interface RunView {
   liveEntries: Record<string, LiveEntry[]>;
   external: ExternalSessions;
   queue: Record<string, QueuedMessage[]>;
+  tasks: Record<string, SessionTask[]>;
 }
 
 /** Mirrors the engine's run state in the renderer: initial snapshot, then events. */
 export function useRunState(): RunView {
-  const [view, setView] = useState<RunView>({ states: {}, approvals: [], questions: [], liveEntries: {}, external: {}, queue: {} });
+  const [view, setView] = useState<RunView>({ states: {}, approvals: [], questions: [], liveEntries: {}, external: {}, queue: {}, tasks: {} });
   useEffect(() => {
     // events that arrive before the snapshot are replayed on top of it, so the snapshot never undoes them
     let early: RunnerEvent[] | null = [];
@@ -20,7 +21,7 @@ export function useRunState(): RunView {
       const replay = early ?? [];
       early = null;
       setView((v) =>
-        replay.reduce(apply, { ...v, states: s.states, approvals: s.approvals, questions: s.questions ?? [], external: s.external ?? {}, queue: s.queue ?? {} }),
+        replay.reduce(apply, { ...v, states: s.states, approvals: s.approvals, questions: s.questions ?? [], external: s.external ?? {}, queue: s.queue ?? {}, tasks: s.tasks ?? {} }),
       );
     });
     return window.relay.onRunnerEvent((event: RunnerEvent) => {
@@ -59,6 +60,8 @@ function apply(v: RunView, event: RunnerEvent): RunView {
             return { ...v, external: event.external };
           case 'queue':
             return { ...v, queue: { ...v.queue, [event.sessionId]: event.queue } };
+          case 'tasks':
+            return { ...v, tasks: { ...v.tasks, [event.sessionId]: event.tasks } };
           case 'turn-end':
             return v;
         }

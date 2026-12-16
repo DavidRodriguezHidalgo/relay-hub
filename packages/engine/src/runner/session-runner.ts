@@ -7,11 +7,12 @@ import type {
   PendingApproval,
   QueuedMessage,
   SessionState,
+  SessionTask,
 } from '@relay/shared';
 import { explainApiError, REPLY_TOOL } from '@relay/shared';
 import type { ApprovalQueue } from '../approvals/approval-queue';
 import type { QuestionQueue } from '../questions/question-queue';
-import type { AgentClient, AgentInput, AgentRun } from './agent-client';
+import type { AgentClient, AgentInput, AgentRun, TaskEvent } from './agent-client';
 import { AsyncQueue } from './async-queue';
 
 export interface SessionRunnerOptions {
@@ -49,6 +50,7 @@ type RunnerEvents = {
   'session-id': [string];
   'turn-end': [TurnEnd];
   queue: [QueuedMessage[]];
+  tasks: [SessionTask[]];
 };
 
 /** How many instructions are kept; older ones are of no interest once answered. */
@@ -86,6 +88,10 @@ export class SessionRunner extends EventEmitter<RunnerEvents> {
   private aborting: Set<string> | null = null;
   /** What has been sent and what became of it, newest last. */
   private readonly sent: QueuedMessage[] = [];
+  /** Subagents and background commands the run reports as live, by task id. */
+  private readonly taskMap = new Map<string, SessionTask>();
+  /** Ids of the last background set the runtime reported. */
+  private backgroundIds = new Set<string>();
   /** Who started the turn in progress: its entries carry this origin. */
   private turnOrigin: MessageOrigin | null = null;
   /** Set while fail() tears down, so cancelled approvals do not flip the state back to running. */
@@ -163,6 +169,74 @@ export class SessionRunner extends EventEmitter<RunnerEvents> {
   /** The recent instructions and what became of each. */
   get queue(): QueuedMessage[] {
     return [...this.sent];
+  }
+
+  /** What the run has going in subagents and in the background. */
+  get tasks(): SessionTask[] {
+    return [...this.taskMap.values()];
+  }
+
+  /** Applies what the runtime said about a task; an id it never announced adds nothing. */
+  private applyTask(e: TaskEvent): void {
+    const next = new Map(this.taskMap);
+    const task = e.kind === 'background-set' ? undefined : next.get(e.id);
+    switch (e.kind) {
+      case 'started':
+        next.set(e.id, {
+          id: e.id,
+          toolUseId: e.toolUseId,
+          kind: e.taskKind,
+          description: e.description,
+          subagentType: e.subagentType,
+          background: e.background || this.backgroundIds.has(e.id),
+          startedAt: new Date().toISOString(),
+          toolUses: 0,
+          lastTool: null,
+          summary: null,
+        });
+        break;
+      case 'progress':
+        if (task) next.set(e.id, { ...task, toolUses: e.toolUses, lastTool: e.lastTool, summary: e.summary, description: e.description });
+        break;
+      case 'updated':
+        if (!task) break;
+        if (e.status === 'completed' || e.status === 'failed' || e.status === 'killed') next.delete(e.id);
+        else next.set(e.id, { ...task, background: e.background ?? task.background, description: e.description ?? task.description });
+        break;
+      case 'ended':
+        next.delete(e.id);
+        break;
+      case 'background-set': {
+        const live = new Set(e.ids);
+        this.backgroundIds = live;
+        for (const t of next.values()) {
+          if (live.has(t.id)) next.set(t.id, { ...t, background: true });
+          else if (t.background) next.delete(t.id);
+        }
+        break;
+      }
+    }
+    if (JSON.stringify([...next.values()]) === JSON.stringify(this.tasks)) return;
+    this.taskMap.clear();
+    for (const [id, t] of next) this.taskMap.set(id, t);
+    this.emit('tasks', this.tasks);
+  }
+
+  /** A foreground task cannot outlive its turn. */
+  private dropForegroundTasks(): void {
+    const kept = [...this.taskMap.values()].filter((t) => t.background);
+    if (kept.length === this.taskMap.size) return;
+    this.taskMap.clear();
+    for (const t of kept) this.taskMap.set(t.id, t);
+    this.emit('tasks', this.tasks);
+  }
+
+  /** Forgets every task: the process that ran them is gone. */
+  private clearTasks(): void {
+    this.backgroundIds = new Set();
+    if (this.taskMap.size === 0) return;
+    this.taskMap.clear();
+    this.emit('tasks', []);
   }
 
   /** Marks everything still unanswered, since those instructions were lost. */
@@ -244,10 +318,12 @@ export class SessionRunner extends EventEmitter<RunnerEvents> {
     if (this.consuming) await bounded(this.consuming);
     this.run = null;
     this.input = null;
+    this.clearTasks();
   }
 
   private startRun(): void {
     this._error = null;
+    this.clearTasks();
     this.input = new AsyncQueue<AgentInput>();
     this.run = this.client.start({
       sessionId: this.resumeId,
@@ -262,14 +338,22 @@ export class SessionRunner extends EventEmitter<RunnerEvents> {
       needsApproval: (toolName, input) =>
         this.approvals.needsApproval({ sessionId: this.sessionId, toolName, input, cwd: this.cwd }),
     });
-    this.consuming = this.consume(this.run).catch((err: unknown) =>
-      this.fail(err instanceof Error ? err.message : String(err)),
+    const run = this.run;
+    this.consuming = this.consume(run).then(
+      // the stream ended on its own: the process that ran the tasks is gone (fail() already cleared a failed run)
+      () => {
+        if (this.run === run) this.clearTasks();
+      },
+      (err: unknown) => this.fail(err instanceof Error ? err.message : String(err)),
     );
   }
 
   private async consume(run: AgentRun): Promise<void> {
     for await (const m of run.messages) {
       switch (m.type) {
+        case 'task':
+          this.applyTask(m.event);
+          break;
         case 'assistant':
         case 'tool-results':
           // Output means a turn is in progress, whatever the last result said.
@@ -334,6 +418,7 @@ export class SessionRunner extends EventEmitter<RunnerEvents> {
    * queued turns, every earlier send was folded into this turn and is settled too.
    */
   private settleTurn(settledSendIds: string[], queuedTurns: number | null, aborted: boolean): void {
+    this.dropForegroundTasks();
     const interrupted = aborted || this.aborting !== null;
     // stopped, not answered: they are shown as lost rather than done, and never emitted as done first
     const stopped = this.aborting ? [...this.aborting] : [];
@@ -397,6 +482,7 @@ export class SessionRunner extends EventEmitter<RunnerEvents> {
     this.approvals.cancelSession(this.sessionId, reason);
     this.questions.cancelSession(this.sessionId, reason);
     this.failing = false;
+    this.clearTasks();
     this.input?.end();
     this.run = null;
     this.input = null;

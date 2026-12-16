@@ -287,6 +287,23 @@ describe('RelayEngine', () => {
     ).rejects.toBeInstanceOf(SessionBusyError);
   });
 
+  it('keeps an idle runner while it has tasks listed, and closes it once they end', async () => {
+    const client = new FakeAgentClient();
+    await startWithBasic(client, undefined, { idleTimeoutMs: 30 });
+    await engine!.send({ sessionId: 's-basic', prompt: 'a', mode: 'steer', origin: 'user' });
+    await tick();
+    client.taskStarted('k1', 'servidor', { taskKind: 'command', background: true });
+    client.result();
+    await tick();
+    await new Promise((r) => setTimeout(r, 80));
+    expect(engine!.runState().states['s-basic']?.state).toBe('idle');
+    expect(engine!.runState().tasks['s-basic']).toHaveLength(1);
+    client.task({ kind: 'ended', id: 'k1' });
+    await tick();
+    await new Promise((r) => setTimeout(r, 80));
+    expect(engine!.runState().states['s-basic']).toBeUndefined();
+  });
+
   it('closes an idle runner after the idle timeout and drops its state', async () => {
     const client = new FakeAgentClient();
     await startWithBasic(client, undefined, { idleTimeoutMs: 30 });
@@ -439,7 +456,19 @@ describe('RelayEngine', () => {
     expect(engine!.activeSessions()).toEqual([]);
     await engine!.send({ sessionId: 's-basic', prompt: 'x', mode: 'steer', origin: 'user' });
     await tick();
-    expect(engine!.activeSessions()).toEqual([{ id: 's-basic', title: 'Add tests for the zero-rate case', state: 'running' }]);
+    expect(engine!.activeSessions()).toEqual([{ id: 's-basic', title: 'Add tests for the zero-rate case', state: 'running', background: 0 }]);
+  });
+
+  it('activeSessions also lists an idle session that still has background tasks', async () => {
+    const client = new FakeAgentClient();
+    await startWithBasic(client);
+    await engine!.send({ sessionId: 's-basic', prompt: 'x', mode: 'steer', origin: 'user' });
+    await tick();
+    client.taskStarted('bg', 'uno', { background: true });
+    client.taskStarted('fg');
+    client.result();
+    await tick();
+    expect(engine!.activeSessions()).toEqual([{ id: 's-basic', title: 'Add tests for the zero-rate case', state: 'idle', background: 1 }]);
   });
 
   function fakeWorktrees(roots: Record<string, string>) {
@@ -957,6 +986,20 @@ describe('RelayEngine', () => {
     await startWithBasic(new FakeAgentClient());
     expect(await engine!.checkForUpdate()).toMatchObject({ newer: false, error: expect.stringContaining('releases') });
   });
+  it('publishes a session\'s running tasks and keeps them for a window opened later', async () => {
+    const client = new FakeAgentClient();
+    await startWithBasic(client);
+    const seen: RunnerEvent[] = [];
+    engine!.onEvent((e) => seen.push(e));
+    await engine!.send({ sessionId: 's-basic', prompt: 'hi', mode: 'steer', origin: 'user' });
+    await tick();
+    expect(engine!.runState().tasks['s-basic']).toEqual([]);
+    client.taskStarted('k1');
+    await tick();
+    expect(engine!.runState().tasks['s-basic']).toMatchObject([{ id: 'k1', description: 'revisar' }]);
+    expect(seen).toContainEqual({ type: 'tasks', sessionId: 's-basic', tasks: expect.arrayContaining([expect.objectContaining({ id: 'k1' })]) });
+  });
+
   it('reports what was sent to a session and what became of it', async () => {
     const client = new FakeAgentClient();
     await startWithBasic(client);

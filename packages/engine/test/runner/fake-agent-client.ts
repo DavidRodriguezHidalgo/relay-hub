@@ -1,6 +1,6 @@
 import type { Invocable, ModelChoice } from '@relay/shared';
 import { AsyncQueue } from '../../src/runner/async-queue';
-import type { AgentCapabilities, AgentClient, AgentInput, AgentMessage, AgentRun, AgentStartOptions } from '../../src/runner/agent-client';
+import type { AgentCapabilities, AgentClient, AgentInput, AgentMessage, AgentRun, AgentStartOptions, TaskEvent } from '../../src/runner/agent-client';
 
 /**
  * A hand-driven agent that behaves like the SDK where it matters for state:
@@ -88,6 +88,16 @@ export class FakeAgentClient implements AgentClient {
     this.out.push({
       type: 'tool-results', uuid: `r-${uuid}`, timestamp: '2026-09-23T00:00:00.000Z', blocks: [{ kind: 'tool_result', toolUseId: `t-${uuid}`, text: isError ? 'fallo' : 'ok', isError }], sendId: null, sidechain: false,
     });
+  }
+
+  /** The runtime reporting on a subagent or background command. */
+  task(event: TaskEvent) {
+    this.out.push({ type: 'task', event });
+  }
+
+  /** A subagent starting, in the foreground unless said otherwise. */
+  taskStarted(id: string, description = 'revisar', over: Partial<Extract<TaskEvent, { kind: 'started' }>> = {}) {
+    this.task({ kind: 'started', id, toolUseId: `tu-${id}`, taskKind: 'agent', description, subagentType: 'Explore', background: false, ...over });
   }
 
   /** Claude Code reporting that the request failed, in place of a reply. */

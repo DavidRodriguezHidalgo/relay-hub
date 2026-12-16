@@ -1,9 +1,10 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
-import { attachmentExtension, type Agent, type AgentMessage, type AgentWait, type DeskPr, type LiveEntry, type RelayApi } from '@relay/shared';
+import { attachmentExtension, type Agent, type AgentMessage, type AgentWait, type DeskPr, type LiveEntry, type RelayApi, type SessionTask } from '@relay/shared';
 import { AGENT_STATE, RESUME_STATES, RETIRE_STATES, agentCiFailed, deleteFolderQuestion } from './agentStates';
 import { conversationItems, type ConversationItem } from './conversationItems';
 import { Markdown } from './Markdown';
 import { DeskWaits } from './DeskWaits';
+import { RunningTasks, backgroundCount, taskProgress } from './RunningTasks';
 import { useConversation } from './useConversation';
 
 type Api = Pick<
@@ -19,6 +20,8 @@ interface Props {
   messages: AgentMessage[];
   /** The PRs on your desk. */
   prs: DeskPr[];
+  /** The subagents and background commands its session is running. */
+  tasks: SessionTask[];
   api: Api;
   onBack: () => void;
 }
@@ -47,9 +50,10 @@ function useAct() {
 }
 
 /** One agent's whole conversation on its own screen: what it said and did, what you wrote, and what it waits on. */
-export function AgentConversation({ agent, live, waits, messages, prs, api, onBack }: Props) {
+export function AgentConversation({ agent, live, waits, messages, prs, tasks, api, onBack }: Props) {
   const { busy, error, act } = useAct();
   const { state, cwd } = agent;
+  const background = backgroundCount(tasks);
   const mine = waits.filter((w) => w.agentId === agent.id);
   // an agent waiting on you resumes when you answer; one without a session cannot be resumed
   const resumable = RESUME_STATES.includes(state) && agent.sessionId !== null && mine.length === 0;
@@ -63,6 +67,7 @@ export function AgentConversation({ agent, live, waits, messages, prs, api, onBa
           {agent.key} · {agent.title}
         </p>
         <p className="floor__seat-state">{AGENT_STATE[state].label}</p>
+        {background && <p className="floor__seat-state">{background}</p>}
         {agent.pr && (
           <a href={agent.pr.url} target="_blank" rel="noreferrer">
             PR #{agent.pr.number}
@@ -104,7 +109,7 @@ export function AgentConversation({ agent, live, waits, messages, prs, api, onBa
       ) : agent.sessionId === null ? (
         <p className="conversation__empty">Este agente no llegó a tener sesión, así que no tiene conversación.</p>
       ) : (
-        <Session agent={agent} sessionId={agent.sessionId} live={live} waits={mine} messages={messages} api={api} />
+        <Session agent={agent} sessionId={agent.sessionId} live={live} waits={mine} messages={messages} tasks={tasks} api={api} />
       )}
     </section>
   );
@@ -144,10 +149,11 @@ interface SessionProps {
   live: LiveEntry[];
   waits: AgentWait[];
   messages: AgentMessage[];
+  tasks: SessionTask[];
   api: Api;
 }
 
-function Session({ agent, sessionId, live, waits, messages, api }: SessionProps) {
+function Session({ agent, sessionId, live, waits, messages, tasks, api }: SessionProps) {
   const { entries, error } = useConversation(api.agentConversation, agent.id, sessionId, live, agent.state);
   const rows = rowsOf(conversationItems(entries), messages.filter((m) => m.agentId === agent.id));
   const retired = agent.state === 'retired';
@@ -171,7 +177,7 @@ function Session({ agent, sessionId, live, waits, messages, api }: SessionProps)
               <Mark message={r.message} retired={retired} resend={api.resendAgentMessage} />
             </li>
           ) : (
-            <Item key={r.item.id} item={r.item} live={n === liveReply && (agent.state === 'needs-you' || agent.state === 'done')} answer={answer}>
+            <Item key={r.item.id} item={r.item} tasks={tasks} live={n === liveReply && (agent.state === 'needs-you' || agent.state === 'done')} answer={answer}>
               {r.held && <Mark message={r.held} retired={retired} resend={api.resendAgentMessage} />}
             </Item>
           ),
@@ -182,6 +188,7 @@ function Session({ agent, sessionId, live, waits, messages, api }: SessionProps)
           </li>
         )}
       </ol>
+      <RunningTasks tasks={tasks} />
       {!retired && <Compose label="Mensaje al agente" placeholder="Escribe al agente…" send={(text) => api.messageAgent(agent.id, text)} attach={api.saveAttachment} />}
     </>
   );
@@ -228,12 +235,14 @@ interface ItemProps {
   live?: boolean;
   /** Sends the label of a reply button as your next message. */
   answer?: (label: string) => Promise<unknown>;
+  /** What the session has running; a subagent's line shows its progress. */
+  tasks?: SessionTask[];
 }
 
-export function Item({ item, children, live = false, answer }: ItemProps) {
+export function Item({ item, children, live = false, answer, tasks = [] }: ItemProps) {
   if (item.kind === 'notice') return <Notice item={item} />;
   if (item.kind === 'reply') return answer ? <Reply item={item} live={live} answer={answer} /> : <Reply item={item} live={false} answer={noAnswer} />;
-  if (item.kind === 'action') return <Action item={item} />;
+  if (item.kind === 'action') return <Action item={item} task={tasks.find((t) => t.toolUseId === item.id)} />;
   return (
     <li className={`conversation__text conversation__text--${item.role}`}>
       {item.role === 'assistant' ? <Markdown text={item.text} /> : <p className="conversation__body whitespace-pre-wrap">{item.text}</p>}
@@ -331,12 +340,12 @@ function Notice({ item }: { item: Extract<ConversationItem, { kind: 'notice' }> 
 }
 
 /** A tool call as one line; its full output mounts only while the line is open. */
-function Action({ item }: { item: Extract<ConversationItem, { kind: 'action' }> }) {
+function Action({ item, task }: { item: Extract<ConversationItem, { kind: 'action' }>; task: SessionTask | undefined }) {
   const [open, setOpen] = useState(false);
   return (
     <li className={`conversation__action${item.isError ? ' conversation__action--error' : ''}`}>
       <details onToggle={(e) => setOpen(e.currentTarget.open)}>
-        <summary>{item.result ? `${item.line} · ${item.result}` : item.line}</summary>
+        <summary>{[item.line, task && taskProgress(task), item.result].filter(Boolean).join(' · ')}</summary>
         {open && <pre className="conversation__detail">{item.detail}</pre>}
       </details>
     </li>

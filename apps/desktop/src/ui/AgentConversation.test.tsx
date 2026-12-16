@@ -4,7 +4,7 @@ import userEvent from '@testing-library/user-event';
 import type { AgentMessage, AgentWait, LiveEntry, TranscriptEntry } from '@relay/shared';
 import { REPLY_TOOL } from '@relay/shared';
 import { AgentConversation } from './AgentConversation';
-import { agentFixture, approvalFixture, questionFixture } from './agentFixtures';
+import { agentFixture, approvalFixture, questionFixture, taskFixture } from './agentFixtures';
 
 const api = (file: TranscriptEntry[] = []) => ({
   agentConversation: vi.fn().mockResolvedValue(file),
@@ -27,7 +27,7 @@ const message = (over: Partial<AgentMessage>): AgentMessage => ({
 
 type Props = Parameters<typeof AgentConversation>[0];
 const setup = (over: Partial<Props> = {}) => {
-  const props: Props = { agent: agentFixture(), live: [], waits: [], messages: [], prs: [], api: api(), onBack: vi.fn(), ...over };
+  const props: Props = { agent: agentFixture(), live: [], waits: [], messages: [], prs: [], tasks: [], api: api(), onBack: vi.fn(), ...over };
   const view = render(<AgentConversation {...props} />);
   return { ...view, props, rerender: (more: Partial<Props>) => view.rerender(<AgentConversation {...props} {...more} />) };
 };
@@ -566,5 +566,30 @@ describe('Compose', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent('sin red');
     expect(box()).toHaveValue('hola');
     expect(screen.getByText('captura.png')).toBeInTheDocument();
+  });
+});
+
+describe('AgentConversation activity', () => {
+  const subagentCall: TranscriptEntry = {
+    uuid: 'a1', isSidechain: false, isMeta: false, role: 'assistant', timestamp: '2026-12-10T10:00:00.000Z',
+    blocks: [{ kind: 'tool_use', id: 'tu1', name: 'Agent', input: { description: 'Buscar X', prompt: 'p', subagent_type: 'Explore' } }],
+  };
+
+  it('shows the progress of a subagent after its line', async () => {
+    setup({ api: api([subagentCall]), tasks: [taskFixture({ toolUses: 4, lastTool: 'Read', summary: 'Mirando' })] });
+    expect(await screen.findByText('Subagente: Buscar X (Explore) · 4 acciones · Read · Mirando')).toBeInTheDocument();
+  });
+
+  it('shows the strip above the box and how many tasks run in the background', async () => {
+    setup({ tasks: [taskFixture(), taskFixture({ id: 't2', background: true })] });
+    expect(await screen.findByRole('region', { name: 'En marcha' })).toBeInTheDocument();
+    expect(screen.getByText(/· 1 en segundo plano/, { selector: 'p' })).toBeInTheDocument();
+  });
+
+  it('shows neither with no tasks', async () => {
+    setup();
+    await screen.findByLabelText('Mensaje al agente');
+    expect(screen.queryByText('En marcha')).not.toBeInTheDocument();
+    expect(screen.queryByText(/en segundo plano/)).not.toBeInTheDocument();
   });
 });

@@ -240,6 +240,15 @@
   .conversation__action { @apply font-mono text-[12px] text-muted; }
   .conversation__action summary { @apply cursor-pointer truncate hover:text-fg; }
   .conversation__action--error summary { @apply text-danger; }
+  .running-tasks { @apply mx-4 mb-2 shrink-0 rounded-lg border border-line bg-surface px-3 py-2 text-[12px] text-muted; }
+  .running-tasks__title { @apply m-0 mb-1 text-[11px] font-semibold uppercase tracking-wide; }
+  .running-tasks__list { @apply m-0 flex list-none flex-col gap-0.5 p-0; }
+  .running-tasks__row { @apply flex items-baseline gap-2; }
+  .running-tasks__icon { @apply shrink-0; }
+  .running-tasks__name { @apply min-w-0 shrink truncate text-fg; }
+  .running-tasks__tag { @apply shrink-0 rounded-full border border-line px-1.5 text-[11px]; }
+  .running-tasks__progress { @apply min-w-0 flex-1 truncate; }
+  .running-tasks__time { @apply shrink-0 font-mono; }
   .conversation__detail { @apply m-0 mt-1 max-h-96 overflow-auto rounded-md border border-line bg-surface p-2 whitespace-pre-wrap [overflow-wrap:anywhere] text-fg; }
   .conversation__waits { @apply w-full; }
   .conversation__compose { @apply flex shrink-0 flex-wrap items-end gap-2 border-t border-line px-4 py-2; }
