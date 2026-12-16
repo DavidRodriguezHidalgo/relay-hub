@@ -224,7 +224,7 @@ interface ItemProps {
 
 export function Item({ item, children, live = false, answer }: ItemProps) {
   if (item.kind === 'notice') return <Notice item={item} />;
-  if (item.kind === 'reply') return <Reply item={item} live={live && answer !== undefined} answer={answer ?? (() => Promise.resolve())} />;
+  if (item.kind === 'reply') return answer ? <Reply item={item} live={live} answer={answer} /> : <Reply item={item} live={false} answer={noAnswer} />;
   if (item.kind === 'action') return <Action item={item} />;
   return (
     <li className={`conversation__text conversation__text--${item.role}`}>
@@ -234,18 +234,30 @@ export function Item({ item, children, live = false, answer }: ItemProps) {
   );
 }
 
+const noAnswer = () => Promise.resolve();
+
+/** Whether a key press happens where you are writing: a field, or an editable area with text in it. */
+const typingIn = (t: EventTarget | null) =>
+  t instanceof HTMLTextAreaElement || t instanceof HTMLInputElement
+    ? t.value !== ''
+    : t instanceof HTMLElement && t.isContentEditable && (t.textContent ?? '').trim() !== '';
+
 /** How the Claude app's reply box reads: ⌘↵ presses the first button while the box is live. */
 function Reply({ item, live, answer }: { item: Extract<ConversationItem, { kind: 'reply' }>; live: boolean; answer: (label: string) => Promise<unknown> }) {
   const [sent, setSent] = useState(false);
   const { error, act } = useAct();
   const open = live && !sent;
   const first = item.answers[0];
+  const pressed = useRef(false);
   const press = (label: string) => {
+    if (pressed.current) return;
+    pressed.current = true;
     setSent(true);
     void act(async () => {
       try {
         await answer(label);
       } catch (e) {
+        pressed.current = false;
         setSent(false);
         throw e;
       }
@@ -254,7 +266,7 @@ function Reply({ item, live, answer }: { item: Extract<ConversationItem, { kind:
   useEffect(() => {
     if (!open || first === undefined) return;
     const onKey = (e: KeyboardEvent) => {
-      if (e.metaKey && e.key === 'Enter') press(first);
+      if (e.metaKey && e.key === 'Enter' && !e.repeat && !e.isComposing && !e.defaultPrevented && !typingIn(e.target)) press(first);
     };
     document.addEventListener('keydown', onKey);
     return () => document.removeEventListener('keydown', onKey);
@@ -267,7 +279,7 @@ function Reply({ item, live, answer }: { item: Extract<ConversationItem, { kind:
         {live && item.answers.length > 0 && (
           <div className="reply__answers">
             {item.answers.map((label, n) => (
-              <button key={label} type="button" className={n === 0 ? 'btn-primary' : undefined} disabled={sent} onClick={() => press(label)}>
+              <button key={n} type="button" className={n === 0 ? 'btn-primary' : undefined} disabled={sent} onClick={() => press(label)}>
                 {label}
                 {n === 0 && <kbd className="reply__hint" aria-hidden="true">⌘↵</kbd>}
               </button>

@@ -237,7 +237,6 @@
   .reply__question { @apply my-2 text-fg; }
   .reply__answers { @apply mt-3 flex flex-wrap justify-end gap-2; }
   .reply__hint { @apply ml-2 font-mono text-[11px] font-normal; }
-
   .conversation__action { @apply font-mono text-[12px] text-muted; }
   .conversation__action summary { @apply cursor-pointer truncate hover:text-fg; }
   .conversation__action--error summary { @apply text-danger; }

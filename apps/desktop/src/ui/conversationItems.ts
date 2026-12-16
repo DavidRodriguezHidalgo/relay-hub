@@ -10,6 +10,7 @@ export type ConversationItem =
   | { kind: 'notice'; id: string; text: string; at: string; icon?: string; detail?: string };
 
 const LINE_MAX = 120;
+const MAX_ANSWERS = 3;
 
 const textOf = (e: TranscriptEntry): string =>
   e.blocks.flatMap((b) => (b.kind === 'text' ? [b.text] : [])).join('\n');
@@ -203,7 +204,7 @@ export function conversationItems(entries: ViewEntry[]): ConversationItem[] {
         if (rest.trim()) items.push({ kind: 'text', id, role: e.role, text: notices.length > 0 ? rest : b.text, at: e.timestamp });
       } else if (b.kind === 'tool_use' && b.name === REPLY_TOOL) {
         const i = (b.input ?? {}) as Record<string, unknown>;
-        const answers = Array.isArray(i.answers) ? i.answers.filter((a): a is string => typeof a === 'string') : [];
+        const answers = Array.isArray(i.answers) ? i.answers.filter((a): a is string => typeof a === 'string' && a !== '').slice(0, MAX_ANSWERS) : [];
         items.push({ kind: 'reply', id: b.id, recap: str(i.recap), question: str(i.question) || null, answers, at: e.timestamp });
       } else if (b.kind === 'tool_use') {
         const r = results.get(b.id);

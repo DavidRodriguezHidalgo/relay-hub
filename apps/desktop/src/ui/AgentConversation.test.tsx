@@ -332,4 +332,41 @@ describe('AgentConversation reply box', () => {
     fireEvent.keyDown(document.body, { key: 'Enter', metaKey: true });
     expect(a.messageAgent).not.toHaveBeenCalled();
   });
+
+  it('does not send on ⌘↵ typed in the compose box holding text', async () => {
+    const a = api([replyEntry('e1', 'r1', 'Hecho')]);
+    setup({ agent: agentFixture({ state: 'needs-you' }), api: a });
+    await screen.findByRole('button', { name: 'B' });
+    const box = screen.getByRole('textbox', { name: 'Mensaje al agente' });
+    await userEvent.type(box, 'hola');
+    fireEvent.keyDown(box, { key: 'Enter', metaKey: true });
+    expect(a.messageAgent).not.toHaveBeenCalled();
+  });
+
+  it('still sends on ⌘↵ in an empty compose box', async () => {
+    const a = api([replyEntry('e1', 'r1', 'Hecho')]);
+    setup({ agent: agentFixture({ state: 'needs-you' }), api: a });
+    await screen.findByRole('button', { name: 'B' });
+    fireEvent.keyDown(screen.getByRole('textbox', { name: 'Mensaje al agente' }), { key: 'Enter', metaKey: true });
+    expect(a.messageAgent).toHaveBeenCalledWith('ag1', 'A');
+  });
+
+  it('ignores a held-down ⌘↵', async () => {
+    const a = api([replyEntry('e1', 'r1', 'Hecho')]);
+    setup({ agent: agentFixture({ state: 'needs-you' }), api: a });
+    await screen.findByRole('button', { name: 'B' });
+    fireEvent.keyDown(document.body, { key: 'Enter', metaKey: true, repeat: true });
+    expect(a.messageAgent).not.toHaveBeenCalled();
+  });
+
+  it('re-enables the buttons and shows why when the send fails', async () => {
+    const a = api([replyEntry('e1', 'r1', 'Hecho')]);
+    a.messageAgent.mockRejectedValueOnce(new Error('sin red'));
+    setup({ agent: agentFixture({ state: 'needs-you' }), api: a });
+    fireEvent.click(await screen.findByRole('button', { name: /^A/ }));
+    expect(await screen.findByText('sin red')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'B' })).toBeEnabled();
+    fireEvent.click(screen.getByRole('button', { name: 'B' }));
+    expect(a.messageAgent).toHaveBeenLastCalledWith('ag1', 'B');
+  });
 });

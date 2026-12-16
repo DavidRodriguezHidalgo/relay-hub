@@ -266,4 +266,8 @@ describe('conversationItems reply', () => {
   it('keeps only the string answers of a malformed call', () => {
     expect(reply({ recap: 'R', answers: ['A', 3, null, 'B'] })).toEqual([expect.objectContaining({ answers: ['A', 'B'] })]);
   });
+
+  it('drops empty answers and keeps at most three', () => {
+    expect(reply({ recap: 'R', answers: ['A', '', 'B', 'C', 'D'] })).toEqual([expect.objectContaining({ answers: ['A', 'B', 'C'] })]);
+  });
 });
