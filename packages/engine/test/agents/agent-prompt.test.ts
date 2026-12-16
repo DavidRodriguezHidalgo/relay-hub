@@ -91,7 +91,7 @@ describe('autofixMessage', () => {
 
   it('names the PR, updates the branch from origin first, and gives the rules and the cap of this message', () => {
     expect(m.startsWith('Hay novedades en el PR org/repo#7')).toBe(true);
-    for (const s of ['git fetch', 'origin/feat/x', 'git pull --rebase', 'lint', 'Nunca respondas en GitHub', '3 rondas', 'AskUserQuestion']) expect(m).toContain(s);
+    for (const s of ['`git fetch origin`', '`git pull --rebase origin feat/x`', 'lint', 'Nunca respondas en GitHub', '3 rondas', 'AskUserQuestion']) expect(m).toContain(s);
   });
 });
 

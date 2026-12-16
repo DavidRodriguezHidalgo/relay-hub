@@ -36,6 +36,9 @@
   - **Conflicts:** rebase the agent's own unpushed work, or merge the base branch into the PR branch. Never force-push.
   - **The cap:** 3 rounds per message, not per agent. After the cap the agent stops and asks with AskUserQuestion, as today.
 - A trigger that was handled is never handled again, even if the agent failed or hit the cap. The handled keys survive restarts.
+- **The brake.** After 3 launches or messages in a row on a PR (`AutofixEntry.streak`, failed ones included) with no word from the user to its agent, autofix pauses on it: new triggers are neither marked handled nor acted on, and the entry's error reads «En pausa tras 3 arreglos seguidos sin que escribas al agente. Escríbele o vuelve a activar Autofix.».
+- **A failed poll** (`state.error` set) runs no autofix: it carries the PRs of the last good poll, from before the agent's latest pushes.
+- **One PR's failure** in a run (outside its launch or message) is saved as that entry's error, and the run goes on with the other PRs.
 - **The PR view and «Tu mesa»** show «Autofix» on a PR that has it on. While its agent is `starting` or `working` they show «Arreglando…», with «Ver agente».
 - No test reaches GitHub, Slack, the Keychain or a Claude account. `GhClient`, the launch and the message are injected and faked.
 - No new dependency. Never disable a lint rule. Comments state only what is true, with no narration.
@@ -45,6 +48,7 @@
 - **What switching on does.** It acts at once on what the PR has now: red CI, unresolved threads not opened by the user, and conflicts. Changes-requested reviews that already exist are only recorded as handled. A changes-requested review stays in that state until the reviewer reviews again, so it would otherwise send the agent back to comments the user may already have dealt with. Their unresolved threads still trigger.
 - **A failed launch** (a fork, a branch gone from origin, no local clone) marks those keys handled. It saves the error on the PR's autofix entry, and the PR view shows it as «Autofix: <error>». The next new trigger clears the error.
 - **Forks.** The toggle is disabled on a fork PR (`crossRepository`), with the note «PR desde un fork», because the agent cannot push to it.
+- **The brake's reset.** The streak goes back to 0, and the pause clears, when the user messages the PR's agent, answers its wait or resumes it, or switches autofix off and on. Autofix's own messages do not reset it. The next poll after acts on the PR as it is then.
 - **Switching off.** A PR with autofix on that is missing from a poll is checked with `gh.viewPr`. If it is MERGED or CLOSED, autofix is switched off and its keys are dropped. If `viewPr` fails, the entry is kept. Turning the toggle off by hand also drops the entry and its keys.
 
 ## Review Focus

@@ -94,10 +94,12 @@ export type AutofixTrigger =
   | { kind: 'thread'; id: string }
   | { kind: 'conflict'; base: string };
 
-/** A PR with autofix on; `error` is why its last launch or message failed. */
+/** A PR with autofix on; `error` is why its last launch or message failed, or why it is paused. */
 export interface AutofixEntry {
   url: string;
   repo: string;
   number: number;
   error: string | null;
+  /** Launches and messages in a row since the user last spoke to the PR's agent or switched autofix on. */
+  streak: number;
 }

@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { Agent, AutofixTrigger, DeskPr, PrReview, PrReviewer } from '@relay/shared';
-import { Autofix, autofixTriggers } from '../../src/pr/autofix';
+import { AUTOFIX_PAUSED, Autofix, autofixTriggers } from '../../src/pr/autofix';
 import { SessionStore } from '../../src/store/session-store';
 
 const URL = 'https://github.com/o/r/pull/7';
@@ -74,7 +74,7 @@ describe('Autofix', () => {
     const changed = vi.fn();
     autofix.on('changed', changed);
     await autofix.set(busy, true, 'me');
-    expect(autofix.entries()).toEqual([{ url: URL, repo: 'o/r', number: 7, error: null }]);
+    expect(autofix.entries()).toEqual([{ url: URL, repo: 'o/r', number: 7, error: null, streak: 1 }]);
     expect(launch).toHaveBeenCalledTimes(1);
     expect(launch).toHaveBeenCalledWith('o/r', 7, [{ kind: 'ci', checks: ['lint'] }, { kind: 'thread', id: 'T1' }, { kind: 'conflict', base: 'main' }]);
     expect(changed).toHaveBeenCalled();
@@ -149,7 +149,7 @@ describe('Autofix', () => {
     const second = setup(store);
     await second.autofix.run([own({ kind: 'ci-failed' })], 'me');
     expect(first.launch.mock.calls.length + second.launch.mock.calls.length).toBe(1);
-    expect(second.autofix.entries()).toEqual([{ url: URL, repo: 'o/r', number: 7, error: null }]);
+    expect(second.autofix.entries()).toEqual([{ url: URL, repo: 'o/r', number: 7, error: null, streak: 1 }]);
   });
 
   it('does not start two agents when a second poll comes during the first launch', async () => {
@@ -196,6 +196,21 @@ describe('Autofix', () => {
     expect(autofix.entries()).toHaveLength(1);
   });
 
+  it('keeps acting on the other PRs when one fails outside its launch or message', async () => {
+    const { autofix, launch, agentOnPr } = setup();
+    const other = 'https://github.com/o/r/pull/8';
+    await autofix.set(own(), true, 'me');
+    await autofix.set(own({ number: 8, url: other }), true, 'me');
+    agentOnPr.mockImplementation((_repo, number) => {
+      if (number === 7) throw new Error('store gone');
+      return null;
+    });
+    await autofix.run([own({ kind: 'ci-failed' }), own({ kind: 'ci-failed', number: 8, url: other })], 'me');
+    expect(launch).toHaveBeenCalledTimes(1);
+    expect(launch.mock.calls[0]?.[1]).toBe(8);
+    expect(autofix.entries().find((e) => e.number === 7)?.error).toBe('store gone');
+  });
+
   it('switching off drops the entry and its handled keys', async () => {
     const { autofix, store, launch } = setup();
     await autofix.set(own({ kind: 'ci-failed' }), true, 'me');
@@ -204,5 +219,67 @@ describe('Autofix', () => {
     expect(store.getMeta(`autofix.handled.${URL}`)).toBeNull();
     await autofix.run([own({ kind: 'ci-failed', headOid: 'h2' })], 'me');
     expect(launch).toHaveBeenCalledTimes(1);
+  });
+
+  describe('the brake', () => {
+    const red = (head: string) => own({ kind: 'ci-failed', headOid: head });
+    /** Switches on, then acts 3 times in a row: a launch, then a message to the done agent twice. */
+    const threeActs = async () => {
+      const ctx = setup();
+      await ctx.autofix.set(own(), true, 'me');
+      await ctx.autofix.run([red('A')], 'me');
+      ctx.agentOnPr.mockReturnValue(agentOf('done'));
+      await ctx.autofix.run([red('B')], 'me');
+      await ctx.autofix.run([red('C')], 'me');
+      return ctx;
+    };
+
+    it('pauses after 3 acts in a row: the fourth trigger is neither acted on nor marked handled', async () => {
+      const { autofix, launch, message, store } = await threeActs();
+      expect(launch).toHaveBeenCalledTimes(1);
+      expect(message).toHaveBeenCalledTimes(2);
+      expect(autofix.entries()[0]?.streak).toBe(3);
+      const changed = vi.fn();
+      autofix.on('changed', changed);
+      await autofix.run([red('D')], 'me');
+      expect(message).toHaveBeenCalledTimes(2);
+      expect(store.getMeta(`autofix.handled.${URL}`)).not.toContain('ci:D');
+      expect(autofix.entries()[0]?.error).toBe(AUTOFIX_PAUSED);
+      expect(changed).toHaveBeenCalledTimes(1);
+      await autofix.run([red('D')], 'me');
+      expect(changed).toHaveBeenCalledTimes(1);
+    });
+
+    it('acts again on the PR as it is then once the user speaks to its agent, and counts from 1', async () => {
+      const { autofix, message } = await threeActs();
+      await autofix.run([red('D')], 'me');
+      await autofix.userSpoke('O/R', 7);
+      expect(autofix.entries()[0]).toMatchObject({ streak: 0, error: null });
+      await autofix.run([red('E')], 'me');
+      expect(message).toHaveBeenCalledTimes(3);
+      expect(autofix.entries()[0]).toMatchObject({ streak: 1, error: null });
+    });
+
+    it('resets when switched off and on again', async () => {
+      const { autofix, message } = await threeActs();
+      await autofix.set(red('D'), false, 'me');
+      await autofix.set(red('D'), true, 'me');
+      expect(message).toHaveBeenCalledTimes(3);
+      expect(autofix.entries()[0]).toMatchObject({ streak: 1, error: null });
+    });
+
+    it('counts a failed launch', async () => {
+      const { autofix, launch } = setup();
+      await autofix.set(own(), true, 'me');
+      launch.mockRejectedValueOnce(new Error('No encuentro o/r en este Mac'));
+      await autofix.run([red('A')], 'me');
+      expect(autofix.entries()[0]?.streak).toBe(1);
+    });
+
+    it('reads an entry stored without a streak as 0', () => {
+      const { autofix, store } = setup();
+      store.setMeta('autofix.prs', JSON.stringify([{ url: URL, repo: 'o/r', number: 7, error: null }]));
+      expect(autofix.entries()).toEqual([{ url: URL, repo: 'o/r', number: 7, error: null, streak: 0 }]);
+    });
   });
 });

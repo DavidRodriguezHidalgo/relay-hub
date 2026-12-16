@@ -7,6 +7,9 @@ const ENTRIES_KEY = 'autofix.prs';
 const handledKey = (url: string) => `autofix.handled.${url}`;
 /** How many handled trigger keys are remembered per PR. */
 const HANDLED_LIMIT = 500;
+/** Acts in a row after which autofix pauses on a PR until the user speaks to its agent. */
+export const AUTOFIX_STREAK_LIMIT = 3;
+export const AUTOFIX_PAUSED = 'En pausa tras 3 arreglos seguidos sin que escribas al agente. Escríbele o vuelve a activar Autofix.';
 /** Agent states in which new triggers wait, unhandled, for a later poll. */
 const BUSY: Agent['state'][] = ['starting', 'working', 'needs-you'];
 
@@ -47,7 +50,7 @@ export class Autofix extends EventEmitter<{ changed: [AutofixEntry[]] }> {
   }
 
   entries(): AutofixEntry[] {
-    return this.load<AutofixEntry>(ENTRIES_KEY);
+    return this.load<AutofixEntry>(ENTRIES_KEY).map((e) => ({ ...e, streak: typeof e.streak === 'number' ? e.streak : 0 }));
   }
 
   /** On saves the entry, records the reviews already there as handled and acts on the rest; off drops the entry and its keys. */
@@ -60,7 +63,7 @@ export class Autofix extends EventEmitter<{ changed: [AutofixEntry[]] }> {
         this.changed();
         return;
       }
-      this.save([...others, { url: pr.url, repo: pr.repo, number: pr.number, error: null }]);
+      this.save([...others, { url: pr.url, repo: pr.repo, number: pr.number, error: null, streak: 0 }]);
       const reviews = autofixTriggers(pr, viewer).flatMap((t) => (t.trigger.kind === 'review' ? [t.key] : []));
       this.handle(pr.url, reviews);
       this.changed();
@@ -72,19 +75,39 @@ export class Autofix extends EventEmitter<{ changed: [AutofixEntry[]] }> {
   run(prs: DeskPr[], viewer: string): Promise<void> {
     return this.serial(async () => {
       for (const entry of this.entries()) {
-        const pr = prs.find((p) => p.url === entry.url);
-        if (pr) {
-          await this.act(pr, viewer);
-          continue;
-        }
-        const state = await this.opts.viewPr(entry.repo, entry.number).then((v) => v.state, () => null);
-        if (state === 'MERGED' || state === 'CLOSED') {
-          this.save(this.entries().filter((e) => e.url !== entry.url));
-          this.opts.store.setMeta(handledKey(entry.url), null);
-          this.changed();
+        try {
+          await this.runOne(entry, prs, viewer);
+        } catch (err) {
+          this.update(entry.url, { error: err instanceof Error ? err.message : String(err) });
         }
       }
     });
+  }
+
+  /** Resets the brake on the PR `repo#number`, if it has autofix on; repo names compare case-insensitively. */
+  userSpoke(repo: string, number: number): Promise<void> {
+    return this.serial(async () => {
+      const entry = this.entries().find((e) => e.number === number && e.repo.toLowerCase() === repo.toLowerCase());
+      if (!entry || (entry.streak === 0 && entry.error !== AUTOFIX_PAUSED)) return;
+      this.update(entry.url, { streak: 0, error: entry.error === AUTOFIX_PAUSED ? null : entry.error });
+    });
+  }
+
+  private async runOne(entry: AutofixEntry, prs: DeskPr[], viewer: string): Promise<void> {
+    const pr = prs.find((p) => p.url === entry.url);
+    if (pr) return this.act(pr, viewer);
+    const state = await this.opts.viewPr(entry.repo, entry.number).then((v) => v.state, () => null);
+    if (state === 'MERGED' || state === 'CLOSED') {
+      this.save(this.entries().filter((e) => e.url !== entry.url));
+      this.opts.store.setMeta(handledKey(entry.url), null);
+      this.changed();
+    }
+  }
+
+  /** Saves `patch` on the entry for `url` and emits `changed`. */
+  private update(url: string, patch: Partial<AutofixEntry>): void {
+    this.save(this.entries().map((e) => (e.url === url ? { ...e, ...patch } : e)));
+    this.changed();
   }
 
   private serial(fn: () => Promise<void>): Promise<void> {
@@ -101,6 +124,12 @@ export class Autofix extends EventEmitter<{ changed: [AutofixEntry[]] }> {
     const handled = new Set(this.load<string>(handledKey(pr.url)));
     const fresh = autofixTriggers(pr, viewer).filter((t) => !handled.has(t.key));
     if (fresh.length === 0) return;
+    const entry = this.entries().find((e) => e.url === pr.url);
+    const streak = entry?.streak ?? 0;
+    if (streak >= AUTOFIX_STREAK_LIMIT) {
+      if (entry?.error !== AUTOFIX_PAUSED) this.update(pr.url, { error: AUTOFIX_PAUSED });
+      return;
+    }
     this.handle(pr.url, fresh.map((t) => t.key));
     const triggers = fresh.map((t) => t.trigger);
     let error: string | null = null;
@@ -110,8 +139,7 @@ export class Autofix extends EventEmitter<{ changed: [AutofixEntry[]] }> {
     } catch (err) {
       error = err instanceof Error ? err.message : String(err);
     }
-    this.save(this.entries().map((e) => (e.url === pr.url ? { ...e, error } : e)));
-    this.changed();
+    this.update(pr.url, { error, streak: streak + 1 });
   }
 
   /** Calls every listener even when one throws, so one bad listener cannot stop a run. */

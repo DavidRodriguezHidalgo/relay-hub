@@ -253,11 +253,12 @@ export class RelayEngine {
         const agent = await this.launchPrAgent(r, n, t);
         if (agent.state === 'stuck') throw new Error(agent.failure?.message ?? 'El agente no pudo arrancar');
       },
-      message: (id, text) => this.messageAgent(id, text),
+      message: (id, text) => this.deliverToAgent(id, text),
     });
     this.prDesk.on('state', (state) => {
       const viewer = this.prDesk.viewerLogin();
-      if (viewer) this.prAutofix.run(state.prs, viewer).catch((err: unknown) => console.error('Autofix run failed', err));
+      // a failed poll carries the PRs of the last good one, from before the agent's latest pushes
+      if (viewer && !state.error) this.prAutofix.run(state.prs, viewer).catch((err: unknown) => console.error('Autofix run failed', err));
     });
     approvals.setMaxListeners(0); // every runner listens for its own approvals; they unsubscribe on close
     approvals.on('pending', (approval) => this.publish({ type: 'approval', approval }));
@@ -635,6 +636,19 @@ export class RelayEngine {
    * permission, gets it queued behind its turn; any other agent gets it now and goes back to work.
    */
   async messageAgent(agentId: string, text: string): Promise<AgentMessage> {
+    const message = await this.deliverToAgent(agentId, text);
+    this.userSpokeTo(agentId);
+    return message;
+  }
+
+  /** Resets the autofix brake on the PR of the agent the user just spoke to. */
+  private userSpokeTo(agentId: string): void {
+    const pr = this.desk.list().find((a) => a.id === agentId)?.pr;
+    if (pr) this.prAutofix.userSpoke(pr.repo, pr.number).catch((err: unknown) => console.error('Autofix reset failed', err));
+  }
+
+  /** messageAgent without resetting the autofix brake, for the messages autofix itself sends. */
+  private async deliverToAgent(agentId: string, text: string): Promise<AgentMessage> {
     const agent = this.agentOrThrow(agentId);
     if (agent.state === 'retired') throw new Error(AGENT_RETIRED_ERROR);
     if (!agent.sessionId) throw new Error(AGENT_NO_SESSION_ERROR);
@@ -684,6 +698,7 @@ export class RelayEngine {
     if (!AGENT_RESUME_STATES.includes(agent.state)) throw new Error('Solo se retoma un agente interrumpido o atascado');
     if (this.desk.waits().some((w) => w.agentId === agentId)) throw new Error('Contesta primero lo que el agente tiene pendiente');
     await this.sendToAgent(agent, AGENT_RESUME_TEXT[agent.state]!);
+    this.userSpokeTo(agentId);
   }
 
   /**
@@ -697,6 +712,7 @@ export class RelayEngine {
     const wait = this.desk.waits().find((w) => agentWaitId(w) === waitId);
     if (!wait) throw new Error('Esa espera ya no está');
     if (this.agentOrThrow(wait.agentId).state === 'retired') throw new Error(AGENT_RETIRED_ERROR);
+    this.userSpokeTo(wait.agentId);
     let text: string;
     if (wait.kind === 'question' && answer.kind === 'question') {
       if (this.questions.pending().some((q) => q.id === waitId)) return this.questions.answer(waitId, answer.answers);

@@ -143,7 +143,7 @@ describe('DeskPrs', () => {
   });
 
   it('marks a PR with autofix on', () => {
-    render(<DeskPrs state={state({ prs: [red] })} {...noop} autofix={[{ url: red.url, repo: red.repo, number: red.number, error: null }]} />);
+    render(<DeskPrs state={state({ prs: [red] })} {...noop} autofix={[{ url: red.url, repo: red.repo, number: red.number, error: null, streak: 0 }]} />);
     expect(screen.getByText('Autofix')).toBeInTheDocument();
   });
 

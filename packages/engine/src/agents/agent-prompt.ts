@@ -98,8 +98,8 @@ export function prFixPrompt(pr: FixPr & { title: string }, triggers: AutofixTrig
 export function autofixMessage(pr: FixPr, triggers: AutofixTrigger[]): string {
   return [
     `Hay novedades en el PR ${pr.repo}#${pr.number} que tienes que arreglar.`,
-    `Antes de nada, pon al día tu rama desde origin/${pr.headRefName}: \`git fetch\` y después \`git pull --rebase\` de tus`,
-    'propios commits aún sin empujar.',
+    `Antes de nada, pon al día tu rama desde origin/${pr.headRefName}: \`git fetch origin\` y después`,
+    `\`git pull --rebase origin ${pr.headRefName}\`, que deja tus propios commits aún sin empujar encima.`,
     '',
     ...fixRules(pr, triggers),
     'Las 3 rondas cuentan desde este mensaje.',

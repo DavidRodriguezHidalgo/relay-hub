@@ -16,7 +16,7 @@ const apiFixture = () => ({
   setAutofix: vi.fn<RelayApi['setAutofix']>().mockResolvedValue(undefined),
 });
 
-const entry: AutofixEntry = { url: 'https://github.com/demo/relay/pull/7', repo: 'demo/relay', number: 7, error: null };
+const entry: AutofixEntry = { url: 'https://github.com/demo/relay/pull/7', repo: 'demo/relay', number: 7, error: null, streak: 0 };
 
 describe('PrView', () => {
   beforeEach(() => {

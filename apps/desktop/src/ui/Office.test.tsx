@@ -175,7 +175,7 @@ describe('Office', () => {
 
   it('marks the PRs with autofix on and a working agent in the PRs panel', async () => {
     const working = agentFixture({ id: 'a9', key: 'DEMO-9', state: 'working', pr: { repo: red.repo, number: red.number, url: red.url } });
-    await renderDesk({ agents: [working], autofix: [{ url: red.url, repo: red.repo, number: red.number, error: null }] });
+    await renderDesk({ agents: [working], autofix: [{ url: red.url, repo: red.repo, number: red.number, error: null, streak: 0 }] });
     await userEvent.click(screen.getByRole('button', { name: /^PRs: / }));
     const panel = screen.getByRole('complementary', { name: 'PRs' });
     expect(within(panel).getByText('Autofix')).toBeInTheDocument();
