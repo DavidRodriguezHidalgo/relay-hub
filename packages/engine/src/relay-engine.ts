@@ -31,7 +31,7 @@ import { accountUsageFrom } from './usage/account-usage';
 import { describeFailure } from './failures/classify';
 import { claudeDefaultModel, claudeSettingsPath } from './models/default-model';
 import { newSessionModel as resolveNewSessionModel } from './models/new-session-model';
-import { agentOnPr, modelInEffect } from '@relay/shared';
+import { ATTACHMENT_EXTENSIONS, agentOnPr, modelInEffect } from '@relay/shared';
 
 /** A transcript written more recently than this is assumed to have another writer. */
 const BUSY_WINDOW_MS = 15_000;
@@ -81,7 +81,6 @@ const AGENT_NO_SESSION_ERROR = 'Este agente no llegó a tener sesión; retíralo
 
 /** Where images attached to a message are saved unless the engine is given another folder. */
 export const DEFAULT_ATTACHMENTS_DIR = join(tmpdir(), 'relay-attachments');
-const ATTACHMENT_EXTENSIONS = new Set(['.png', '.jpg', '.jpeg', '.gif', '.webp']);
 
 export { DEFAULT_CLEANUP_DIR };
 
@@ -560,7 +559,7 @@ export class RelayEngine {
   /** Saves an image the user attached and returns its absolute path, where agents can read it. */
   async saveAttachment(name: string, bytes: Uint8Array): Promise<string> {
     const ext = extname(name).toLowerCase();
-    if (!ATTACHMENT_EXTENSIONS.has(ext)) throw new Error(`Solo se pueden adjuntar imágenes png, jpg, jpeg, gif o webp: ${name}`);
+    if (!ATTACHMENT_EXTENSIONS.includes(ext)) throw new Error(`Solo se pueden adjuntar imágenes png, jpg, jpeg, gif o webp: ${name}`);
     await mkdir(this.attachmentsDir, { recursive: true });
     const path = join(this.attachmentsDir, `${randomUUID()}${ext}`);
     await writeFile(path, bytes);

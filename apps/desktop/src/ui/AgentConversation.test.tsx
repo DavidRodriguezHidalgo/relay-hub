@@ -404,11 +404,68 @@ describe('Compose', () => {
     expect(a.messageAgent).not.toHaveBeenCalled();
   });
 
-  it('does nothing on Enter in an empty box', async () => {
+  it('does nothing on Enter in an empty box, and adds no new line', async () => {
     const a = api();
     setup({ api: a });
     await userEvent.type(box(), '{Enter}');
     expect(a.messageAgent).not.toHaveBeenCalled();
+    expect(box()).toHaveValue('');
+  });
+
+  it('adds no new line on Enter while a send is in flight', async () => {
+    const a = api();
+    a.messageAgent.mockReturnValue(new Promise(() => undefined));
+    setup({ api: a });
+    await userEvent.type(box(), 'hola{Enter}');
+    await userEvent.type(box(), '{Enter}');
+    expect(a.messageAgent).toHaveBeenCalledTimes(1);
+    expect(box()).toHaveValue('hola');
+  });
+
+  it('keeps what you type while a send is in flight', async () => {
+    const a = api();
+    let done: () => void = () => undefined;
+    a.messageAgent.mockReturnValue(new Promise<void>((r) => (done = r)));
+    setup({ api: a });
+    await userEvent.type(box(), 'hola{Enter}');
+    await userEvent.type(box(), ' y más');
+    done();
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Enviar' })).toBeEnabled());
+    expect(box()).toHaveValue('hola y más');
+  });
+
+  it('keeps an image added while a send is in flight', async () => {
+    const a = api();
+    let done: () => void = () => undefined;
+    a.messageAgent.mockReturnValue(new Promise<void>((r) => (done = r)));
+    setup({ api: a });
+    paste([png('uno.png')]);
+    await screen.findByText('uno.png');
+    await userEvent.type(box(), 'hola{Enter}');
+    paste([png('dos.png')]);
+    await screen.findByText('dos.png');
+    done();
+    await waitFor(() => expect(screen.queryByText('uno.png')).not.toBeInTheDocument());
+    expect(screen.getByText('dos.png')).toBeInTheDocument();
+  });
+
+  it('adds no chip for an SVG', () => {
+    setup();
+    paste([new File(['<svg/>'], 'dibujo.svg', { type: 'image/svg+xml' })]);
+    expect(screen.queryByRole('button', { name: /^Quitar/ })).not.toBeInTheDocument();
+  });
+
+  it('saves each image once even when the send is retried', async () => {
+    const a = api();
+    a.messageAgent.mockRejectedValueOnce(new Error('sin red'));
+    setup({ api: a });
+    paste([png()]);
+    await screen.findByText('captura.png');
+    await userEvent.click(screen.getByRole('button', { name: 'Enviar' }));
+    await screen.findByRole('alert');
+    await userEvent.click(screen.getByRole('button', { name: 'Enviar' }));
+    await waitFor(() => expect(a.messageAgent).toHaveBeenCalledTimes(2));
+    expect(a.saveAttachment).toHaveBeenCalledTimes(1);
   });
 
   it('shows a pasted image as a chip, leaves the text alone, and removes it with ✕', async () => {

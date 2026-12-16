@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
-import type { Agent, AgentMessage, AgentWait, DeskPr, LiveEntry, RelayApi } from '@relay/shared';
+import { ATTACHMENT_EXTENSIONS, type Agent, type AgentMessage, type AgentWait, type DeskPr, type LiveEntry, type RelayApi } from '@relay/shared';
 import { AGENT_STATE, RESUME_STATES, RETIRE_STATES, agentCiFailed, deleteFolderQuestion } from './agentStates';
 import { conversationItems, type ConversationItem } from './conversationItems';
 import { Markdown } from './Markdown';
@@ -358,21 +358,34 @@ interface ComposeProps {
   attach: (name: string, bytes: Uint8Array) => Promise<string>;
 }
 
-const imagesIn = (files: FileList) => Array.from(files).filter((f) => f.type.startsWith('image/'));
+const imagesIn = (files: FileList) => Array.from(files).filter((f) => ATTACHMENT_EXTENSIONS.includes(extname(f.name)));
+const extname = (name: string) => name.slice(name.lastIndexOf('.')).toLowerCase();
 
 /** The box that writes to an agent or session: Enter sends, and pasted or dropped images ride along as file paths. */
 export function Compose({ label, placeholder, send, attach }: ComposeProps) {
   const [text, setText] = useState('');
   const [files, setFiles] = useState<File[]>([]);
   const { busy, error, act } = useAct();
+  const saved = useRef(new WeakMap<File, string>());
   const canSend = !busy && (text.trim() !== '' || files.length > 0);
-  const submit = () =>
-    act(async () => {
-      const paths = await Promise.all(files.map(async (f) => attach(f.name, new Uint8Array(await f.arrayBuffer()))));
-      await send([text.trim(), ...paths].filter(Boolean).join('\n'));
-      setText('');
-      setFiles([]);
+  const submit = () => {
+    const sentText = text;
+    const sentFiles = files;
+    return act(async () => {
+      const paths = await Promise.all(
+        sentFiles.map(async (f) => {
+          const known = saved.current.get(f);
+          if (known !== undefined) return known;
+          const path = await attach(f.name, new Uint8Array(await f.arrayBuffer()));
+          saved.current.set(f, path);
+          return path;
+        }),
+      );
+      await send([sentText.trim(), ...paths].filter(Boolean).join('\n'));
+      setText((now) => (now === sentText ? '' : now));
+      setFiles((now) => now.filter((f) => !sentFiles.includes(f)));
     });
+  };
   const take = (e: { preventDefault: () => void }, list: FileList) => {
     const images = imagesIn(list);
     if (images.length === 0) return;
@@ -412,9 +425,9 @@ export function Compose({ label, placeholder, send, attach }: ComposeProps) {
           value={text}
           onChange={(e) => setText(e.target.value)}
           onKeyDown={(e) => {
-            if (e.key !== 'Enter' || e.shiftKey || e.nativeEvent.isComposing || !canSend) return;
+            if (e.key !== 'Enter' || e.shiftKey || e.nativeEvent.isComposing || (e.metaKey && !canSend)) return;
             e.preventDefault();
-            void submit();
+            if (canSend) void submit();
           }}
           onPaste={(e) => take(e, e.clipboardData.files)}
           onDragOver={(e) => e.preventDefault()}
