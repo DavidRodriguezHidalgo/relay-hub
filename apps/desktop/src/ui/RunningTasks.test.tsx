@@ -37,4 +37,22 @@ describe('RunningTasks', () => {
     unmount();
     expect(vi.getTimerCount()).toBe(0);
   });
+
+  it('starts each row with a hidden icon for its kind', () => {
+    const { container } = render(<RunningTasks tasks={[taskFixture(), taskFixture({ id: 't2', kind: 'command' }), taskFixture({ id: 't3', kind: 'other' })]} />);
+    const icons = [...container.querySelectorAll('.running-tasks__icon')];
+    expect(icons.map((i) => i.textContent)).toEqual(['🤖', '⌨️', '⚙️']);
+    expect(icons.every((i) => i.getAttribute('aria-hidden') === 'true')).toBe(true);
+  });
+
+  it('says no actions for a task that has made none', () => {
+    render(<RunningTasks tasks={[taskFixture({ kind: 'command', toolUses: 0, lastTool: null })]} />);
+    expect(screen.getByRole('listitem')).not.toHaveTextContent('acciones');
+    expect(screen.getByRole('listitem')).not.toHaveTextContent('null');
+  });
+
+  it('shows no time for a start it cannot read', () => {
+    render(<RunningTasks tasks={[taskFixture({ startedAt: 'nope' })]} />);
+    expect(screen.getByRole('listitem')).not.toHaveTextContent('NaN');
+  });
 });

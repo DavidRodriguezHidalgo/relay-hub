@@ -244,6 +244,7 @@
   .running-tasks__title { @apply m-0 mb-1 text-[11px] font-semibold uppercase tracking-wide; }
   .running-tasks__list { @apply m-0 flex list-none flex-col gap-0.5 p-0; }
   .running-tasks__row { @apply flex items-baseline gap-2; }
+  .running-tasks__icon { @apply shrink-0; }
   .running-tasks__name { @apply min-w-0 shrink truncate text-fg; }
   .running-tasks__tag { @apply shrink-0 rounded-full border border-line px-1.5 text-[11px]; }
   .running-tasks__progress { @apply min-w-0 flex-1 truncate; }

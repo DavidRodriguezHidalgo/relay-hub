@@ -53,6 +53,7 @@ function useAct() {
 export function AgentConversation({ agent, live, waits, messages, prs, tasks, api, onBack }: Props) {
   const { busy, error, act } = useAct();
   const { state, cwd } = agent;
+  const background = backgroundCount(tasks);
   const mine = waits.filter((w) => w.agentId === agent.id);
   // an agent waiting on you resumes when you answer; one without a session cannot be resumed
   const resumable = RESUME_STATES.includes(state) && agent.sessionId !== null && mine.length === 0;
@@ -65,7 +66,8 @@ export function AgentConversation({ agent, live, waits, messages, prs, tasks, ap
         <p className="meeting-room__title">
           {agent.key} · {agent.title}
         </p>
-        <p className="floor__seat-state">{[AGENT_STATE[state].label, backgroundCount(tasks)].filter(Boolean).join(' ')}</p>
+        <p className="floor__seat-state">{AGENT_STATE[state].label}</p>
+        {background && <p className="floor__seat-state">{background}</p>}
         {agent.pr && (
           <a href={agent.pr.url} target="_blank" rel="noreferrer">
             PR #{agent.pr.number}

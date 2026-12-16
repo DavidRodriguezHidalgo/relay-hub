@@ -341,7 +341,7 @@ export function App() {
           waits={waits.filter((w) => w.agentId === focused.id)}
           messages={messages.filter((m) => m.agentId === focused.id)}
           prs={prs?.prs ?? []}
-          tasks={(focused.sessionId && run.tasks[focused.sessionId]) || []}
+          tasks={(focused.sessionId ? run.tasks[focused.sessionId] : undefined) ?? []}
           api={window.relay}
           onBack={() => setFocusedAgent(null)}
         />

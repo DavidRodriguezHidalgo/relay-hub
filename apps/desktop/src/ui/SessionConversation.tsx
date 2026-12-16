@@ -26,6 +26,7 @@ interface Props {
 export function SessionConversation({ session, live, elsewhere, activity, approvals, tasks, onDecide, api, onBack }: Props) {
   const { entries, error } = useConversation(api.sessionConversation, session.id, session.id, live, session.lastActivity);
   const { list, onScroll } = useFollow();
+  const background = backgroundCount(tasks);
   return (
     <section className="conversation" aria-label={`Conversación de ${session.title}`}>
       <header className="conversation__head">
@@ -38,7 +39,7 @@ export function SessionConversation({ session, live, elsewhere, activity, approv
           {session.branch && ` · ${session.branch}`}
         </p>
         {activity && <p className={`session-list__state session-list__state--${activity}`}>{SESSION_ACTIVITY[activity]}</p>}
-        {backgroundCount(tasks) && <p className="floor__seat-state">{backgroundCount(tasks)}</p>}
+        {background && <p className="floor__seat-state">{background}</p>}
         {session.prUrl && (
           <a href={session.prUrl} target="_blank" rel="noreferrer">
             PR #{session.prNumber}
