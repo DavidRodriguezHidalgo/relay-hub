@@ -71,11 +71,12 @@ export class SessionRunner extends EventEmitter<RunnerEvents> {
   private readonly originsById = new Map<string, MessageOrigin>();
   /** Origins settled since the last turn-end. */
   private settledOrigins: MessageOrigin[] = [];
+  /** The text of the last assistant message of the turn's main thread. */
   private lastText: string | null = null;
-  /** The last tool call of the turn's main thread. */
   /** The recap of a trailing `cerrar_turno` call: the turn's last words while no text or other tool call follows it. */
   private replyRecap: string | null = null;
-  private lastToolUse: { name: string; input: unknown } | null = null;
+  /** The last tool call of the turn's main thread, and whether its result was an error. */
+  private lastToolUse: { id: string; name: string; input: unknown; failed: boolean } | null = null;
   private input: AsyncQueue<AgentInput> | null = null;
   private run: AgentRun | null = null;
   private consuming: Promise<void> | null = null;
@@ -280,9 +281,17 @@ export class SessionRunner extends EventEmitter<RunnerEvents> {
             for (const b of m.blocks) {
               if (b.kind === 'text' && b.text.trim()) this.replyRecap = null;
               if (b.kind !== 'tool_use') continue;
-              this.lastToolUse = { name: b.name, input: b.input };
+              this.lastToolUse = { id: b.id, name: b.name, input: b.input, failed: false };
               const recap = b.name === REPLY_TOOL ? (b.input as { recap?: unknown } | null)?.recap : null;
               this.replyRecap = typeof recap === 'string' && recap.trim() !== '' ? recap : null;
+            }
+          }
+          if (m.type === 'tool-results' && !m.sidechain && this.lastToolUse) {
+            for (const b of m.blocks) {
+              if (b.kind === 'tool_result' && b.isError && b.toolUseId === this.lastToolUse.id) {
+                this.lastToolUse.failed = true;
+                if (this.lastToolUse.name === REPLY_TOOL) this.replyRecap = null;
+              }
             }
           }
           this.emit('entry', {
@@ -371,7 +380,7 @@ export class SessionRunner extends EventEmitter<RunnerEvents> {
 
   private asked(): boolean {
     const call = this.lastToolUse;
-    if (call?.name !== REPLY_TOOL) return false;
+    if (call?.name !== REPLY_TOOL || call.failed) return false;
     const question = (call.input as { question?: unknown } | null)?.question;
     return typeof question === 'string' && question.trim() !== '';
   }

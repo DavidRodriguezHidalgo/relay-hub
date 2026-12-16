@@ -259,6 +259,14 @@ describe('conversationItems reply', () => {
     ]);
   });
 
+  it('shows a cerrar_turno call whose result is an error as an action, not a reply', () => {
+    const items = conversationItems([
+      entry('assistant', [{ kind: 'tool_use', id: 'r1', name: REPLY_TOOL, input: { recap: 'R', question: '¿Q?', answers: ['A'] } }]),
+      entry('user', [{ kind: 'tool_result', toolUseId: 'r1', text: 'fallo', isError: true }]),
+    ]);
+    expect(items).toEqual([expect.objectContaining({ kind: 'action', id: 'r1', isError: true })]);
+  });
+
   it('has no question and no answers when the call gives none', () => {
     expect(reply({ recap: 'R' })).toEqual([expect.objectContaining({ kind: 'reply', question: null, answers: [] })]);
   });

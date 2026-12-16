@@ -202,7 +202,7 @@ export function conversationItems(entries: ViewEntry[]): ConversationItem[] {
         notices.forEach((note, k) => items.push({ kind: 'notice', id: `${e.uuid}:${n}${k ? `:${k}` : ''}`, ...note, at: e.timestamp }));
         const id = notices.length > 0 ? `${e.uuid}:${n}:text` : `${e.uuid}:${n}`;
         if (rest.trim()) items.push({ kind: 'text', id, role: e.role, text: notices.length > 0 ? rest : b.text, at: e.timestamp });
-      } else if (b.kind === 'tool_use' && b.name === REPLY_TOOL) {
+      } else if (b.kind === 'tool_use' && b.name === REPLY_TOOL && !results.get(b.id)?.isError) {
         const i = (b.input ?? {}) as Record<string, unknown>;
         const question = str(i.question) || null;
         const answers = question && Array.isArray(i.answers) ? i.answers.filter((a): a is string => typeof a === 'string' && a !== '').slice(0, MAX_ANSWERS) : [];

@@ -4,6 +4,13 @@ import type { TranscriptEntry } from './transcript';
 /** The file extensions of the images a message can carry, in lower case with the dot. */
 export const ATTACHMENT_EXTENSIONS: readonly string[] = ['.png', '.jpg', '.jpeg', '.gif', '.webp'];
 
+/** The lower-case extension, with its dot, of an attachable image name; null when the name has no base or is not an image. */
+export function attachmentExtension(name: string): string | null {
+  const dot = name.lastIndexOf('.');
+  const ext = name.slice(dot).toLowerCase();
+  return dot > 0 && ATTACHMENT_EXTENSIONS.includes(ext) ? ext : null;
+}
+
 /** The tool an agent calls to close its turn; the UI draws the reply box from the call. */
 export const REPLY_TOOL = 'mcp__relay__cerrar_turno';
 

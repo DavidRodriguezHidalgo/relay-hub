@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { access, mkdir, realpath, rm, stat, writeFile } from 'node:fs/promises';
-import { basename, extname, isAbsolute, join, resolve } from 'node:path';
+import { basename, isAbsolute, join, resolve } from 'node:path';
 import { existsSync, readFileSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { type ApprovalDecision, type DeskPr, type ExternalSessions, type PrDeskState, type SessionState, type DeliveryMode, type MessageOrigin, type RunnerEvent, type RunState, type SessionSummary, type TranscriptEntry, type UpdateCheck, type ModelChoice, type AccountUsage, type SessionFailure, type NewSessionModel, type RelaySettings, type MeetingReminder, type MeetingsState, type ConnectionsState, type Agent, type AgentMessage, type AgentWait, type QueuedMessage, type IssuesState, type LiveEntry } from '@relay/shared';
@@ -31,7 +31,7 @@ import { accountUsageFrom } from './usage/account-usage';
 import { describeFailure } from './failures/classify';
 import { claudeDefaultModel, claudeSettingsPath } from './models/default-model';
 import { newSessionModel as resolveNewSessionModel } from './models/new-session-model';
-import { ATTACHMENT_EXTENSIONS, agentOnPr, modelInEffect } from '@relay/shared';
+import { agentOnPr, attachmentExtension, modelInEffect } from '@relay/shared';
 
 /** A transcript written more recently than this is assumed to have another writer. */
 const BUSY_WINDOW_MS = 15_000;
@@ -558,8 +558,8 @@ export class RelayEngine {
 
   /** Saves an image the user attached and returns its absolute path, where agents can read it. */
   async saveAttachment(name: string, bytes: Uint8Array): Promise<string> {
-    const ext = extname(name).toLowerCase();
-    if (!ATTACHMENT_EXTENSIONS.includes(ext)) throw new Error(`Solo se pueden adjuntar imágenes png, jpg, jpeg, gif o webp: ${name}`);
+    const ext = attachmentExtension(name);
+    if (ext === null) throw new Error(`Solo se pueden adjuntar imágenes png, jpg, jpeg, gif o webp: ${name}`);
     await mkdir(this.attachmentsDir, { recursive: true });
     const path = join(this.attachmentsDir, `${randomUUID()}${ext}`);
     await writeFile(path, bytes);
@@ -1096,7 +1096,7 @@ export class RelayEngine {
       approvals: this.approvals,
       questions: this.questions,
       model: this.store.getMeta(modelKey(sessionId)) ?? undefined,
-      replyBox: this.desk.list().some((a) => a.sessionId === sessionId) || undefined,
+      replyBox: this.desk.bySession(sessionId) ? true : undefined,
     });
     this.wire(runner, session);
     return runner;

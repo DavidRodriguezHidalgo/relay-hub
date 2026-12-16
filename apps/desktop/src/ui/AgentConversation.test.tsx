@@ -316,6 +316,36 @@ describe('AgentConversation reply box', () => {
     expect(screen.queryByRole('button', { name: 'B' })).not.toBeInTheDocument();
   });
 
+  it('keeps the buttons when the agent writes text after the reply', async () => {
+    const result: TranscriptEntry = { uuid: 'e2', isSidechain: false, isMeta: false, role: 'user', timestamp: '2026-12-10T10:00:01.000Z', blocks: [{ kind: 'tool_result', toolUseId: 'r1', text: 'ok', isError: false }] };
+    setup({ agent: agentFixture({ state: 'needs-you' }), api: api([replyEntry('e1', 'r1', 'Hecho'), result, text('e3', 'assistant', 'Listo.', '2026-12-10T10:00:02.000Z')]) });
+    expect(await screen.findByText('Listo.')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'B' })).toBeEnabled();
+  });
+
+  it('shows no buttons for a merged agent', async () => {
+    setup({ agent: agentFixture({ state: 'merged' }), api: api([replyEntry('e1', 'r1', 'Hecho')]) });
+    expect(await screen.findByText('Hecho')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'B' })).not.toBeInTheDocument();
+  });
+
+  it('shows no buttons when a failed cerrar_turno call is the last thing', async () => {
+    const failed: TranscriptEntry = { uuid: 'e2', isSidechain: false, isMeta: false, role: 'user', timestamp: '2026-12-10T10:00:01.000Z', blocks: [{ kind: 'tool_result', toolUseId: 'r1', text: 'fallo', isError: true }] };
+    setup({ agent: agentFixture({ state: 'needs-you' }), api: api([replyEntry('e1', 'r1', 'Hecho'), failed]) });
+    expect(await screen.findByText(/mcp__relay__cerrar_turno/)).toBeInTheDocument();
+    expect(screen.queryByRole('region', { name: 'Cierre del turno' })).not.toBeInTheDocument();
+  });
+
+  it('does not press the first button on ⌘↵ in an unrelated empty field', async () => {
+    const a = api([replyEntry('e1', 'r1', 'Hecho')]);
+    setup({ agent: agentFixture({ state: 'needs-you' }), api: a });
+    await screen.findByRole('button', { name: 'B' });
+    const other = document.body.appendChild(document.createElement('input'));
+    fireEvent.keyDown(other, { key: 'Enter', metaKey: true });
+    other.remove();
+    expect(a.messageAgent).not.toHaveBeenCalled();
+  });
+
   it('shows buttons only on the last of two replies', async () => {
     setup({ agent: agentFixture({ state: 'needs-you' }), api: api([replyEntry('e1', 'r1', 'Uno', ['X', 'Y']), replyEntry('e2', 'r2', 'Dos', ['P', 'Q'])]) });
     expect(await screen.findByRole('button', { name: 'Q' })).toBeInTheDocument();
@@ -487,6 +517,13 @@ describe('Compose', () => {
   it('adds no chip for pasted text', () => {
     setup();
     paste([], 'solo texto');
+    expect(screen.queryByRole('button', { name: /^Quitar/ })).not.toBeInTheDocument();
+  });
+
+  it('prevents the default of a dropped PDF and adds no chip', () => {
+    setup();
+    const notPrevented = fireEvent.drop(box(), { dataTransfer: { files: [new File(['x'], 'a.pdf', { type: 'application/pdf' })] } });
+    expect(notPrevented).toBe(false);
     expect(screen.queryByRole('button', { name: /^Quitar/ })).not.toBeInTheDocument();
   });
 

@@ -51,4 +51,20 @@ describe('Markdown', () => {
     expect(c.querySelector('img')).toBeNull();
     expect(c).toHaveTextContent('<script>alert(1)</script>');
   });
+
+  it('never loads an image: a web one becomes a link, labelled by its alt text or its address', () => {
+    const c = html('![gráfico](https://evil.example/p.png) y ![](https://evil.example/q.png)');
+    expect(c.querySelector('img')).toBeNull();
+    const links = c.querySelectorAll('a');
+    expect(links[0]).toHaveAttribute('href', 'https://evil.example/p.png');
+    expect(links[0]).toHaveTextContent('gráfico');
+    expect(links[1]).toHaveTextContent('https://evil.example/q.png');
+  });
+
+  it('shows the alt text of any other image as plain text', () => {
+    const c = html('![local](file:///etc/passwd)');
+    expect(c.querySelector('img')).toBeNull();
+    expect(c.querySelector('a')).toBeNull();
+    expect(c).toHaveTextContent('local');
+  });
 });

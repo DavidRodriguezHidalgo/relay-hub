@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
-import { ATTACHMENT_EXTENSIONS, type Agent, type AgentMessage, type AgentWait, type DeskPr, type LiveEntry, type RelayApi } from '@relay/shared';
+import { attachmentExtension, type Agent, type AgentMessage, type AgentWait, type DeskPr, type LiveEntry, type RelayApi } from '@relay/shared';
 import { AGENT_STATE, RESUME_STATES, RETIRE_STATES, agentCiFailed, deleteFolderQuestion } from './agentStates';
 import { conversationItems, type ConversationItem } from './conversationItems';
 import { Markdown } from './Markdown';
@@ -151,6 +151,7 @@ function Session({ agent, sessionId, live, waits, messages, api }: SessionProps)
   const { entries, error } = useConversation(api.agentConversation, agent.id, sessionId, live, agent.state);
   const rows = rowsOf(conversationItems(entries), messages.filter((m) => m.agentId === agent.id));
   const retired = agent.state === 'retired';
+  const liveReply = liveReplyRow(rows);
   const answer = (label: string) => api.messageAgent(agent.id, label);
 
   const { list, onScroll } = useFollow();
@@ -170,7 +171,7 @@ function Session({ agent, sessionId, live, waits, messages, api }: SessionProps)
               <Mark message={r.message} retired={retired} resend={api.resendAgentMessage} />
             </li>
           ) : (
-            <Item key={r.item.id} item={r.item} live={n === rows.length - 1 && agent.state !== 'working' && !retired} answer={answer}>
+            <Item key={r.item.id} item={r.item} live={n === liveReply && (agent.state === 'needs-you' || agent.state === 'done')} answer={answer}>
               {r.held && <Mark message={r.held} retired={retired} resend={api.resendAgentMessage} />}
             </Item>
           ),
@@ -184,6 +185,13 @@ function Session({ agent, sessionId, live, waits, messages, api }: SessionProps)
       {!retired && <Compose label="Mensaje al agente" placeholder="Escribe al agente…" send={(text) => api.messageAgent(agent.id, text)} attach={api.saveAttachment} />}
     </>
   );
+}
+
+/** The row of the last reply, unless you wrote something or another reply came after it; -1 when none is open. */
+function liveReplyRow(rows: Row[]): number {
+  const last = rows.findLastIndex((r) => r.kind === 'item' && r.item.kind === 'reply');
+  const answered = rows.slice(last + 1).some((r) => r.kind === 'message' || (r.item.kind === 'text' && r.item.role === 'user'));
+  return answered ? -1 : last;
 }
 
 /** How far a message you wrote got: waiting for the agent's turn, or lost with a way to send it again. */
@@ -236,11 +244,12 @@ export function Item({ item, children, live = false, answer }: ItemProps) {
 
 const noAnswer = () => Promise.resolve();
 
-/** Whether a key press happens where you are writing: a field, or an editable area with text in it. */
-const typingIn = (t: EventTarget | null) =>
-  t instanceof HTMLTextAreaElement || t instanceof HTMLInputElement
-    ? t.value !== ''
-    : t instanceof HTMLElement && t.isContentEditable && (t.textContent ?? '').trim() !== '';
+/** Whether a key press belongs to the field it happened in: any form field or editable area, except an empty compose box. */
+const typingIn = (t: EventTarget | null) => {
+  if (!(t instanceof HTMLElement)) return false;
+  if (t instanceof HTMLTextAreaElement && t.hasAttribute('data-compose')) return t.value !== '';
+  return t.matches('input, textarea, select') || t.isContentEditable;
+};
 
 /** How the Claude app's reply box reads: ⌘↵ presses the first button while the box is live. */
 function Reply({ item, live, answer }: { item: Extract<ConversationItem, { kind: 'reply' }>; live: boolean; answer: (label: string) => Promise<unknown> }) {
@@ -358,8 +367,7 @@ interface ComposeProps {
   attach: (name: string, bytes: Uint8Array) => Promise<string>;
 }
 
-const imagesIn = (files: FileList) => Array.from(files).filter((f) => ATTACHMENT_EXTENSIONS.includes(extname(f.name)));
-const extname = (name: string) => name.slice(name.lastIndexOf('.')).toLowerCase();
+const imagesIn = (files: FileList) => Array.from(files).filter((f) => attachmentExtension(f.name) !== null);
 
 /** The box that writes to an agent or session: Enter sends, and pasted or dropped images ride along as file paths. */
 export function Compose({ label, placeholder, send, attach }: ComposeProps) {
@@ -421,6 +429,7 @@ export function Compose({ label, placeholder, send, attach }: ComposeProps) {
         <textarea
           rows={3}
           aria-label={label}
+          data-compose=""
           placeholder={placeholder}
           value={text}
           onChange={(e) => setText(e.target.value)}
@@ -431,7 +440,11 @@ export function Compose({ label, placeholder, send, attach }: ComposeProps) {
           }}
           onPaste={(e) => take(e, e.clipboardData.files)}
           onDragOver={(e) => e.preventDefault()}
-          onDrop={(e) => take(e, e.dataTransfer.files)}
+          onDrop={(e) => {
+            // a dropped file the box does not take would otherwise open in the window
+            e.preventDefault();
+            take(e, e.dataTransfer.files);
+          }}
         />
       </div>
       <button type="submit" className="btn-primary" disabled={!canSend}>

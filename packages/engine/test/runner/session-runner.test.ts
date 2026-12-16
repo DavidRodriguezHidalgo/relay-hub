@@ -313,6 +313,25 @@ describe('SessionRunner', () => {
       expect(await lastTextOf((c) => c.toolUse('u1', REPLY_TOOL, {}))).toBeNull();
     });
 
+    it('is not the recap when the call failed', async () => {
+      expect(
+        await lastTextOf((c) => {
+          c.assistant('a1', 'antes');
+          c.toolUse('u1', REPLY_TOOL, { recap: 'Push hecho' });
+          c.toolResult('u1', true);
+        }),
+      ).toBe('antes');
+    });
+
+    it('is still the recap when the call succeeded', async () => {
+      expect(
+        await lastTextOf((c) => {
+          c.toolUse('u1', REPLY_TOOL, { recap: 'Push hecho' });
+          c.toolResult('u1', false);
+        }),
+      ).toBe('Push hecho');
+    });
+
     it('is not the recap when another tool call follows it', async () => {
       expect(
         await lastTextOf((c) => {
@@ -339,6 +358,15 @@ describe('SessionRunner', () => {
 
     it('is true when the last tool call is cerrar_turno with a question', async () => {
       expect(await turn((c) => c.toolUse('u1', REPLY_TOOL, { recap: 'r', question: '¿Sigo?' }))).toBe(true);
+    });
+
+    it('is false when the cerrar_turno call failed', async () => {
+      expect(
+        await turn((c) => {
+          c.toolUse('u1', REPLY_TOOL, { recap: 'r', question: '¿Sigo?' });
+          c.toolResult('u1', true);
+        }),
+      ).toBe(false);
     });
 
     it('is false with only a recap', async () => {

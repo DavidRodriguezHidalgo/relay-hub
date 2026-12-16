@@ -10,6 +10,15 @@ const components: Components = {
     ) : (
       <>{children}</>
     ),
+  // an image would load from wherever the text says: a web one is offered as a link, any other shows its alt text
+  img: ({ src, alt }) =>
+    typeof src === 'string' && /^https?:/i.test(src) ? (
+      <a href={src} target="_blank" rel="noreferrer">
+        {alt || src}
+      </a>
+    ) : (
+      <>{alt}</>
+    ),
 };
 
 /** Message text as Markdown. Raw HTML in the text is shown as text, never rendered. */
