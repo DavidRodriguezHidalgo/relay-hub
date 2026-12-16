@@ -57,7 +57,7 @@ test('a PR of yours opens its view from «Tu mesa», and «Pedir review» sends 
   await page.getByRole('button', { name: /demo\/relay#7 DEMO-12 Ask for my review/ }).click();
   const view = page.getByRole('region', { name: 'PR demo/relay#7' });
   await expect(view.getByText('demo-12-login → main')).toBeVisible();
-  await expect(view.getByText('CI rojo')).toBeVisible();
+  await expect(view.getByText(/^CI rojo/)).toBeVisible();
   await expect(view.getByText('Pendiente de review')).toBeVisible();
   await expect(view.getByText('2 hilos sin resolver')).toBeVisible();
   await expect(view.getByText('Sin conflictos')).toBeVisible();
