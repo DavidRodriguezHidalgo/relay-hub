@@ -4,6 +4,7 @@ import userEvent from '@testing-library/user-event';
 import { IPC, PUSH_CHANNELS, type RelayApi, type SessionSummary } from '@relay/shared';
 import { App } from './App';
 import { agentFixture } from './agentFixtures';
+import { ownPrFixture, previewFixture } from './prFixtures';
 
 const s = (over: Partial<SessionSummary>): SessionSummary => ({
   id: 'x', filePath: '/f', cwd: '/c', cwdExists: true, repo: 'repo', branch: 'main', title: 'T',
@@ -67,6 +68,7 @@ describe('App', () => {
       resendAgentMessage: vi.fn(),
       onAgentsChanged: vi.fn(() => () => undefined),
       onFocusAgent: vi.fn(() => () => undefined),
+      onFocusPr: vi.fn(() => () => undefined),
       onWindowShown: vi.fn(() => () => undefined),
       launchAgent: vi.fn(),
       launchPrAgent: vi.fn(),
@@ -81,6 +83,11 @@ describe('App', () => {
       setAgentRepo: vi.fn(),
       pickAgentRepo: vi.fn(),
       takeFocusAgent: vi.fn().mockResolvedValue(null),
+      takeFocusPr: vi.fn().mockResolvedValue(null),
+      refreshPrs: vi.fn(),
+      askReviewPreview: vi.fn(),
+      askReviewSend: vi.fn(),
+      setReviewChannelsPath: vi.fn(),
     };
     Object.assign(window, { relay });
   });
@@ -240,5 +247,95 @@ describe('App', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Elegir carpeta…' }));
     expect(relay.setAgentRepo).toHaveBeenCalledWith('/code/factorial');
     expect(await screen.findByText('/code/factorial')).toBeInTheDocument();
+  });
+
+  it('opens the view of one of your PRs from «Tu mesa» and goes back to the office', async () => {
+    relay.prs.mockResolvedValue({ prs: [ownPrFixture()], error: null, checkedAt: null });
+    relay.askReviewPreview.mockResolvedValue(previewFixture());
+    render(<App />);
+    await userEvent.click(await screen.findByRole('button', { name: /demo\/relay#7 DEMO-12 Fix flaky login/ }));
+    expect(screen.getByRole('region', { name: 'PR demo/relay#7' })).toBeInTheDocument();
+    expect(relay.askReviewPreview).toHaveBeenCalledWith('demo/relay', 7);
+    await userEvent.click(screen.getByRole('button', { name: '← Oficina' }));
+    expect(screen.queryByRole('region', { name: 'PR demo/relay#7' })).toBeNull();
+  });
+
+  it('opens the PR view when a review notification is clicked', async () => {
+    let focus: ((url: string) => void) | null = null;
+    relay.onFocusPr.mockImplementation((l: (url: string) => void) => {
+      focus = l;
+      return () => undefined;
+    });
+    relay.prs.mockResolvedValue({ prs: [ownPrFixture()], error: null, checkedAt: null });
+    relay.askReviewPreview.mockResolvedValue(previewFixture());
+    render(<App />);
+    await screen.findByRole('button', { name: /demo\/relay#7/ });
+    act(() => focus!(ownPrFixture().url));
+    expect(await screen.findByRole('button', { name: 'Pedir review' })).toBeInTheDocument();
+  });
+
+  it('a review notification shows the PR over an open agent, and leaves the agent when the PR is gone', async () => {
+    let focusPr: ((url: string) => void) | null = null;
+    let focusAgent: ((id: string) => void) | null = null;
+    relay.onFocusPr.mockImplementation((l: (url: string) => void) => {
+      focusPr = l;
+      return () => undefined;
+    });
+    relay.onFocusAgent.mockImplementation((l: (id: string) => void) => {
+      focusAgent = l;
+      return () => undefined;
+    });
+    relay.agents.mockResolvedValue([agentFixture({ id: 'a1', key: 'FCT-1' })]);
+    relay.prs.mockResolvedValue({ prs: [ownPrFixture()], error: null, checkedAt: null });
+    relay.askReviewPreview.mockResolvedValue(previewFixture());
+    render(<App />);
+    await screen.findByRole('button', { name: /FCT-1/ });
+    act(() => focusAgent!('a1'));
+    act(() => focusPr!('https://github.com/demo/relay/pull/999'));
+    expect(screen.getByRole('region', { name: 'Conversación de FCT-1' })).toBeInTheDocument();
+    act(() => focusPr!(ownPrFixture().url));
+    expect(await screen.findByRole('button', { name: 'Pedir review' })).toBeInTheDocument();
+    expect(screen.queryByRole('region', { name: 'Conversación de FCT-1' })).toBeNull();
+    act(() => focusAgent!('a1'));
+    expect(screen.getByRole('region', { name: 'Conversación de FCT-1' })).toBeInTheDocument();
+    act(() => focusPr!(ownPrFixture().url));
+    expect(await screen.findByRole('button', { name: 'Pedir review' })).toBeInTheDocument();
+    expect(screen.queryByRole('region', { name: 'Conversación de FCT-1' })).toBeNull();
+  });
+
+  it('opens the PR view a notification asked for before the window loaded', async () => {
+    relay.takeFocusPr.mockResolvedValue(ownPrFixture().url);
+    relay.prs.mockResolvedValue({ prs: [ownPrFixture()], error: null, checkedAt: null });
+    relay.askReviewPreview.mockResolvedValue(previewFixture());
+    render(<App />);
+    expect(await screen.findByRole('button', { name: 'Pedir review' })).toBeInTheDocument();
+  });
+
+  it('closes the PR view when the PR leaves the desk', async () => {
+    let push: Parameters<RelayApi['onPrsChanged']>[0] = () => undefined;
+    relay.onPrsChanged.mockImplementation((l: typeof push) => {
+      push = l;
+      return () => undefined;
+    });
+    relay.prs.mockResolvedValue({ prs: [ownPrFixture()], error: null, checkedAt: null });
+    relay.askReviewPreview.mockResolvedValue(previewFixture());
+    render(<App />);
+    await userEvent.click(await screen.findByRole('button', { name: /demo\/relay#7/ }));
+    act(() => push({ prs: [], error: null, checkedAt: null }));
+    expect(screen.queryByRole('region', { name: 'PR demo/relay#7' })).toBeNull();
+  });
+
+  it('shows the Slack token status and saves the review-channels path from Settings', async () => {
+    relay.settings.mockResolvedValue({ allowAllActions: false, claudeDefaultModel: null, claudeSettingsPath: '/s.json', agentRepo: null, reviewChannelsPath: '/home/me/review-channels.json', slackTokenPresent: false });
+    relay.setReviewChannelsPath.mockResolvedValue(undefined);
+    render(<App />);
+    await userEvent.click(await screen.findByRole('button', { name: 'Ajustes' }));
+    expect(await screen.findByText('Token de Slack: no')).toBeInTheDocument();
+    const field = screen.getByRole('textbox', { name: 'Archivo review-channels.json' });
+    expect(field).toHaveValue('/home/me/review-channels.json');
+    await userEvent.clear(field);
+    await userEvent.type(field, '/tmp/c.json');
+    await userEvent.click(screen.getByRole('button', { name: 'Guardar ruta' }));
+    expect(relay.setReviewChannelsPath).toHaveBeenCalledWith('/tmp/c.json');
   });
 });

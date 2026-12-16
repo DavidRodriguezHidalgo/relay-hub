@@ -52,6 +52,10 @@ export interface RelaySettings {
   meetingLeadMinutes: number;
   /** The repo agents make their worktrees in; null until the user picks one. */
   agentRepo: string | null;
+  /** The file mapping teams to the Slack channels where review is asked; defaults to the v-office one. */
+  reviewChannelsPath: string;
+  /** Whether a Slack token is available to send review requests directly. The token itself never leaves the engine. */
+  slackTokenPresent: boolean;
 }
 
 const WHY: Record<Exclude<NewSessionModel['source'], 'unknown'>, string> = {

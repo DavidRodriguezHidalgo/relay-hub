@@ -1,6 +1,6 @@
 import { BrowserWindow, ipcMain, type IpcMainInvokeEvent } from 'electron';
 import type { RelayEngine } from '@relay/engine';
-import { IPC, MAIN_CHANNELS, type ApprovalDecision } from '@relay/shared';
+import { IPC, MAIN_CHANNELS, type ApprovalDecision, type AskRecipient } from '@relay/shared';
 
 /** Only our own windows' top frames may call the engine. */
 function assertTrusted(event: IpcMainInvokeEvent): void {
@@ -29,6 +29,7 @@ export function registerEngineIpc(engine: RelayEngine): () => void {
     IPC.checkForUpdate,
     IPC.meetings,
     IPC.prs,
+    IPC.refreshPrs,
     IPC.connections,
     IPC.setMeetingLeadMinutes,
     IPC.issues,
@@ -48,6 +49,9 @@ export function registerEngineIpc(engine: RelayEngine): () => void {
     IPC.retireAgent,
     IPC.deleteAgentWorktree,
     IPC.setAgentRepo,
+    IPC.askReviewPreview,
+    IPC.askReviewSend,
+    IPC.setReviewChannelsPath,
   ];
   const handle = (channel: string, fn: (...args: never[]) => unknown) => {
     ipcMain.handle(channel, (event, ...args) => {
@@ -70,6 +74,7 @@ export function registerEngineIpc(engine: RelayEngine): () => void {
   handle(IPC.checkForUpdate, () => engine.checkForUpdate());
   handle(IPC.meetings, () => engine.meetings());
   handle(IPC.prs, () => engine.prs());
+  handle(IPC.refreshPrs, () => engine.refreshPrs());
   handle(IPC.connections, () => engine.connections());
   handle(IPC.setMeetingLeadMinutes, (minutes: number) => engine.setMeetingLeadMinutes(minutes));
   handle(IPC.issues, () => engine.issues());
@@ -91,6 +96,9 @@ export function registerEngineIpc(engine: RelayEngine): () => void {
   handle(IPC.retireAgent, (agentId: string) => engine.retireAgent(agentId));
   handle(IPC.deleteAgentWorktree, (agentId: string) => engine.deleteAgentWorktree(agentId));
   handle(IPC.setAgentRepo, (path: string | null) => engine.setAgentRepo(path));
+  handle(IPC.askReviewPreview, (repo: string, number: number) => engine.askReviewPreview(repo, number));
+  handle(IPC.askReviewSend, (repo: string, number: number, ask: { to: AskRecipient[]; text: string }) => engine.askReviewSend(repo, number, ask));
+  handle(IPC.setReviewChannelsPath, (path: string | null) => engine.setReviewChannelsPath(path));
 
   const broadcast = (channel: string, payload: unknown) => {
     for (const win of BrowserWindow.getAllWindows()) win.webContents.send(channel, payload);

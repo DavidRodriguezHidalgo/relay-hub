@@ -1,6 +1,6 @@
 import type { Agent, CheckoutPlan, CheckoutResult, ConnectionCheck, ConnectionsState, MeetingsState, UpdateCheck, UpdateMode } from '@relay/shared';
 import { modelLabel, newSessionModelSentence, RECOMMENDED_MODEL_ID, type ModelChoice, type NewSessionModel } from '@relay/shared';
-import { useState } from 'react';
+import { useId, useState } from 'react';
 import type { AccountUsage } from '@relay/shared';
 import { UsageTab } from './UsageTab';
 import type { Theme } from './theme';
@@ -62,6 +62,34 @@ interface Props {
   retiredAgents: Agent[];
   /** Rejects with the reason git refused. */
   onDeleteAgentWorktree: (agentId: string) => Promise<void>;
+  /** The file mapping teams to Slack channels, or null before it has been read. */
+  reviewChannelsPath: string | null;
+  /** Whether a Slack token is saved, or null before it has been read. */
+  slackTokenPresent: boolean | null;
+  /** Null goes back to the default file. */
+  onReviewChannelsPath: (path: string | null) => void;
+}
+
+/** The path field of «Review en Slack»; the field keeps what is typed until it is saved. */
+function ReviewChannelsPath({ path, onSave }: { path: string | null; onSave: (path: string | null) => void }) {
+  const id = useId();
+  const [draft, setDraft] = useState<string | null>(null);
+  const shown = draft ?? path ?? '';
+  return (
+    <p className="settings__row">
+      <label htmlFor={id}>Archivo review-channels.json</label>
+      <input id={id} type="text" value={shown} onChange={(e) => setDraft(e.target.value)} />
+      <button
+        type="button"
+        onClick={() => {
+          onSave(shown.trim() || null);
+          setDraft(null);
+        }}
+      >
+        Guardar ruta
+      </button>
+    </p>
+  );
 }
 
 /** The order the connections are listed in, with the name each answers to. */
@@ -277,6 +305,28 @@ export function Settings(p: Props) {
             <p role="alert" className="error">
               {deleteError}
             </p>
+          )}
+        </section>
+        <section className="settings__section">
+          <h3>Review en Slack</h3>
+          <ReviewChannelsPath path={p.reviewChannelsPath} onSave={p.onReviewChannelsPath} />
+          {p.slackTokenPresent !== null && <p className="settings__row">Token de Slack: {p.slackTokenPresent ? 'sí' : 'no'}</p>}
+          {p.slackTokenPresent === false && (
+            <>
+              <p className="settings__note">Sin token, Relay envía con un agente de Claude y el conector de Slack. Para enviar directo:</p>
+              <ol className="settings__note settings__steps">
+                <li>En api.slack.com/apps: Create New App → From scratch, en el workspace de Factorial.</li>
+                <li>
+                  OAuth &amp; Permissions → User Token Scopes → <code>chat:write</code>. Instálala en el workspace (puede pedir
+                  aprobación de un admin).
+                </li>
+                <li>
+                  Copia el User OAuth Token (xoxp-…) y guárdalo en el llavero con el comando siguiente, que lo pide sin dejarlo
+                  en el historial.
+                </li>
+              </ol>
+              <code className="settings__command">{'security add-generic-password -U -s factorial-office-slack -a "$USER" -w'}</code>
+            </>
           )}
         </section>
         </div>

@@ -1,11 +1,17 @@
 import { EventEmitter } from 'node:events';
-import type { DeskPr, PrDeskState } from '@relay/shared';
+import type { DeskPr, PrDeskState, PrReviewAlert, PrReviewer } from '@relay/shared';
 import type { SessionStore } from '../store/session-store';
 import type { GhClient } from './gh-client';
 
 export const PR_DESK_POLL_INTERVAL_MS = 300_000;
 
 const SEEN_KEY = 'prDesk.seen';
+const REVIEWS_SEEN_KEY = 'prDesk.reviewsSeen';
+/**
+ * How many seen review ids are remembered; a PR can drop out of a poll (only 50 are fetched) and come back, so ids outlive it.
+ * At least 50 PRs × 20 latest reviews, the most one poll returns (gh-client.ts DESK_QUERY), so the current ids always fit.
+ */
+const SEEN_REVIEW_LIMIT = 1000;
 /** How many alerted failing commits are remembered. */
 const SEEN_CI_LIMIT = 500;
 
@@ -30,7 +36,7 @@ function nextSeen(seen: Set<string> | null, current: string[]): string[] {
 }
 
 /** Polls `gh` for the PRs that need the user, and alerts on each one not already alerted. */
-type DeskEvents = { state: [PrDeskState]; alert: [DeskPr] };
+type DeskEvents = { state: [PrDeskState]; alert: [DeskPr]; review: [PrReviewAlert] };
 
 export class PrDesk extends EventEmitter<DeskEvents> {
   private readonly gh: GhClient;
@@ -74,12 +80,20 @@ export class PrDesk extends EventEmitter<DeskEvents> {
 
   private async run(): Promise<void> {
     let fresh: DeskPr[];
+    let freshReviews: PrReviewAlert[];
     try {
       this.viewer ??= await this.gh.viewer();
       const prs = await this.gh.deskPrs(this.viewer);
-      const seen = this.loadSeen();
+      const seen = this.loadSeen(SEEN_KEY);
       this.store.setMeta(SEEN_KEY, JSON.stringify(nextSeen(seen, prs.flatMap((pr) => deskKey(pr) ?? []))));
       this.current = { prs, error: null, checkedAt: this.now().toISOString() };
+      const reviewsSeen = this.loadSeen(REVIEWS_SEEN_KEY);
+      const reviews = prs.flatMap((pr) => (pr.review?.reviews ?? []).map((review) => ({ pr, review })));
+      const currentIds = new Set(reviews.map((a) => a.review.id));
+      // current ids go last, so the cap only ever drops ids of reviews no longer on a polled PR
+      const keptIds = [...(reviewsSeen ?? [])].filter((id) => !currentIds.has(id));
+      this.store.setMeta(REVIEWS_SEEN_KEY, JSON.stringify([...keptIds, ...currentIds].slice(-SEEN_REVIEW_LIMIT)));
+      freshReviews = reviewsSeen ? reviews.filter((a): a is PrReviewAlert => !reviewsSeen.has(a.review.id) && this.alertsOnReview(a)) : [];
       fresh = seen ? prs.filter((pr) => { const key = deskKey(pr); return key !== null && !seen.has(key); }) : [];
     } catch (err) {
       this.current = { ...this.current, error: err instanceof Error ? err.message : String(err) };
@@ -88,6 +102,7 @@ export class PrDesk extends EventEmitter<DeskEvents> {
     }
     this.emitSafely('state', this.state());
     for (const pr of fresh) this.emitSafely('alert', pr);
+    for (const a of freshReviews) this.emitSafely('review', a);
   }
 
   /** Calls every listener even when one throws, so one bad listener cannot stop the others or the poll. */
@@ -101,9 +116,14 @@ export class PrDesk extends EventEmitter<DeskEvents> {
     }
   }
 
-  /** The alerted keys, or null when none are stored or the stored value is unreadable. */
-  private loadSeen(): Set<string> | null {
-    const raw = this.store.getMeta(SEEN_KEY);
+  /** A review by someone else, not a bot, that is not dismissed. */
+  private alertsOnReview({ review }: { review: PrReviewer }): boolean {
+    return review.login.toLowerCase() !== this.viewer?.toLowerCase() && !review.bot && review.state !== 'DISMISSED';
+  }
+
+  /** The stored set under `key`, or null when none are stored or the stored value is unreadable. */
+  private loadSeen(key: string): Set<string> | null {
+    const raw = this.store.getMeta(key);
     if (raw === null) return null;
     try {
       return new Set<string>(JSON.parse(raw) as string[]);

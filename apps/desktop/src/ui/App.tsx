@@ -23,6 +23,7 @@ import { useAgents } from './useAgents';
 import { useDisk } from './useDisk';
 import { Office } from './Office';
 import { AgentConversation } from './AgentConversation';
+import { PrView } from './PrView';
 import { SessionConversation } from './SessionConversation';
 import { sessionActivity } from './SessionList';
 
@@ -32,6 +33,8 @@ const USAGE_POLL_MS = 5 * 60 * 1_000;
 export function App() {
   const [sessions, setSessions] = useState<SessionSummary[]>([]);
   const [openSessionId, setOpenSessionId] = useState<string | null>(null);
+  const [reviewChannelsPath, setReviewChannelsPath] = useState<string | null>(null);
+  const [slackTokenPresent, setSlackTokenPresent] = useState<boolean | null>(null);
   const openSession = sessions.find((s) => s.id === openSessionId) ?? null;
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [settingsTab, setSettingsTab] = useState<SettingsTab>('general');
@@ -196,6 +199,12 @@ export function App() {
   const run = useRunState();
   const meetings = useMeetings();
   const prs = usePrs();
+  const [focusedPr, setFocusedPr] = useState<string | null>(null);
+  /** The PR view shows only while the PR is still on the desk and is one of yours. */
+  const openPr = prs?.prs.find((p) => p.url === focusedPr);
+  useEffect(() => {
+    if (focusedPr && prs && !openPr?.review) setFocusedPr(null);
+  }, [focusedPr, prs, openPr]);
   const disk = useDisk();
   const { agents, waits, messages } = useAgents();
   const [focusedAgent, setFocusedAgent] = useState<string | null>(null);
@@ -206,6 +215,46 @@ export function App() {
     void window.relay.takeFocusAgent().then((id) => id && setFocusedAgent(id), () => undefined);
     return window.relay.onFocusAgent(setFocusedAgent);
   }, []);
+  // a review notification click names a PR; one made before this window listened is kept by main
+  const [prClicks, setPrClicks] = useState(0);
+  useEffect(() => {
+    const open = (url: string) => {
+      setFocusedPr(url);
+      setPrClicks((n) => n + 1);
+    };
+    void window.relay.takeFocusPr().then((url) => url && open(url), () => undefined);
+    return window.relay.onFocusPr(open);
+  }, []);
+  // the agent view comes first, so each click clears it once the PR view can show; a PR no longer on the desk leaves it open
+  const shownPr = openPr?.review ? openPr.url : null;
+  useEffect(() => {
+    if (shownPr) setFocusedAgent(null);
+  }, [shownPr, prClicks]);
+  /** Read each time Settings opens: the token can be saved while the app runs. */
+  const readReviewSettings = useCallback(
+    () =>
+      window.relay.settings().then(
+        (s) => {
+          setReviewChannelsPath(s.reviewChannelsPath);
+          setSlackTokenPresent(s.slackTokenPresent);
+        },
+        () => undefined,
+      ),
+    [],
+  );
+  useEffect(() => {
+    if (settingsOpen) void readReviewSettings();
+  }, [settingsOpen, readReviewSettings]);
+  /** The engine resolves null to the default file, so what is shown is read back. */
+  const changeReviewChannelsPath = async (path: string | null) => {
+    try {
+      await window.relay.setReviewChannelsPath(path);
+      setSettingsError(null);
+      await readReviewSettings();
+    } catch (e: unknown) {
+      setSettingsError(e instanceof Error ? e.message : String(e));
+    }
+  };
   /** Shown only once the engine has accepted it; it refuses a folder that is not a git checkout. */
   const pickAgentRepo = async () => {
     try {
@@ -330,6 +379,9 @@ export function App() {
           onPickAgentRepo={() => void pickAgentRepo()}
           retiredAgents={agents.filter((a) => a.state === 'retired' && a.cwd)}
           onDeleteAgentWorktree={(id) => window.relay.deleteAgentWorktree(id)}
+          reviewChannelsPath={reviewChannelsPath}
+          slackTokenPresent={slackTokenPresent}
+          onReviewChannelsPath={(path) => void changeReviewChannelsPath(path)}
           onClose={() => setSettingsOpen(false)}
         />
       )}
@@ -345,6 +397,8 @@ export function App() {
           api={window.relay}
           onBack={() => setFocusedAgent(null)}
         />
+      ) : openPr?.review ? (
+        <PrView key={openPr.url} pr={{ ...openPr, review: openPr.review }} api={window.relay} onBack={() => setFocusedPr(null)} />
       ) : openSession ? (
         <SessionConversation
           key={openSession.id}
@@ -360,7 +414,7 @@ export function App() {
         />
       ) : null}
       <Office
-        hidden={Boolean(focused || openSession)}
+        hidden={Boolean(focused || openPr?.review || openSession)}
         meetings={meetings}
         prs={prs}
         approvals={run.approvals}
@@ -370,6 +424,7 @@ export function App() {
         waits={waits}
         focusedId={focusedAgent}
         onSelectAgent={setFocusedAgent}
+        onOpenPr={setFocusedPr}
         onSelectSession={setOpenSessionId}
         activityOf={(id) => sessionActivity(id, run)}
         disk={disk}

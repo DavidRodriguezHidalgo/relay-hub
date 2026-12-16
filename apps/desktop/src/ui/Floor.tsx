@@ -20,6 +20,8 @@ export interface FloorProps {
   waits: AgentWait[];
   focusedId: string | null;
   onSelectAgent: (id: string) => void;
+  /** Opens the view of one of your own PRs, by url. */
+  onOpenPr: (url: string) => void;
   onSelectSession: (id: string) => void;
   activityOf: (sessionId: string) => SessionActivity | null;
   /** Null until the disk is measured, or when it cannot be read. */
@@ -31,7 +33,7 @@ export interface FloorProps {
 }
 
 /** The office floor: the meeting room and your desk side by side, the agents' area below. */
-export function Floor({ meetings, prs, approvals, sessions, onDecide, agents, waits, focusedId, onSelectAgent, onSelectSession, activityOf, disk, agentApi }: FloorProps) {
+export function Floor({ meetings, prs, approvals, sessions, onDecide, agents, waits, focusedId, onSelectAgent, onOpenPr, onSelectSession, activityOf, disk, agentApi }: FloorProps) {
   const [picking, setPicking] = useState(false);
   const deskApprovals = sessionApprovals(approvals, waits);
   // a notification click must show its agent even while the picker is open
@@ -58,6 +60,7 @@ export function Floor({ meetings, prs, approvals, sessions, onDecide, agents, wa
           agents={agents}
           onFix={launch.onFix}
           onSelectAgent={select}
+          onOpenPr={onOpenPr}
         />
         <button type="button" className={`floor__bin${disk?.low ? ' floor__bin--low' : ''}`} onClick={() => void cleanup.press()}>
           <span aria-hidden="true">🗑</span> {cleanupLabel(disk)}

@@ -138,7 +138,7 @@ describe('RelayEngine', () => {
     const client = new FakeAgentClient();
     const red = (n: number): DeskPr => ({
       kind: 'ci-failed', repo: 'org/repo', number: n, url: `https://github.com/org/repo/pull/${n}`, title: `PR ${n}`,
-      author: 'me', headOid: `h${n}`, failingChecks: ['CI / test'], headRefName: 'feat/x', crossRepository: false,
+      author: 'me', headOid: `h${n}`, failingChecks: ['CI / test'], headRefName: 'feat/x', crossRepository: false, review: null,
     });
     let prs: DeskPr[] = [red(1)];
     const gh: GhClient = {
@@ -156,6 +156,25 @@ describe('RelayEngine', () => {
     prs = [red(1), red(2)];
     await vi.waitFor(() => expect(alerts).toEqual([red(2)]));
     expect(states.at(-1)!.prs).toEqual([red(1), red(2)]);
+  });
+
+  it('refreshPrs polls at once and answers with the new state', async () => {
+    const client = new FakeAgentClient();
+    let title = 'first';
+    const pr = (): DeskPr => ({
+      kind: 'ci-passing', repo: 'org/repo', number: 1, url: 'https://github.com/org/repo/pull/1', title,
+      author: 'me', headOid: 'h1', failingChecks: [], headRefName: 'feat/x', crossRepository: false, review: null,
+    });
+    const gh: GhClient = {
+      viewer: async () => 'me',
+      viewPr: async () => { throw new Error('unused'); },
+      findPrForBranch: async () => null,
+      deskPrs: async () => [pr()],
+    };
+    await startWithBasic(client, undefined, { gh, prDeskPollMs: 3_600_000 });
+    await vi.waitFor(() => expect(engine!.prs().prs[0]?.title).toBe('first'));
+    title = 'second';
+    expect((await engine!.refreshPrs()).prs[0]?.title).toBe('second');
   });
 
   it('send refuses a session whose transcript someone else wrote in the last 15 s', async () => {
@@ -675,7 +694,7 @@ describe('RelayEngine', () => {
 
   it('says where the saved default lives, so it can be changed rather than guessed at', async () => {
     await startWithBasic(new FakeAgentClient());
-    const s = engine!.settings();
+    const s = (await engine!.settings());
     expect(s.claudeSettingsPath).toMatch(/\.claude\/settings\.json$/);
   });
 
@@ -831,9 +850,9 @@ describe('RelayEngine', () => {
   it('remembers that everything was allowed, and stops asking about it', async () => {
     const client = new FakeAgentClient();
     await startWithBasic(client);
-    expect(engine!.settings()).toMatchObject({ allowAllActions: false });
+    expect((await engine!.settings())).toMatchObject({ allowAllActions: false });
     engine!.setAllowAllActions(true);
-    expect(engine!.settings()).toMatchObject({ allowAllActions: true });
+    expect((await engine!.settings())).toMatchObject({ allowAllActions: true });
     await engine!.close();
 
     // a later run of the app, reading the same stored state
@@ -845,17 +864,17 @@ describe('RelayEngine', () => {
       agent: client,
       registry: { foreignHolders: async () => [] },
     });
-    expect(engine!.settings()).toMatchObject({ allowAllActions: true });
+    expect((await engine!.settings())).toMatchObject({ allowAllActions: true });
   });
   it('keeps the meeting lead time between 1 and 30 minutes, across restarts', async () => {
     const client = new FakeAgentClient();
     await startWithBasic(client);
-    expect(engine!.settings()).toMatchObject({ meetingLeadMinutes: 5 });
+    expect((await engine!.settings())).toMatchObject({ meetingLeadMinutes: 5 });
     expect(() => engine!.setMeetingLeadMinutes(0)).toThrow(RangeError);
     expect(() => engine!.setMeetingLeadMinutes(31)).toThrow(RangeError);
     expect(() => engine!.setMeetingLeadMinutes(2.5)).toThrow(RangeError);
     engine!.setMeetingLeadMinutes(10);
-    expect(engine!.settings()).toMatchObject({ meetingLeadMinutes: 10 });
+    expect((await engine!.settings())).toMatchObject({ meetingLeadMinutes: 10 });
     await engine!.close();
 
     engine = await RelayEngine.start({
@@ -866,7 +885,7 @@ describe('RelayEngine', () => {
       agent: client,
       registry: { foreignHolders: async () => [] },
     });
-    expect(engine!.settings()).toMatchObject({ meetingLeadMinutes: 10 });
+    expect((await engine!.settings())).toMatchObject({ meetingLeadMinutes: 10 });
   });
   it('reports the calendar as unavailable without a reader', async () => {
     await startWithBasic(new FakeAgentClient());

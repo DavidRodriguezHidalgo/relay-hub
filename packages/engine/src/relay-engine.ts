@@ -3,7 +3,7 @@ import { access, mkdir, realpath, rm, stat, writeFile } from 'node:fs/promises';
 import { basename, isAbsolute, join, resolve } from 'node:path';
 import { existsSync, readFileSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
-import { type ApprovalDecision, type DeskPr, type ExternalSessions, type PrDeskState, type SessionState, type DeliveryMode, type MessageOrigin, type RunnerEvent, type RunState, type SessionSummary, type TranscriptEntry, type UpdateCheck, type ModelChoice, type AccountUsage, type SessionFailure, type NewSessionModel, type RelaySettings, type MeetingReminder, type MeetingsState, type ConnectionsState, type Agent, type AgentMessage, type AgentWait, type QueuedMessage, type IssuesState, type LiveEntry } from '@relay/shared';
+import { parseChannel, type ApprovalDecision, type DeskPr, type ExternalSessions, type PrDeskState, type SessionState, type DeliveryMode, type MessageOrigin, type RunnerEvent, type RunState, type SessionSummary, type TranscriptEntry, type UpdateCheck, type ModelChoice, type AccountUsage, type SessionFailure, type NewSessionModel, type RelaySettings, type MeetingReminder, type MeetingsState, type ConnectionsState, type Agent, type AgentMessage, type AgentWait, type QueuedMessage, type IssuesState, type LiveEntry, type AskPreview, type AskRecipient, type AskResult, type PrReviewAlert } from '@relay/shared';
 import { MeetingWatcher, type ReadCalendar } from './meetings/meeting-watcher';
 import { ApprovalQueue } from './approvals/approval-queue';
 import { classifyCleanupToolUse, DEFAULT_CLEANUP_DIR } from './approvals/cleanup-rules';
@@ -18,6 +18,9 @@ import { turnOutcome } from './agents/turn-outcome';
 import { JiraClient } from './jira/jira-client';
 import { ExecGhClient, type GhClient } from './pr/gh-client';
 import { PrDesk } from './pr/pr-desk';
+import { channelIds, loadCurated, loadYamlTeams, resolveTeams } from './slack/review-channels';
+import { sendAsk, askLabel } from './slack/slack-sender';
+import { createAgentSender } from './slack/agent-sender';
 import { checkConnections, execRunCommand, type RunCommand } from './connections/connections';
 import type { AgentClient } from './runner/agent-client';
 import { SdkAgentClient } from './runner/sdk-agent-client';
@@ -68,6 +71,22 @@ const DEFAULT_IDLE_TIMEOUT_MS = 10 * 60 * 1_000;
 
 /** Meta key for the repo agents make their worktrees in. */
 const AGENT_REPO_KEY = 'settings.agentRepo';
+/** Meta key for the file mapping teams to their review channels. */
+const REVIEW_CHANNELS_KEY = 'settings.reviewChannelsPath';
+const DEFAULT_REVIEW_CHANNELS = ['code', 'factorial-personal-v-office', 'review-channels.json'];
+const ASK_MESSAGE = 'Please if you can review this when you have a moment: <pr_link>';
+const ASK_TEXT_LIMIT = 3000;
+const askKey = (url: string) => `prAsk.${url}`;
+
+/** The remembered ask as stored; null when there is none or the stored value is not an ask. */
+function parseLastAsk(stored: string | null): AskPreview['lastAsk'] {
+  try {
+    const v = stored ? (JSON.parse(stored) as { at?: unknown; to?: unknown } | null) : null;
+    return v && typeof v.at === 'string' && Array.isArray(v.to) && v.to.every((t) => typeof t === 'string') ? { at: v.at, to: v.to as string[] } : null;
+  } catch {
+    return null;
+  }
+}
 /** How often the PRs of done agents, and of those that need you, are checked for a merge. */
 const DEFAULT_AGENT_PR_POLL_MS = 300_000;
 const AGENT_RESUME_TEXT: Partial<Record<Agent['state'], string>> = {
@@ -130,6 +149,12 @@ export interface RelayEngineOptions {
   jira?: JiraClient;
   /** How often the PRs of done agents, and of those that need you, are checked for a merge. */
   agentPrPollMs?: number;
+  /** Reads the Slack user token; null when there is none. Without it every review request goes through the agent. */
+  readToken?: () => Promise<string | null>;
+  /** `fetch` for Slack's API. */
+  slackFetch?: typeof fetch;
+  /** Sends review requests through the Slack connector in Claude; the real one runs an agent. */
+  viaAgent?: (rest: AskRecipient[], text: string) => Promise<AskResult[]>;
   /** Runs gh and acli for the connection checks; the real one shells out. */
   runCommand?: RunCommand;
   /** How long a connection check waits for a fresh calendar read before reporting the access it last read. */
@@ -194,6 +219,9 @@ export class RelayEngine {
   private readonly agentEventListeners = new Set<(e: AgentEvent) => void>();
   private readonly agentMessageListeners = new Set<(messages: AgentMessage[]) => void>();
   private agentPrTimer: NodeJS.Timeout | null = null;
+  private readToken: () => Promise<string | null> = async () => null;
+  private slackFetch: typeof fetch = (...args) => fetch(...args);
+  private viaAgent = createAgentSender(homedir());
   private cleanupDir = '';
   private attachmentsDir = DEFAULT_ATTACHMENTS_DIR;
 
@@ -265,6 +293,9 @@ export class RelayEngine {
     }
     if (opts.jira) engine.jira = opts.jira;
     if (opts.runCommand) engine.runCommand = opts.runCommand;
+    if (opts.readToken) engine.readToken = opts.readToken;
+    if (opts.slackFetch) engine.slackFetch = opts.slackFetch;
+    if (opts.viaAgent) engine.viaAgent = opts.viaAgent;
     if (opts.calendarCheckWaitMs !== undefined) engine.calendarCheckWaitMs = opts.calendarCheckWaitMs;
     engine.cleanupDir = opts.cleanupDir ?? DEFAULT_CLEANUP_DIR;
     engine.attachmentsDir = resolve(opts.attachmentsDir ?? DEFAULT_ATTACHMENTS_DIR);
@@ -362,14 +393,27 @@ export class RelayEngine {
   }
 
   /** What the user has turned on for themselves; kept across restarts. */
-  settings(): RelaySettings {
+  async settings(): Promise<RelaySettings> {
     return {
       allowAllActions: this.store.getMeta(ALLOW_ALL_KEY) === 'true',
       claudeDefaultModel: claudeDefaultModel(homedir(), (path) => readFileSync(path, 'utf8')),
       claudeSettingsPath: claudeSettingsPath(homedir()),
       meetingLeadMinutes: this.meetingLeadMinutes(),
       agentRepo: this.store.getMeta(AGENT_REPO_KEY),
+      reviewChannelsPath: this.reviewChannelsPath(),
+      slackTokenPresent: (await this.readToken().catch(() => null)) !== null,
     };
+  }
+
+  private reviewChannelsPath(): string {
+    return this.store.getMeta(REVIEW_CHANNELS_KEY) ?? join(homedir(), ...DEFAULT_REVIEW_CHANNELS);
+  }
+
+  /** Null, or a blank string, goes back to the default file; a leading `~/` is the home folder. Anything but a string or null throws. */
+  setReviewChannelsPath(path: string | null): void {
+    if (path !== null && typeof path !== 'string') throw new TypeError('La ruta debe ser texto');
+    const clean = path?.trim() || null;
+    this.store.setMeta(REVIEW_CHANNELS_KEY, clean === null ? null : clean.startsWith('~/') ? join(homedir(), clean.slice(2)) : clean);
   }
 
   /** Null forgets the choice; anything else must be a git checkout. */
@@ -811,6 +855,61 @@ export class RelayEngine {
     return this.prDesk.state();
   }
 
+  /** Polls GitHub now; a poll already running is shared. */
+  async refreshPrs(): Promise<PrDeskState> {
+    await this.prDesk.poll();
+    return this.prDesk.state();
+  }
+
+  /** One of the user's own PRs on the desk; the ones awaiting the user's review carry no review data and are not askable. */
+  private askablePr(repo: string, number: number): DeskPr & { review: NonNullable<DeskPr['review']> } {
+    const pr = this.prDesk.state().prs.find((p) => p.repo === repo && p.number === number);
+    if (!pr?.review) throw new Error('PR no encontrado');
+    return { ...pr, review: pr.review };
+  }
+
+  /** Who to ask for review of a PR, in which channels, and the message. */
+  async askReviewPreview(repo: string, number: number): Promise<AskPreview> {
+    const pr = this.askablePr(repo, number);
+    const clone = await this.cloneOf(repo).catch(() => null);
+    const [curated, yamlTeams] = await Promise.all([
+      loadCurated(this.reviewChannelsPath()),
+      clone ? loadYamlTeams(join(clone, 'ownership', 'teams')) : [],
+    ]);
+    const last = this.store.getMeta(askKey(pr.url));
+    return {
+      url: pr.url,
+      teams: resolveTeams(pr.review.requests, yamlTeams, curated),
+      people: pr.review.requests.flatMap((r) => (r.kind === 'user' ? [{ login: r.login, name: r.name }] : [])),
+      message: ASK_MESSAGE.replaceAll('<pr_link>', pr.url),
+      lastAsk: parseLastAsk(last),
+    };
+  }
+
+  /** Posts `text` to each recipient; the result says for each whether it arrived. */
+  async askReviewSend(repo: string, number: number, ask: { to: AskRecipient[]; text: string }): Promise<AskResult[]> {
+    const pr = this.askablePr(repo, number);
+    const seen = new Set<string>();
+    const to = (Array.isArray(ask?.to) ? ask.to : []).flatMap((r): AskRecipient[] => {
+      const channel = 'channel' in r && r.channel ? parseChannel(String(r.channel)) : null;
+      const dm = 'dm' in r && r.dm ? String(r.dm).trim() : '';
+      const name = 'name' in r ? String(r.name ?? '').trim() : '';
+      const recipient: AskRecipient | null = channel ? { channel } : /^[A-Za-z0-9-]{1,39}$/.test(dm) ? { dm, name: name || dm } : null;
+      return recipient && !seen.has(askLabel(recipient)) && seen.add(askLabel(recipient)) ? [recipient] : [];
+    });
+    const text = String(ask?.text ?? '').trim();
+    if (!to.length || !text || text.length > ASK_TEXT_LIMIT) throw new Error('Elige a quién pedírselo y escribe el mensaje');
+    const results = await sendAsk(to, text, {
+      readToken: this.readToken,
+      fetch: this.slackFetch,
+      ids: channelIds(await loadCurated(this.reviewChannelsPath())),
+      viaAgent: this.viaAgent,
+    });
+    const sent = results.filter((r) => r.sent).map((r) => r.to);
+    if (sent.length) this.store.setMeta(askKey(pr.url), JSON.stringify({ at: this.now().toISOString(), to: sent }));
+    return results;
+  }
+
   onPrs(listener: (s: PrDeskState) => void): () => void {
     this.prDesk.on('state', listener);
     return () => this.prDesk.off('state', listener);
@@ -820,6 +919,12 @@ export class RelayEngine {
   onPrAlert(listener: (pr: DeskPr) => void): () => void {
     this.prDesk.on('alert', listener);
     return () => this.prDesk.off('alert', listener);
+  }
+
+  /** Fires once for each new review by someone else on one of the user's own PRs. */
+  onPrReview(listener: (a: PrReviewAlert) => void): () => void {
+    this.prDesk.on('review', listener);
+    return () => this.prDesk.off('review', listener);
   }
 
   onReminder(listener: (r: MeetingReminder) => void): () => void {

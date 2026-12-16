@@ -10,12 +10,14 @@ import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
-import { JiraClient, RelayEngine, type AgentClient } from '@relay/engine';
+import { agentsDisabledSender, JiraClient, RelayEngine, type AgentClient } from '@relay/engine';
 import { registerEngineIpc } from './ipc';
+import { readSlackToken } from './slack-token';
 import { loadWhenServing } from './dev-server-load';
 import { createCalendarReader } from './calendar-reader';
 import { meetingNotification } from './meeting-notification';
 import { prNotification } from './pr-notification';
+import { reviewNotification } from './review-notification';
 import { agentNotification } from './agent-notification';
 import { sessionNotification } from './session-notification';
 import { nextDiskState, readDiskSpace, sameDiskView } from './disk-space';
@@ -32,7 +34,8 @@ process.env.PATH = withHomebrewPath(process.env.PATH);
 
 /**
  * Set by the e2e runs: no Claude Code process starts, since one signs in to the real Claude account.
- * Usage and the model list read as unknown, and launching an agent fails.
+ * Usage and the model list read as unknown, and launching an agent fails; the Slack sender starts no agent either,
+ * and the Slack token is never read from the Keychain.
  */
 const noAgentRuntime: AgentClient | undefined = process.env.RELAY_NO_AGENT_RUNTIME
   ? {
@@ -47,6 +50,7 @@ let engine: RelayEngine | null = null;
 const liveNotifications = new Set<Notification>();
 /** The agent the last notification click named, kept until the window takes it: a window the click creates is not listening yet. */
 let focusAgentId: string | null = null;
+let focusPrUrl: string | null = null;
 
 /** A bundled file: in the app's Resources folder when packaged, under apps/desktop when run from the checkout. */
 function bundledFile(checkoutPath: string, name: string): string {
@@ -162,11 +166,18 @@ function watchAgents(current: RelayEngine): void {
   });
 }
 
-/** Notifies for each PR that newly needs the user; a click opens it on GitHub. */
+/** Notifies for each PR that newly needs the user, and for each new review on the user's PRs. A click opens the PR on GitHub or its view in the window. */
 function watchPrs(current: RelayEngine): void {
   current.onPrAlert((pr) => {
     const { title, body } = prNotification(pr);
     notify(title, body, () => void shell.openExternal(pr.url));
+  });
+  current.onPrReview((a) => {
+    const { title, body } = reviewNotification(a);
+    notify(title, body, () => {
+      focusPrUrl = a.pr.url;
+      showWindow().webContents.send(IPC.focusPr, a.pr.url);
+    });
   });
 }
 
@@ -222,6 +233,8 @@ async function start(): Promise<void> {
     updates: releasesFor(app),
     jira: new JiraClient(),
     agent: noAgentRuntime,
+    viaAgent: noAgentRuntime ? agentsDisabledSender : undefined,
+    readToken: noAgentRuntime ? async () => null : () => readSlackToken(),
     // transcripts of the removed central chat
     hiddenCwds: [join(app.getPath('userData'), 'orchestrator')],
     readCalendar: createCalendarReader({
@@ -251,6 +264,11 @@ async function start(): Promise<void> {
     const id = focusAgentId;
     focusAgentId = null;
     return id;
+  });
+  ipcMain.handle(IPC.takeFocusPr, () => {
+    const url = focusPrUrl;
+    focusPrUrl = null;
+    return url;
   });
   ipcMain.handle(IPC.pickAgentRepo, async () => {
     const { canceled, filePaths } = await dialog.showOpenDialog({ properties: ['openDirectory'] });

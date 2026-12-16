@@ -32,6 +32,7 @@ const api: RelayApi = {
   meetings: () => ipcRenderer.invoke(IPC.meetings),
   onMeetingsChanged: (listener) => subscribe<MeetingsState>(IPC.meetingsChanged, listener),
   prs: () => ipcRenderer.invoke(IPC.prs),
+  refreshPrs: () => ipcRenderer.invoke(IPC.refreshPrs),
   connections: () => ipcRenderer.invoke(IPC.connections),
   onPrsChanged: (listener) => subscribe<PrDeskState>(IPC.prsChanged, listener),
   setMeetingLeadMinutes: (minutes) => ipcRenderer.invoke(IPC.setMeetingLeadMinutes, minutes),
@@ -45,6 +46,7 @@ const api: RelayApi = {
   resendAgentMessage: (messageId) => ipcRenderer.invoke(IPC.resendAgentMessage, messageId),
   onAgentsChanged: (listener) => subscribe<{ agents: Agent[]; waits: AgentWait[]; messages: AgentMessage[] }>(IPC.agentsChanged, listener),
   onFocusAgent: (listener) => subscribe<string>(IPC.focusAgent, listener),
+  onFocusPr: (listener) => subscribe<string>(IPC.focusPr, listener),
   onWindowShown: (listener) => subscribe<boolean>(IPC.windowShown, listener),
   launchAgent: (issueKey, note) => ipcRenderer.invoke(IPC.launchAgent, issueKey, note),
   launchPrAgent: (repo, number) => ipcRenderer.invoke(IPC.launchPrAgent, repo, number),
@@ -59,6 +61,10 @@ const api: RelayApi = {
   setAgentRepo: (path) => ipcRenderer.invoke(IPC.setAgentRepo, path),
   pickAgentRepo: () => ipcRenderer.invoke(IPC.pickAgentRepo),
   takeFocusAgent: () => ipcRenderer.invoke(IPC.takeFocusAgent),
+  takeFocusPr: () => ipcRenderer.invoke(IPC.takeFocusPr),
+  askReviewPreview: (repo, number) => ipcRenderer.invoke(IPC.askReviewPreview, repo, number),
+  askReviewSend: (repo, number, ask) => ipcRenderer.invoke(IPC.askReviewSend, repo, number, ask),
+  setReviewChannelsPath: (path) => ipcRenderer.invoke(IPC.setReviewChannelsPath, path),
 };
 
 contextBridge.exposeInMainWorld('relay', api);

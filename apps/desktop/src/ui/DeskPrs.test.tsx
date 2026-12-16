@@ -4,18 +4,19 @@ import userEvent from '@testing-library/user-event';
 import type { DeskPr, PrDeskState } from '@relay/shared';
 import { DeskPrs } from './DeskPrs';
 import { agentFixture } from './agentFixtures';
+import { ownPrFixture } from './prFixtures';
 
 const red: DeskPr = {
   kind: 'ci-failed', repo: 'demo/relay', number: 7, url: 'https://github.com/demo/relay/pull/7', title: 'DEMO-12 Fix flaky login',
-  author: 'me', headOid: 'abc', failingChecks: ['CI / test', 'CI / lint'], headRefName: 'feat/x', crossRepository: false,
+  author: 'me', headOid: 'abc', failingChecks: ['CI / test', 'CI / lint'], headRefName: 'feat/x', crossRepository: false, review: null,
 };
 const review: DeskPr = {
   kind: 'review-requested', repo: 'demo/relay', number: 9, url: 'https://github.com/demo/relay/pull/9', title: 'Add export',
-  author: 'ana', headOid: '', failingChecks: [], headRefName: '', crossRepository: false,
+  author: 'ana', headOid: '', failingChecks: [], headRefName: '', crossRepository: false, review: null,
 };
 const running: DeskPr = { ...red, kind: 'ci-running', number: 8, url: 'https://github.com/demo/relay/pull/8', title: 'Running one', failingChecks: [] };
 const passing: DeskPr = { ...red, kind: 'ci-passing', number: 10, url: 'https://github.com/demo/relay/pull/10', title: 'Green one', failingChecks: [] };
-const noop = { agents: [], onFix: vi.fn(), onSelectAgent: vi.fn() };
+const noop = { agents: [], onFix: vi.fn(), onSelectAgent: vi.fn(), onOpenPr: vi.fn() };
 const state = (over: Partial<PrDeskState> = {}): PrDeskState => ({ prs: [], error: null, checkedAt: null, ...over });
 
 describe('DeskPrs', () => {
@@ -57,14 +58,14 @@ describe('DeskPrs', () => {
 
   it('fixes a red PR with an agent', async () => {
     const onFix = vi.fn().mockResolvedValue(undefined);
-    render(<DeskPrs state={state({ prs: [red] })} agents={[]} onFix={onFix} onSelectAgent={vi.fn()} />);
+    render(<DeskPrs state={state({ prs: [red] })} agents={[]} onFix={onFix} onSelectAgent={vi.fn()} onOpenPr={vi.fn()} />);
     await userEvent.click(screen.getByRole('button', { name: 'Arreglar con agente' }));
     expect(onFix).toHaveBeenCalledWith(red);
   });
 
   it('shows why a fix was refused under that PR', async () => {
     const onFix = vi.fn().mockRejectedValue(new Error('Este PR es de a/b; los agentes trabajan en c/d'));
-    render(<DeskPrs state={state({ prs: [red] })} agents={[]} onFix={onFix} onSelectAgent={vi.fn()} />);
+    render(<DeskPrs state={state({ prs: [red] })} agents={[]} onFix={onFix} onSelectAgent={vi.fn()} onOpenPr={vi.fn()} />);
     await userEvent.click(screen.getByRole('button', { name: 'Arreglar con agente' }));
     expect(await screen.findByRole('alert')).toHaveTextContent('Este PR es de a/b');
     expect(screen.getByRole('button', { name: 'Arreglar con agente' })).toBeEnabled();
@@ -73,7 +74,7 @@ describe('DeskPrs', () => {
   it('shows the agent already on a red PR', async () => {
     const onSelectAgent = vi.fn();
     const agent = agentFixture({ task: { kind: 'pr', repo: 'demo/relay', number: 7, headRefName: 'feat/x' }, pr: { repo: 'demo/relay', number: 7, url: red.url } });
-    render(<DeskPrs state={state({ prs: [red] })} agents={[agent]} onFix={vi.fn()} onSelectAgent={onSelectAgent} />);
+    render(<DeskPrs state={state({ prs: [red] })} agents={[agent]} onFix={vi.fn()} onSelectAgent={onSelectAgent} onOpenPr={vi.fn()} />);
     expect(screen.queryByRole('button', { name: 'Arreglar con agente' })).toBeNull();
     await userEvent.click(screen.getByRole('button', { name: 'Ver agente' }));
     expect(onSelectAgent).toHaveBeenCalledWith('ag1');
@@ -82,7 +83,7 @@ describe('DeskPrs', () => {
   it('shows the issue agent that opened a red PR', async () => {
     const onSelectAgent = vi.fn();
     const agent = agentFixture({ pr: { repo: 'Demo/Relay', number: 7, url: red.url } });
-    render(<DeskPrs state={state({ prs: [red] })} agents={[agent]} onFix={vi.fn()} onSelectAgent={onSelectAgent} />);
+    render(<DeskPrs state={state({ prs: [red] })} agents={[agent]} onFix={vi.fn()} onSelectAgent={onSelectAgent} onOpenPr={vi.fn()} />);
     expect(screen.queryByRole('button', { name: 'Arreglar con agente' })).toBeNull();
     await userEvent.click(screen.getByRole('button', { name: 'Ver agente' }));
     expect(onSelectAgent).toHaveBeenCalledWith('ag1');
@@ -90,20 +91,20 @@ describe('DeskPrs', () => {
 
   it('shows the agent on a PR whatever its CI state', () => {
     const agent = agentFixture({ pr: { repo: 'demo/relay', number: 10, url: passing.url } });
-    render(<DeskPrs state={state({ prs: [passing] })} agents={[agent]} onFix={vi.fn()} onSelectAgent={vi.fn()} />);
+    render(<DeskPrs state={state({ prs: [passing] })} agents={[agent]} onFix={vi.fn()} onSelectAgent={vi.fn()} onOpenPr={vi.fn()} />);
     expect(screen.getByRole('button', { name: 'Ver agente' })).toBeInTheDocument();
   });
 
   it('shows the agent on a fork PR instead of the fork note', () => {
     const agent = agentFixture({ pr: { repo: 'demo/relay', number: 7, url: red.url } });
-    render(<DeskPrs state={state({ prs: [{ ...red, crossRepository: true }] })} agents={[agent]} onFix={vi.fn()} onSelectAgent={vi.fn()} />);
+    render(<DeskPrs state={state({ prs: [{ ...red, crossRepository: true }] })} agents={[agent]} onFix={vi.fn()} onSelectAgent={vi.fn()} onOpenPr={vi.fn()} />);
     expect(screen.getByRole('button', { name: 'Ver agente' })).toBeInTheDocument();
     expect(screen.queryByText('PR desde un fork')).toBeNull();
   });
 
   it('offers the fix again once the agent is retired', () => {
     const agent = agentFixture({ state: 'retired', task: { kind: 'pr', repo: 'demo/relay', number: 7, headRefName: 'feat/x' }, pr: { repo: 'demo/relay', number: 7, url: red.url } });
-    render(<DeskPrs state={state({ prs: [red] })} agents={[agent]} onFix={vi.fn()} onSelectAgent={vi.fn()} />);
+    render(<DeskPrs state={state({ prs: [red] })} agents={[agent]} onFix={vi.fn()} onSelectAgent={vi.fn()} onOpenPr={vi.fn()} />);
     expect(screen.getByRole('button', { name: 'Arreglar con agente' })).toBeInTheDocument();
   });
 
@@ -117,6 +118,23 @@ describe('DeskPrs', () => {
     render(<DeskPrs state={state({ prs: [red], error: 'boom' })} {...noop} />);
     expect(screen.getByText('CI rojo')).toBeInTheDocument();
     expect(screen.getByText('No se pudo leer GitHub: boom')).toBeInTheDocument();
+  });
+
+  it('opens the view of one of your own PRs from its title, which is then not a link', async () => {
+    const onOpenPr = vi.fn();
+    const own = ownPrFixture();
+    render(<DeskPrs state={state({ prs: [own] })} {...noop} onOpenPr={onOpenPr} />);
+    expect(screen.queryByRole('link')).toBeNull();
+    await userEvent.click(screen.getByRole('button', { name: /demo\/relay#7 DEMO-12 Fix flaky login/ }));
+    expect(onOpenPr).toHaveBeenCalledWith(own.url);
+  });
+
+  it('leaves a review request as a link to GitHub that opens no view', async () => {
+    const onOpenPr = vi.fn();
+    render(<DeskPrs state={state({ prs: [review] })} {...noop} onOpenPr={onOpenPr} />);
+    expect(screen.queryByRole('button', { name: /Add export/ })).toBeNull();
+    await userEvent.click(screen.getByRole('link', { name: /Add export/ }));
+    expect(onOpenPr).not.toHaveBeenCalled();
   });
 
   it('renders nothing without state', () => {

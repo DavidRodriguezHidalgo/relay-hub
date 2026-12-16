@@ -1,16 +1,22 @@
 import { describe, expect, it, vi } from 'vitest';
-import type { DeskPr } from '@relay/shared';
+import type { DeskPr, PrReviewAlert, PrReviewer } from '@relay/shared';
 import type { GhClient } from '../../src/pr/gh-client';
 import { PrDesk, deskKey } from '../../src/pr/pr-desk';
 import { SessionStore } from '../../src/store/session-store';
 
 const red = (over: Partial<DeskPr> = {}): DeskPr => ({
   kind: 'ci-failed', repo: 'o/r', number: 1, url: 'https://github.com/o/r/pull/1', title: 'T', author: 'me',
-  headOid: 'a1', failingChecks: ['build'], headRefName: 'feat/a', crossRepository: false, ...over,
+  headOid: 'a1', failingChecks: ['build'], headRefName: 'feat/a', crossRepository: false, review: null, ...over,
 });
 const review = (over: Partial<DeskPr> = {}): DeskPr => ({
   kind: 'review-requested', repo: 'o/r', number: 2, url: 'https://github.com/o/r/pull/2', title: 'R', author: 'you',
-  headOid: '', failingChecks: [], headRefName: '', crossRepository: false, ...over,
+  headOid: '', failingChecks: [], headRefName: '', crossRepository: false, review: null, ...over,
+});
+
+const rv = (id: string, login: string, state: PrReviewer['state'] = 'APPROVED', bot = false): PrReviewer => ({ id, login, state, at: '2026-12-09T09:00:00Z', bot });
+const own = (reviews: PrReviewer[]): DeskPr => ({
+  ...red({ kind: 'ci-passing', failingChecks: [] }),
+  review: { decision: null, reviews, unresolvedThreads: 0, conflicting: false, requests: [], baseRefName: 'main' },
 });
 
 class FakeGh implements GhClient {
@@ -36,7 +42,9 @@ const setup = () => {
   const desk = new PrDesk({ gh, store, now: () => new Date('2026-12-09T10:00:00Z') });
   const alerts: DeskPr[] = [];
   desk.on('alert', (p) => alerts.push(p));
-  return { gh, store, desk, alerts };
+  const reviews: PrReviewAlert[] = [];
+  desk.on('review', (a) => reviews.push(a));
+  return { gh, store, desk, alerts, reviews };
 };
 
 describe('deskKey', () => {
@@ -212,5 +220,131 @@ describe('PrDesk', () => {
     open();
     await Promise.all([a, b]);
     expect(gh.desks).toBe(1);
+  });
+});
+
+describe('PrDesk review alerts', () => {
+  it('records the reviews already there on the first poll without alerting', async () => {
+    const { gh, desk, reviews } = setup();
+    gh.prs = [own([rv('R1', 'ana')])];
+    await desk.poll();
+    await desk.poll();
+    expect(reviews).toEqual([]);
+  });
+
+  it('alerts once for each new review by someone else', async () => {
+    const { gh, desk, reviews } = setup();
+    gh.prs = [own([])];
+    await desk.poll();
+    gh.prs = [own([rv('R1', 'ana'), rv('R2', 'bo', 'COMMENTED')])];
+    await desk.poll();
+    await desk.poll();
+    expect(reviews).toEqual([
+      { pr: gh.prs[0], review: rv('R1', 'ana') },
+      { pr: gh.prs[0], review: rv('R2', 'bo', 'COMMENTED') },
+    ]);
+  });
+
+  it('never alerts for the user, in any case, for a bot, or for a dismissed review', async () => {
+    const { gh, desk, reviews } = setup();
+    gh.prs = [own([])];
+    await desk.poll();
+    gh.prs = [own([rv('R1', 'ME'), rv('R2', 'copilot', 'COMMENTED', true), rv('R3', 'ana', 'DISMISSED')])];
+    await desk.poll();
+    expect(reviews).toEqual([]);
+  });
+
+  it('alerts for a new review that replaces an earlier one by the same reviewer', async () => {
+    const { gh, desk, reviews } = setup();
+    gh.prs = [own([rv('R1', 'ana', 'COMMENTED')])];
+    await desk.poll();
+    gh.prs = [own([rv('R3', 'ana', 'CHANGES_REQUESTED')])];
+    await desk.poll();
+    expect(reviews.map((a) => a.review.id)).toEqual(['R3']);
+  });
+
+  it('alerts at start for a review that arrived while Relay was closed', async () => {
+    const { gh, store, desk } = setup();
+    gh.prs = [own([rv('R1', 'ana')])];
+    await desk.poll();
+    const next = new PrDesk({ gh, store });
+    const reviews: PrReviewAlert[] = [];
+    next.on('review', (a) => reviews.push(a));
+    gh.prs = [own([rv('R1', 'ana'), rv('R2', 'bo')])];
+    await next.poll();
+    expect(reviews.map((a) => a.review.id)).toEqual(['R2']);
+  });
+
+  it('keeps the seen reviews when a poll fails', async () => {
+    const { gh, desk, reviews } = setup();
+    gh.prs = [own([rv('R1', 'ana')])];
+    await desk.poll();
+    gh.fail = 'boom';
+    await desk.poll();
+    gh.fail = null;
+    gh.prs = [own([rv('R1', 'ana'), rv('R2', 'bo')])];
+    await desk.poll();
+    expect(reviews.map((a) => a.review.id)).toEqual(['R2']);
+  });
+
+  it('emits reviews after the state event and the alerts', async () => {
+    const { gh, desk } = setup();
+    gh.prs = [];
+    await desk.poll();
+    const order: string[] = [];
+    desk.on('state', () => order.push('state'));
+    desk.on('alert', () => order.push('alert'));
+    desk.on('review', () => order.push('review'));
+    gh.prs = [red(), own([rv('R1', 'ana')])];
+    await desk.poll();
+    expect(order).toEqual(['state', 'alert', 'review']);
+  });
+
+  it('does not alert again for a review whose PR dropped out of a poll and came back', async () => {
+    const { gh, desk, reviews } = setup();
+    gh.prs = [own([rv('R1', 'ana')])];
+    await desk.poll();
+    gh.prs = [];
+    await desk.poll();
+    gh.prs = [own([rv('R1', 'ana')])];
+    await desk.poll();
+    expect(reviews).toEqual([]);
+  });
+
+  it('at the cap, drops only ids no longer on a PR, and never alerts again for a review still on one', async () => {
+    const { gh, store, desk, reviews } = setup();
+    const old = Array.from({ length: 1200 }, (_, i) => `old-${i}`);
+    store.setMeta('prDesk.reviewsSeen', JSON.stringify(['keep', ...old]));
+    gh.prs = [own([rv('keep', 'ana'), rv('new', 'bo')])];
+    await desk.poll();
+    expect(reviews.map((a) => a.review.id)).toEqual(['new']);
+    const stored = JSON.parse(store.getMeta('prDesk.reviewsSeen')!) as string[];
+    expect(stored).toHaveLength(1000);
+    expect(stored.slice(-2)).toEqual(['keep', 'new']);
+    await desk.poll();
+    expect(reviews).toHaveLength(1);
+  });
+
+  it('treats an unreadable stored set of reviews as absent and records without alerting', async () => {
+    const { gh, store, desk, reviews } = setup();
+    store.setMeta('prDesk.reviewsSeen', 'not json');
+    gh.prs = [own([rv('R1', 'ana')])];
+    await desk.poll();
+    expect(reviews).toEqual([]);
+    expect(JSON.parse(store.getMeta('prDesk.reviewsSeen')!)).toEqual(['R1']);
+  });
+
+  it('a throwing review listener does not stop the next one', async () => {
+    const { gh, desk } = setup();
+    gh.prs = [own([])];
+    await desk.poll();
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+    desk.on('review', () => { throw new Error('listener bug'); });
+    const got: PrReviewAlert[] = [];
+    desk.on('review', (a) => got.push(a));
+    gh.prs = [own([rv('R1', 'ana')])];
+    await desk.poll();
+    error.mockRestore();
+    expect(got.map((a) => a.review.id)).toEqual(['R1']);
   });
 });

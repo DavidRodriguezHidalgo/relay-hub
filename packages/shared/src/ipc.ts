@@ -5,7 +5,7 @@ import type { AccountUsage } from './usage';
 import type { CheckoutPlan, CheckoutResult, UpdateCheck, UpdateMode } from './updates';
 import type { MeetingsState } from './meetings';
 import type { ConnectionsState } from './connections';
-import type { PrDeskState } from './prs';
+import type { AskPreview, AskRecipient, AskResult, PrDeskState } from './prs';
 import type { Agent, AgentMessage, AgentWait } from './agents';
 import type { TranscriptEntry } from './transcript';
 import type { IssuesState } from './jira';
@@ -41,6 +41,7 @@ export const IPC = {
   meetings: 'relay:meetings',
   meetingsChanged: 'relay:meetingsChanged',
   prs: 'relay:prs',
+  refreshPrs: 'relay:refreshPrs',
   connections: 'relay:connections',
   prsChanged: 'relay:prsChanged',
   setMeetingLeadMinutes: 'relay:setMeetingLeadMinutes',
@@ -54,6 +55,7 @@ export const IPC = {
   resendAgentMessage: 'relay:resendAgentMessage',
   agentsChanged: 'relay:agentsChanged',
   focusAgent: 'relay:focusAgent',
+  focusPr: 'relay:focusPr',
   windowShown: 'relay:windowShown',
   launchAgent: 'relay:launchAgent',
   launchPrAgent: 'relay:launchPrAgent',
@@ -68,6 +70,10 @@ export const IPC = {
   setAgentRepo: 'relay:setAgentRepo',
   pickAgentRepo: 'relay:pickAgentRepo',
   takeFocusAgent: 'relay:takeFocusAgent',
+  takeFocusPr: 'relay:takeFocusPr',
+  askReviewPreview: 'relay:askReviewPreview',
+  askReviewSend: 'relay:askReviewSend',
+  setReviewChannelsPath: 'relay:setReviewChannelsPath',
 } as const;
 
 /**
@@ -86,6 +92,7 @@ export const MAIN_CHANNELS: readonly string[] = [
   IPC.setCrashReports,
   IPC.pickAgentRepo,
   IPC.takeFocusAgent,
+  IPC.takeFocusPr,
   IPC.getDiskSpace,
 ];
 
@@ -97,6 +104,7 @@ export const PUSH_CHANNELS: readonly string[] = [
   IPC.prsChanged,
   IPC.agentsChanged,
   IPC.focusAgent,
+  IPC.focusPr,
   IPC.windowShown,
   IPC.diskSpace,
 ];
@@ -139,6 +147,8 @@ export interface RelayApi {
   onMeetingsChanged(listener: (state: MeetingsState) => void): () => void;
   /** The PRs that need you: failing CI on yours, and review requests for you. */
   prs(): Promise<PrDeskState>;
+  /** Polls GitHub now instead of at the next 5-minute tick; resolves with the new state. */
+  refreshPrs(): Promise<PrDeskState>;
   /** Whether the calendar, gh and acli work; runs gh and acli each time it is asked. */
   connections(): Promise<ConnectionsState>;
   onPrsChanged(listener: (state: PrDeskState) => void): () => void;
@@ -160,10 +170,14 @@ export interface RelayApi {
   onAgentsChanged(listener: (state: { agents: Agent[]; waits: AgentWait[]; messages: AgentMessage[] }) => void): () => void;
   /** A notification was clicked: the window should show this agent. */
   onFocusAgent(listener: (agentId: string) => void): () => void;
+  /** A review notification was clicked: the window should show this PR's view. */
+  onFocusPr(listener: (url: string) => void): () => void;
   /** The window was minimised or hidden (false), or restored or shown (true). */
   onWindowShown(listener: (shown: boolean) => void): () => void;
   /** The agent the last notification click named, once; null when there is none or it was already taken. */
   takeFocusAgent(): Promise<string | null>;
+  /** The PR the last review notification click named, once; null when there is none or it was already taken. */
+  takeFocusPr(): Promise<string | null>;
   /** Resolves with the agent, which may already be `stuck`; rejects without a repo or when the issue has an agent. */
   launchAgent(issueKey: string, note: string | null): Promise<Agent>;
   launchPrAgent(repo: string, number: number): Promise<Agent>;
@@ -184,4 +198,10 @@ export interface RelayApi {
   setAgentRepo(path: string | null): Promise<void>;
   /** Opens a folder picker; the path, or null when cancelled. Does not save it. */
   pickAgentRepo(): Promise<string | null>;
+  /** The teams, people and message for asking review of one of your PRs; rejects when the PR is not on the desk. */
+  askReviewPreview(repo: string, number: number): Promise<AskPreview>;
+  /** Posts `text` to each recipient and says, for each, whether it arrived. */
+  askReviewSend(repo: string, number: number, ask: { to: AskRecipient[]; text: string }): Promise<AskResult[]>;
+  /** Null goes back to the default file. */
+  setReviewChannelsPath(path: string | null): Promise<void>;
 }

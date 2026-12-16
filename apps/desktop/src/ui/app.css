@@ -275,3 +275,26 @@
   .meeting-room--soon, .meeting-room--live { border-color: #7c3aed; box-shadow: 0 0 0 4px rgb(124 58 237 / 0.18); }
   .settings__minutes { @apply w-16 rounded-md border border-line bg-surface px-2 py-1 text-fg focus:border-focus focus:outline-none; }
 }
+
+@layer components {
+  /* the page for one of your own PRs: label and value rows under the conversation-style header */
+  .pr-view { @apply flex min-h-0 flex-1 flex-col gap-3 overflow-auto px-4 py-3; }
+  .pr-view__rows { @apply m-0 grid max-w-[80ch] grid-cols-[8rem_1fr] gap-x-4 gap-y-2 text-[13px]; }
+  .pr-view__rows dt { @apply text-muted; }
+  .pr-view__rows dd { @apply m-0 flex flex-col gap-0.5 [overflow-wrap:anywhere]; }
+  .pr-view__actions { @apply flex gap-2; }
+  .pr-view__head--ci-failed .floor__seat-state { @apply text-danger; }
+
+  .ask-review { @apply static m-0 flex max-h-full w-[440px] max-w-full flex-col gap-3 overflow-y-auto rounded-xl border border-line bg-surface p-4 text-fg; }
+  .ask-review__title { @apply m-0 text-[17px]; }
+  .ask-review__channel { @apply text-[12px] text-muted; }
+  .ask-review__message { @apply flex flex-col gap-1; }
+  .ask-review__actions { @apply flex justify-end gap-2; }
+  .settings__row:has(> input[type='text']) { @apply flex-wrap; }
+  .settings__row > input[type='text'] { @apply min-w-0 flex-1 rounded-md border border-line bg-surface px-2 py-1 text-fg focus:border-focus focus:outline-none; }
+}
+
+@layer components {
+  .settings__steps { @apply my-1 list-decimal pl-5; }
+  .settings__command { @apply block whitespace-pre-wrap [overflow-wrap:anywhere] rounded-md bg-bg p-2; }
+}

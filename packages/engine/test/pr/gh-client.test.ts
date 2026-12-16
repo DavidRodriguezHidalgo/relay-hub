@@ -54,8 +54,11 @@ describe('ExecGhClient.deskPrs', () => {
     number: 5, url: 'https://github.com/o/r/pull/5', title: 'Mine', mergeStateStatus: 'BLOCKED', headRefName: 'feat/mine', isCrossRepository: false,
     repository: { nameWithOwner: 'o/r' }, author: { login: 'me' },
     commits: { nodes: [{ commit: { oid: 'abc', statusCheckRollup: state === null ? null : { state } } }] },
+    reviewDecision: null, mergeable: 'MERGEABLE', baseRefName: 'main',
+    latestReviews: { nodes: [] }, reviewThreads: { nodes: [] }, reviewRequests: { nodes: [] },
     ...over,
   });
+  const noReview = { decision: null, reviews: [], unresolvedThreads: 0, conflicting: false, requests: [], baseRefName: 'main' };
   const reviewPr = {
     number: 9, url: 'https://github.com/o/r/pull/9', title: 'Theirs', repository: { nameWithOwner: 'o/r' }, author: { login: 'ana' },
   };
@@ -84,6 +87,7 @@ describe('ExecGhClient.deskPrs', () => {
     expect(args).toContain('mine=is:pr is:open author:me archived:false sort:updated-desc');
     expect(args).toContain('review=is:pr is:open user-review-requested:me archived:false sort:updated-desc');
     expect(args.find((a) => a.startsWith('query='))).not.toContain('author:me');
+    expect(args.find((a) => a.startsWith('query='))).toMatch(/latestReviews\(first: 20\) \{ nodes \{ id /);
   });
 
   it('asks once more about the PRs that look red, passing owner, name and number as variables', async () => {
@@ -101,9 +105,73 @@ describe('ExecGhClient.deskPrs', () => {
   it('reports own PRs with a failing required check, naming only the required ones, and the PRs awaiting the viewer review', async () => {
     const { run } = gh([mine()], [reviewPr], [[test, build, lint, preview]]);
     expect(await new ExecGhClient(run).deskPrs('me')).toEqual([
-      { kind: 'ci-failed', repo: 'o/r', number: 5, url: 'https://github.com/o/r/pull/5', title: 'Mine', author: 'me', headOid: 'abc', failingChecks: ['CI / test', 'ci/lint'], headRefName: 'feat/mine', crossRepository: false },
-      { kind: 'review-requested', repo: 'o/r', number: 9, url: 'https://github.com/o/r/pull/9', title: 'Theirs', author: 'ana', headOid: '', failingChecks: [], headRefName: '', crossRepository: false },
+      { kind: 'ci-failed', repo: 'o/r', number: 5, url: 'https://github.com/o/r/pull/5', title: 'Mine', author: 'me', headOid: 'abc', failingChecks: ['CI / test', 'ci/lint'], headRefName: 'feat/mine', crossRepository: false, review: noReview },
+      { kind: 'review-requested', repo: 'o/r', number: 9, url: 'https://github.com/o/r/pull/9', title: 'Theirs', author: 'ana', headOid: '', failingChecks: [], headRefName: '', crossRepository: false, review: null },
     ]);
+  });
+
+  it('maps the review data of your own PRs, and leaves it null on a PR awaiting your review', async () => {
+    const { run, calls } = gh([mine({
+      reviewDecision: 'CHANGES_REQUESTED', mergeable: 'CONFLICTING', baseRefName: 'develop',
+      latestReviews: { nodes: [
+        { id: 'R1', author: { __typename: 'Bot', login: 'copilot' }, state: 'COMMENTED', submittedAt: '2026-12-01T10:00:00Z' },
+        { id: 'R2', author: { __typename: 'User', login: 'ana' }, state: 'CHANGES_REQUESTED', submittedAt: '2026-12-02T10:00:00Z' },
+      ] },
+      reviewThreads: { nodes: [{ isResolved: true }, { isResolved: false }, { isResolved: false }] },
+      reviewRequests: { nodes: [
+        { requestedReviewer: { __typename: 'Team', slug: 'core', name: 'Core' } },
+        { requestedReviewer: { __typename: 'User', login: 'bo', name: 'Bo' } },
+        { requestedReviewer: { __typename: 'Bot' } },
+      ] },
+    }, 'SUCCESS')], [reviewPr]);
+    const [own, theirs] = await new ExecGhClient(run).deskPrs('me');
+    expect(own?.review).toEqual({
+      decision: 'CHANGES_REQUESTED',
+      reviews: [
+        { id: 'R2', login: 'ana', state: 'CHANGES_REQUESTED', at: '2026-12-02T10:00:00Z', bot: false },
+        { id: 'R1', login: 'copilot', state: 'COMMENTED', at: '2026-12-01T10:00:00Z', bot: true },
+      ],
+      unresolvedThreads: 2,
+      conflicting: true,
+      requests: [{ kind: 'team', slug: 'core', name: 'Core' }, { kind: 'user', login: 'bo', name: 'Bo' }],
+      baseRefName: 'develop',
+    });
+    expect(theirs?.review).toBeNull();
+    expect(calls).toHaveLength(1);
+  });
+
+  it('keeps only submitted reviews by a known author with an id, and maps an APPROVED decision', async () => {
+    const { run } = gh([mine({
+      reviewDecision: 'APPROVED',
+      latestReviews: { nodes: [
+        { id: 'R3', author: { __typename: 'User', login: 'ana' }, state: 'APPROVED', submittedAt: '2026-12-02T10:00:00Z' },
+        { id: 'R4', author: { __typename: 'User', login: 'bo' }, state: 'PENDING', submittedAt: null },
+        { id: 'R5', author: null, state: 'COMMENTED', submittedAt: '2026-12-03T10:00:00Z' },
+        { author: { __typename: 'User', login: 'cy' }, state: 'COMMENTED', submittedAt: '2026-12-04T10:00:00Z' },
+      ] },
+    }, 'SUCCESS')]);
+    const [pr] = await new ExecGhClient(run).deskPrs('me');
+    expect(pr?.review?.decision).toBe('APPROVED');
+    expect(pr?.review?.reviews).toEqual([{ id: 'R3', login: 'ana', state: 'APPROVED', at: '2026-12-02T10:00:00Z', bot: false }]);
+  });
+
+  it.each([['MERGEABLE', false], ['UNKNOWN', null]])('maps mergeable %s to conflicting %s', async (mergeable, conflicting) => {
+    const { run } = gh([mine({ mergeable })]);
+    const [own] = await new ExecGhClient(run).deskPrs('me');
+    expect(own?.review?.conflicting).toBe(conflicting);
+  });
+
+  it('skips a review request that has no slug or login', async () => {
+    const { run } = gh([mine({
+      reviewRequests: { nodes: [
+        { requestedReviewer: { __typename: 'Team', name: 'Core' } },
+        { requestedReviewer: { __typename: 'User', name: 'Bo' } },
+        { requestedReviewer: { __typename: 'User', login: 'cy', name: 'Cy' } },
+        { requestedReviewer: null },
+      ] },
+    }, 'SUCCESS')]);
+    const [pr] = await new ExecGhClient(run).deskPrs('me');
+    expect(pr?.review?.requests).toEqual([{ kind: 'user', login: 'cy', name: 'Cy' }]);
   });
 
   it('reports a PR whose rollup state is ERROR', async () => {
