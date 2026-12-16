@@ -38,11 +38,23 @@ const fold = (name: string): string => name.trim().replace(/^[#@]/, '').toLowerC
 const namesOf = (v: unknown): string[] =>
   v && typeof v === 'object' ? NAME_KEYS.flatMap((k) => Object.entries(v).flatMap(([key, name]) => (key === k && typeof name === 'string' ? [name] : []))) : [];
 
-/** Every object with a string `id` inside a tool result, with the names it carries; a string is read as JSON when it looks like JSON, else it holds no entries. */
+/** The entries of the connector's markdown: blocks split by `---`, each with a `Name:` line and an id from `User ID:` or the `/archives/<id>` permalink; archived channels are left out. */
+function* markdownEntries(text: string): Generator<{ id: string; names: string[] }> {
+  for (const block of text.split(/^---$/m)) {
+    const name = block.match(/^Name:[ \t]*(.+)$/m)?.[1];
+    const id = block.match(/^User ID:[ \t]*(\S+)/m)?.[1] ?? block.match(/\/archives\/([A-Za-z0-9]+)/)?.[1];
+    if (name && id && !/^Is Archived:[ \t]*true/im.test(block)) yield { id, names: [name] };
+  }
+}
+
+/** Every entry inside a tool result, with the names it carries: objects with a string `id`, and the connector's markdown. */
 function* slackEntries(value: unknown): Generator<{ id: string; names: string[] }> {
   if (typeof value === 'string') {
     const text = value.trim();
-    if (!text.startsWith('{') && !text.startsWith('[')) return;
+    if (!text.startsWith('{') && !text.startsWith('[')) {
+      yield* markdownEntries(text);
+      return;
+    }
     try {
       yield* slackEntries(JSON.parse(text));
     } catch {

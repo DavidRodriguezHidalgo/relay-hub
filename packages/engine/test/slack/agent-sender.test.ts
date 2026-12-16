@@ -136,6 +136,60 @@ describe('askViaAgentRequest', () => {
   });
 });
 
+describe('the recorder on the connector markdown', () => {
+  const CHANNELS = JSON.stringify({
+    results:
+      '# Search Results for: \n\n## Channels (3 results)\n### Result 1 of 3\nName: #team-x\nCreator: Ana (<@U0AAAAAA1)\nCreated: 2020-01-01 10:00:00 CET\nPurpose: Team X\nPermalink: [link](https://example.slack.com/archives/C0TEAMX01)\nIs Archived: false\nChannel Type: public_channel\n\n---\n\n### Result 2 of 3\nName: #team-x-alerts\nCreator: Ana (<@U0AAAAAA1)\nCreated: 2020-01-01 10:00:00 CET\nPermalink: [link](https://example.slack.com/archives/C0ALERT01)\nIs Archived: false\nChannel Type: public_channel\n\n---\n\n### Result 3 of 3\nName: #old\nPermalink: [link](https://example.slack.com/archives/C0OLD0001)\nIs Archived: true\nChannel Type: public_channel\n\n---\n\n',
+    pagination_info: 'x',
+  });
+  const USERS = JSON.stringify({
+    results:
+      '# Search Results for: \n\n## Users (1 results)\n### Result 1 of 1\nName: Marta Pérez\nUser ID: U0MARTA01\nTitle: Engineer\nEmail: marta@example.com\nTimezone: Europe/Madrid\nPermalink: [link](https://example.slack.com/team/U0MARTA01)\n\n---\n\n',
+    pagination_info: 'x',
+  });
+  const decide = async (r: ReturnType<typeof askViaAgentRequest>, id: string) => {
+    const out = await hookOf(r.options)!(pre(SEND, { channel_id: id, message: TEXT }), undefined, signal);
+    return (out as { hookSpecificOutput?: { permissionDecision?: string } }).hookSpecificOutput?.permissionDecision ?? 'allow';
+  };
+
+  it('records team-x and never team-x-alerts', async () => {
+    const r = askViaAgentRequest([{ channel: 'team-x' }], TEXT, '/h');
+    await found(r.options, SEARCH_CHANNELS, CHANNELS);
+    expect(await decide(r, 'C0ALERT01')).toBe('deny');
+    expect(await decide(r, 'C0TEAMX01')).toBe('allow');
+  });
+
+  it('does not record an archived channel', async () => {
+    const r = askViaAgentRequest([{ channel: 'old' }], TEXT, '/h');
+    await found(r.options, SEARCH_CHANNELS, CHANNELS);
+    expect(await decide(r, 'C0OLD0001')).toBe('deny');
+  });
+
+  it('reads the markdown inside a content block too', async () => {
+    const r = askViaAgentRequest([{ channel: 'team-x' }], TEXT, '/h');
+    await found(r.options, SEARCH_CHANNELS, { content: [{ type: 'text', text: CHANNELS }] });
+    expect(await decide(r, 'C0TEAMX01')).toBe('allow');
+  });
+
+  it('matches a person by exact name, ignoring case and spaces', async () => {
+    const r = askViaAgentRequest([{ dm: 'mperez', name: '  marta PÉREZ ' }], TEXT, '/h');
+    await found(r.options, SEARCH_USERS, USERS);
+    expect(await decide(r, 'U0MARTA01')).toBe('allow');
+  });
+
+  it('does not match a person whose name only contains the recipient name', async () => {
+    const r = askViaAgentRequest([{ dm: 'marta', name: 'Marta' }], TEXT, '/h');
+    await found(r.options, SEARCH_USERS, USERS);
+    expect(await decide(r, 'U0MARTA01')).toBe('deny');
+  });
+
+  it('matches the login when Slack Name equals it', async () => {
+    const r = askViaAgentRequest([{ dm: 'marta pérez', name: 'x' }], TEXT, '/h');
+    await found(r.options, SEARCH_USERS, USERS);
+    expect(await decide(r, 'U0MARTA01')).toBe('allow');
+  });
+});
+
 describe('agentsDisabledSender', () => {
   it('starts nothing and reports every recipient as not sent', async () => {
     expect(await agentsDisabledSender([{ channel: 'a' }, { dm: 'ana', name: 'Ana' }], 'hi')).toEqual([
