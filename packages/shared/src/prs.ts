@@ -1,4 +1,5 @@
 export interface PrReviewer {
+  id: string;
   login: string;
   state: 'APPROVED' | 'CHANGES_REQUESTED' | 'COMMENTED' | 'DISMISSED';
   at: string;
@@ -41,6 +42,9 @@ export interface DeskPr {
   /** Review state of the user's own PRs; null for review-requested. */
   review: PrReview | null;
 }
+
+/** A new review on one of the user's own PRs that alerts: a dismissed one never does. */
+export interface PrReviewAlert { pr: DeskPr; review: PrReviewer & { state: Exclude<PrReviewer['state'], 'DISMISSED'> } }
 
 export interface PrDeskState {
   prs: DeskPr[];

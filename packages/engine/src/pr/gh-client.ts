@@ -43,7 +43,7 @@ const DESK_QUERY = `query($mine: String!, $review: String!) {
       ${PR_FIELDS} mergeStateStatus headRefName isCrossRepository
       commits(last: 1) { nodes { commit { oid statusCheckRollup { state } } } }
       reviewDecision mergeable baseRefName
-      latestReviews(first: 20) { nodes { author { __typename login } state submittedAt } }
+      latestReviews(first: 20) { nodes { id author { __typename login } state submittedAt } }
       reviewThreads(first: 100) { nodes { isResolved } }
       reviewRequests(first: 20) { nodes { requestedReviewer { __typename ... on Team { slug name } ... on User { login name } } } }
     } }
@@ -75,7 +75,7 @@ type GqlPr = {
   reviewDecision?: PrReview['decision'];
   mergeable?: string;
   baseRefName?: string;
-  latestReviews?: { nodes: { author: { __typename: string; login: string } | null; state: string; submittedAt: string | null }[] };
+  latestReviews?: { nodes: { id?: string; author: { __typename: string; login: string } | null; state: string; submittedAt: string | null }[] };
   reviewThreads?: { nodes: { isResolved: boolean }[] };
   reviewRequests?: { nodes: { requestedReviewer: { __typename: string; slug?: string; login?: string; name?: string } | null }[] };
 };
@@ -97,8 +97,8 @@ const reviewOf = (pr: GqlPr): PrReview => ({
   decision: pr.reviewDecision ?? null,
   reviews: (pr.latestReviews?.nodes ?? [])
     .flatMap((r): PrReviewer[] =>
-      r.author && r.submittedAt && SUBMITTED_STATES.includes(r.state as PrReviewer['state'])
-        ? [{ login: r.author.login, state: r.state as PrReviewer['state'], at: r.submittedAt, bot: r.author.__typename === 'Bot' }]
+      typeof r.id === 'string' && r.author && r.submittedAt && SUBMITTED_STATES.includes(r.state as PrReviewer['state'])
+        ? [{ id: r.id, login: r.author.login, state: r.state as PrReviewer['state'], at: r.submittedAt, bot: r.author.__typename === 'Bot' }]
         : [])
     .sort((a, b) => b.at.localeCompare(a.at)),
   unresolvedThreads: (pr.reviewThreads?.nodes ?? []).filter((t) => !t.isResolved).length,

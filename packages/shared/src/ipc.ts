@@ -55,6 +55,7 @@ export const IPC = {
   resendAgentMessage: 'relay:resendAgentMessage',
   agentsChanged: 'relay:agentsChanged',
   focusAgent: 'relay:focusAgent',
+  focusPr: 'relay:focusPr',
   windowShown: 'relay:windowShown',
   launchAgent: 'relay:launchAgent',
   launchPrAgent: 'relay:launchPrAgent',
@@ -69,6 +70,7 @@ export const IPC = {
   setAgentRepo: 'relay:setAgentRepo',
   pickAgentRepo: 'relay:pickAgentRepo',
   takeFocusAgent: 'relay:takeFocusAgent',
+  takeFocusPr: 'relay:takeFocusPr',
   askReviewPreview: 'relay:askReviewPreview',
   askReviewSend: 'relay:askReviewSend',
   setReviewChannelsPath: 'relay:setReviewChannelsPath',
@@ -90,6 +92,7 @@ export const MAIN_CHANNELS: readonly string[] = [
   IPC.setCrashReports,
   IPC.pickAgentRepo,
   IPC.takeFocusAgent,
+  IPC.takeFocusPr,
   IPC.getDiskSpace,
 ];
 
@@ -101,6 +104,7 @@ export const PUSH_CHANNELS: readonly string[] = [
   IPC.prsChanged,
   IPC.agentsChanged,
   IPC.focusAgent,
+  IPC.focusPr,
   IPC.windowShown,
   IPC.diskSpace,
 ];
@@ -166,10 +170,14 @@ export interface RelayApi {
   onAgentsChanged(listener: (state: { agents: Agent[]; waits: AgentWait[]; messages: AgentMessage[] }) => void): () => void;
   /** A notification was clicked: the window should show this agent. */
   onFocusAgent(listener: (agentId: string) => void): () => void;
+  /** A review notification was clicked: the window should show this PR's view. */
+  onFocusPr(listener: (url: string) => void): () => void;
   /** The window was minimised or hidden (false), or restored or shown (true). */
   onWindowShown(listener: (shown: boolean) => void): () => void;
   /** The agent the last notification click named, once; null when there is none or it was already taken. */
   takeFocusAgent(): Promise<string | null>;
+  /** The PR the last review notification click named, once; null when there is none or it was already taken. */
+  takeFocusPr(): Promise<string | null>;
   /** Resolves with the agent, which may already be `stuck`; rejects without a repo or when the issue has an agent. */
   launchAgent(issueKey: string, note: string | null): Promise<Agent>;
   launchPrAgent(repo: string, number: number): Promise<Agent>;

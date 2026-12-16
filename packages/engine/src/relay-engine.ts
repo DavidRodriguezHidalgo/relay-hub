@@ -3,7 +3,7 @@ import { access, mkdir, realpath, rm, stat, writeFile } from 'node:fs/promises';
 import { basename, isAbsolute, join, resolve } from 'node:path';
 import { existsSync, readFileSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
-import { parseChannel, type ApprovalDecision, type DeskPr, type ExternalSessions, type PrDeskState, type SessionState, type DeliveryMode, type MessageOrigin, type RunnerEvent, type RunState, type SessionSummary, type TranscriptEntry, type UpdateCheck, type ModelChoice, type AccountUsage, type SessionFailure, type NewSessionModel, type RelaySettings, type MeetingReminder, type MeetingsState, type ConnectionsState, type Agent, type AgentMessage, type AgentWait, type QueuedMessage, type IssuesState, type LiveEntry, type AskPreview, type AskRecipient, type AskResult } from '@relay/shared';
+import { parseChannel, type ApprovalDecision, type DeskPr, type ExternalSessions, type PrDeskState, type SessionState, type DeliveryMode, type MessageOrigin, type RunnerEvent, type RunState, type SessionSummary, type TranscriptEntry, type UpdateCheck, type ModelChoice, type AccountUsage, type SessionFailure, type NewSessionModel, type RelaySettings, type MeetingReminder, type MeetingsState, type ConnectionsState, type Agent, type AgentMessage, type AgentWait, type QueuedMessage, type IssuesState, type LiveEntry, type AskPreview, type AskRecipient, type AskResult, type PrReviewAlert } from '@relay/shared';
 import { MeetingWatcher, type ReadCalendar } from './meetings/meeting-watcher';
 import { ApprovalQueue } from './approvals/approval-queue';
 import { classifyCleanupToolUse, DEFAULT_CLEANUP_DIR } from './approvals/cleanup-rules';
@@ -919,6 +919,12 @@ export class RelayEngine {
   onPrAlert(listener: (pr: DeskPr) => void): () => void {
     this.prDesk.on('alert', listener);
     return () => this.prDesk.off('alert', listener);
+  }
+
+  /** Fires once for each new review by someone else on one of the user's own PRs. */
+  onPrReview(listener: (a: PrReviewAlert) => void): () => void {
+    this.prDesk.on('review', listener);
+    return () => this.prDesk.off('review', listener);
   }
 
   onReminder(listener: (r: MeetingReminder) => void): () => void {

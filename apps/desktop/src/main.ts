@@ -17,6 +17,7 @@ import { loadWhenServing } from './dev-server-load';
 import { createCalendarReader } from './calendar-reader';
 import { meetingNotification } from './meeting-notification';
 import { prNotification } from './pr-notification';
+import { reviewNotification } from './review-notification';
 import { agentNotification } from './agent-notification';
 import { sessionNotification } from './session-notification';
 import { nextDiskState, readDiskSpace, sameDiskView } from './disk-space';
@@ -49,6 +50,7 @@ let engine: RelayEngine | null = null;
 const liveNotifications = new Set<Notification>();
 /** The agent the last notification click named, kept until the window takes it: a window the click creates is not listening yet. */
 let focusAgentId: string | null = null;
+let focusPrUrl: string | null = null;
 
 /** A bundled file: in the app's Resources folder when packaged, under apps/desktop when run from the checkout. */
 function bundledFile(checkoutPath: string, name: string): string {
@@ -164,11 +166,18 @@ function watchAgents(current: RelayEngine): void {
   });
 }
 
-/** Notifies for each PR that newly needs the user; a click opens it on GitHub. */
+/** Notifies for each PR that newly needs the user, and for each new review on the user's PRs. A click opens the PR on GitHub or its view in the window. */
 function watchPrs(current: RelayEngine): void {
   current.onPrAlert((pr) => {
     const { title, body } = prNotification(pr);
     notify(title, body, () => void shell.openExternal(pr.url));
+  });
+  current.onPrReview((a) => {
+    const { title, body } = reviewNotification(a);
+    notify(title, body, () => {
+      focusPrUrl = a.pr.url;
+      showWindow().webContents.send(IPC.focusPr, a.pr.url);
+    });
   });
 }
 
@@ -255,6 +264,11 @@ async function start(): Promise<void> {
     const id = focusAgentId;
     focusAgentId = null;
     return id;
+  });
+  ipcMain.handle(IPC.takeFocusPr, () => {
+    const url = focusPrUrl;
+    focusPrUrl = null;
+    return url;
   });
   ipcMain.handle(IPC.pickAgentRepo, async () => {
     const { canceled, filePaths } = await dialog.showOpenDialog({ properties: ['openDirectory'] });

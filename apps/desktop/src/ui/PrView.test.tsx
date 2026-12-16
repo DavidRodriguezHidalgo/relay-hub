@@ -71,8 +71,8 @@ describe('PrView', () => {
       ownPrFixture({
         review: reviewFixture({
           reviews: [
-            { login: 'ana', state: 'APPROVED', at: ago(5), bot: false },
-            { login: 'copilot', state: 'COMMENTED', at: ago(120), bot: true },
+            { id: 'R1', login: 'ana', state: 'APPROVED', at: ago(5), bot: false },
+            { id: 'R2', login: 'copilot', state: 'COMMENTED', at: ago(120), bot: true },
           ],
         }),
       }),
