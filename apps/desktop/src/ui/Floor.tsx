@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import type { Agent, AgentWait, ApprovalDecision, DiskSpace, MeetingsState, PendingApproval, PrDeskState, RelayApi, SessionSummary } from '@relay/shared';
+import type { Agent, AgentWait, AutofixEntry, ApprovalDecision, DiskSpace, MeetingsState, PendingApproval, PrDeskState, RelayApi, SessionSummary } from '@relay/shared';
 import { AgentZone } from './AgentZone';
 import { ApprovalsDrawer } from './ApprovalsDrawer';
 import { DeskPrs } from './DeskPrs';
@@ -13,6 +13,8 @@ import { useCleanup } from './useCleanup';
 export interface FloorProps {
   meetings: MeetingsState | null;
   prs: PrDeskState | null;
+  /** The PRs with autofix on. */
+  autofix: AutofixEntry[];
   approvals: PendingApproval[];
   sessions: SessionSummary[];
   onDecide: (id: string, decision: ApprovalDecision) => void;
@@ -33,7 +35,7 @@ export interface FloorProps {
 }
 
 /** The office floor: the meeting room and your desk side by side, the agents' area below. */
-export function Floor({ meetings, prs, approvals, sessions, onDecide, agents, waits, focusedId, onSelectAgent, onOpenPr, onSelectSession, activityOf, disk, agentApi }: FloorProps) {
+export function Floor({ meetings, prs, autofix, approvals, sessions, onDecide, agents, waits, focusedId, onSelectAgent, onOpenPr, onSelectSession, activityOf, disk, agentApi }: FloorProps) {
   const [picking, setPicking] = useState(false);
   const deskApprovals = sessionApprovals(approvals, waits);
   // a notification click must show its agent even while the picker is open
@@ -58,6 +60,7 @@ export function Floor({ meetings, prs, approvals, sessions, onDecide, agents, wa
         <DeskPrs
           state={prs}
           agents={agents}
+          autofix={autofix}
           onFix={launch.onFix}
           onSelectAgent={select}
           onOpenPr={onOpenPr}

@@ -21,7 +21,7 @@ type Props = FloorProps & {
 };
 
 /** What one object of the desk opens: the office's own cards for it, beside the desk. */
-export function DeskPanelView({ panel, onPanel, meetings, prs, approvals, sessions, onDecide, agents, waits, focusedId, onSelectAgent, onOpenPr, onSelectSession, activityOf, agentApi }: Props) {
+export function DeskPanelView({ panel, onPanel, meetings, prs, autofix, approvals, sessions, onDecide, agents, waits, focusedId, onSelectAgent, onOpenPr, onSelectSession, activityOf, agentApi }: Props) {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') onPanel(null);
@@ -48,6 +48,7 @@ export function DeskPanelView({ panel, onPanel, meetings, prs, approvals, sessio
           <DeskPrs
             state={prs}
             agents={agents}
+            autofix={autofix}
             onFix={launch.onFix}
             onSelectAgent={onSelectAgent}
             onOpenPr={onOpenPr}

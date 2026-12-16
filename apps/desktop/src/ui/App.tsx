@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   IPC,
+  agentOnPr,
   PUSH_CHANNELS,
   type SessionSummary,
   type UpdateCheck,
@@ -18,6 +19,7 @@ import { pollUsage } from './usagePoller';
 import { applyTheme, loadTheme, saveTheme, systemTheme, type Theme } from './theme';
 import { useRunState } from './useRunState';
 import { useMeetings } from './useMeetings';
+import { useAutofix } from './useAutofix';
 import { usePrs } from './usePrs';
 import { useAgents } from './useAgents';
 import { useDisk } from './useDisk';
@@ -199,6 +201,7 @@ export function App() {
   const run = useRunState();
   const meetings = useMeetings();
   const prs = usePrs();
+  const autofix = useAutofix() ?? [];
   const [focusedPr, setFocusedPr] = useState<string | null>(null);
   /** The PR view shows only while the PR is still on the desk and is one of yours. */
   const openPr = prs?.prs.find((p) => p.url === focusedPr);
@@ -398,7 +401,15 @@ export function App() {
           onBack={() => setFocusedAgent(null)}
         />
       ) : openPr?.review ? (
-        <PrView key={openPr.url} pr={{ ...openPr, review: openPr.review }} api={window.relay} onBack={() => setFocusedPr(null)} />
+        <PrView
+          key={openPr.url}
+          pr={{ ...openPr, review: openPr.review }}
+          api={window.relay}
+          autofix={autofix.find((a) => a.url === openPr.url) ?? null}
+          agent={agentOnPr(agents, openPr.repo, openPr.number)}
+          onSelectAgent={setFocusedAgent}
+          onBack={() => setFocusedPr(null)}
+        />
       ) : openSession ? (
         <SessionConversation
           key={openSession.id}
@@ -417,6 +428,7 @@ export function App() {
         hidden={Boolean(focused || openPr?.review || openSession)}
         meetings={meetings}
         prs={prs}
+        autofix={autofix}
         approvals={run.approvals}
         sessions={sessions}
         onDecide={(id, d) => void window.relay.decide(id, d)}

@@ -1,7 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { render, screen, within } from '@testing-library/react';
+import { cleanup, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import type { PrDeskState, RelayApi } from '@relay/shared';
+import type { Agent, AutofixEntry, PrDeskState, RelayApi } from '@relay/shared';
+import { agentFixture } from './agentFixtures';
 import { PrView } from './PrView';
 import { ownPrFixture, previewFixture, reviewFixture, threadsFixture } from './prFixtures';
 
@@ -12,7 +13,10 @@ const apiFixture = () => ({
   refreshPrs: vi.fn<RelayApi['refreshPrs']>().mockResolvedValue({ prs: [], error: null, checkedAt: null } satisfies PrDeskState),
   askReviewPreview: vi.fn<RelayApi['askReviewPreview']>().mockResolvedValue(previewFixture()),
   askReviewSend: vi.fn<RelayApi['askReviewSend']>().mockResolvedValue([]),
+  setAutofix: vi.fn<RelayApi['setAutofix']>().mockResolvedValue(undefined),
 });
+
+const entry: AutofixEntry = { url: 'https://github.com/demo/relay/pull/7', repo: 'demo/relay', number: 7, error: null };
 
 describe('PrView', () => {
   beforeEach(() => {
@@ -21,9 +25,10 @@ describe('PrView', () => {
   });
   afterEach(() => vi.useRealTimers());
 
-  const setup = (pr = ownPrFixture(), api = apiFixture(), onBack = vi.fn()) => {
-    render(<PrView pr={pr} api={api} onBack={onBack} />);
-    return { api, onBack };
+  const setup = (pr = ownPrFixture(), api = apiFixture(), onBack = vi.fn(), extra: { autofix?: AutofixEntry | null; agent?: Agent | null } = {}) => {
+    const onSelectAgent = vi.fn();
+    render(<PrView pr={pr} api={api} onBack={onBack} autofix={extra.autofix ?? null} agent={extra.agent ?? null} onSelectAgent={onSelectAgent} />);
+    return { api, onBack, onSelectAgent };
   };
 
   it('has the house header: back, repo#n · title, branch → base, and the GitHub link', async () => {
@@ -92,7 +97,7 @@ describe('PrView', () => {
   });
 
   it('says one thread in the singular, and none', () => {
-    const { unmount } = render(<PrView pr={ownPrFixture({ review: reviewFixture({ threads: threadsFixture(1) }) })} api={apiFixture()} onBack={vi.fn()} />);
+    const { unmount } = render(<PrView pr={ownPrFixture({ review: reviewFixture({ threads: threadsFixture(1) }) })} api={apiFixture()} autofix={null} agent={null} onSelectAgent={vi.fn()} onBack={vi.fn()} />);
     expect(screen.getByText('1 hilo sin resolver')).toBeInTheDocument();
     unmount();
     setup();
@@ -100,7 +105,7 @@ describe('PrView', () => {
   });
 
   it('says whether there are conflicts', () => {
-    const { unmount } = render(<PrView pr={ownPrFixture({ review: reviewFixture({ conflicting: true }) })} api={apiFixture()} onBack={vi.fn()} />);
+    const { unmount } = render(<PrView pr={ownPrFixture({ review: reviewFixture({ conflicting: true }) })} api={apiFixture()} autofix={null} agent={null} onSelectAgent={vi.fn()} onBack={vi.fn()} />);
     expect(screen.getByText('Conflictos')).toBeInTheDocument();
     unmount();
     setup();
@@ -108,7 +113,7 @@ describe('PrView', () => {
   });
 
   it('does not claim no conflicts while GitHub is still checking', () => {
-    render(<PrView pr={ownPrFixture({ review: reviewFixture({ conflicting: null }) })} api={apiFixture()} onBack={vi.fn()} />);
+    render(<PrView pr={ownPrFixture({ review: reviewFixture({ conflicting: null }) })} api={apiFixture()} autofix={null} agent={null} onSelectAgent={vi.fn()} onBack={vi.fn()} />);
     expect(screen.getByText('Comprobando conflictos…')).toBeInTheDocument();
     expect(screen.queryByText('Sin conflictos')).not.toBeInTheDocument();
   });
@@ -179,5 +184,55 @@ describe('PrView', () => {
     setup(ownPrFixture(), api);
     expect(await screen.findByRole('alert')).toHaveTextContent('PR no encontrado');
     expect(screen.getByRole('button', { name: 'Pedir review' })).toBeDisabled();
+  });
+
+  describe('autofix', () => {
+    it('switches autofix on and off', async () => {
+      const on = setup();
+      await userEvent.click(screen.getByRole('checkbox', { name: 'Autofix' }));
+      expect(on.api.setAutofix).toHaveBeenCalledWith('https://github.com/demo/relay/pull/7', true);
+      cleanup();
+      const off = setup(ownPrFixture(), apiFixture(), vi.fn(), { autofix: entry });
+      expect(screen.getByRole('checkbox', { name: 'Autofix' })).toBeChecked();
+      await userEvent.click(screen.getByRole('checkbox', { name: 'Autofix' }));
+      expect(off.api.setAutofix).toHaveBeenCalledWith('https://github.com/demo/relay/pull/7', false);
+    });
+
+    it('says what autofix does', () => {
+      setup();
+      expect(screen.getByText('Arregla solo CI rojo, cambios pedidos, hilos sin resolver y conflictos mientras esté activo')).toBeInTheDocument();
+    });
+
+    it('disables autofix on a fork PR', () => {
+      setup(ownPrFixture({ crossRepository: true }));
+      expect(screen.getByRole('checkbox', { name: 'Autofix' })).toBeDisabled();
+      expect(screen.getByText('PR desde un fork')).toBeInTheDocument();
+    });
+
+    it('shows the autofix error', () => {
+      setup(ownPrFixture(), apiFixture(), vi.fn(), { autofix: { ...entry, error: 'sin clon local' } });
+      expect(screen.getByRole('alert')).toHaveTextContent('Autofix: sin clon local');
+    });
+
+    it('shows a rejected setAutofix the way a refresh error shows', async () => {
+      const api = apiFixture();
+      api.setAutofix.mockRejectedValue(new Error('no se pudo guardar'));
+      setup(ownPrFixture(), api);
+      await userEvent.click(screen.getByRole('checkbox', { name: 'Autofix' }));
+      expect(await screen.findByRole('alert')).toHaveTextContent('no se pudo guardar');
+    });
+
+    it('shows «Arreglando…» and «Ver agente» while the agent works', async () => {
+      const { onSelectAgent } = setup(ownPrFixture(), apiFixture(), vi.fn(), { autofix: entry, agent: agentFixture({ id: 'ag9', state: 'working' }) });
+      expect(screen.getByText('Arreglando…')).toBeInTheDocument();
+      await userEvent.click(screen.getByRole('button', { name: 'Ver agente' }));
+      expect(onSelectAgent).toHaveBeenCalledWith('ag9');
+    });
+
+    it('shows «Ver agente» without «Arreglando…» when the agent is not working', () => {
+      setup(ownPrFixture(), apiFixture(), vi.fn(), { agent: agentFixture({ state: 'done' }) });
+      expect(screen.queryByText('Arreglando…')).toBeNull();
+      expect(screen.getByRole('button', { name: 'Ver agente' })).toBeInTheDocument();
+    });
   });
 });

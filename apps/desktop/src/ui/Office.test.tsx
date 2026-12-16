@@ -78,6 +78,7 @@ function props(over: Partial<Props> = {}): Props {
     hidden: false,
     meetings: null,
     prs: { prs: [red], error: null, checkedAt: null },
+    autofix: [],
     approvals: [approval],
     sessions: [session],
     onDecide: vi.fn(),
