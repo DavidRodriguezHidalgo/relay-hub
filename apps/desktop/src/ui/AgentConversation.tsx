@@ -8,7 +8,7 @@ import { useConversation } from './useConversation';
 
 type Api = Pick<
   RelayApi,
-  'agentConversation' | 'messageAgent' | 'resendAgentMessage' | 'answerAgentWait' | 'resumeAgent' | 'retireAgent' | 'deleteAgentWorktree'
+  'agentConversation' | 'messageAgent' | 'saveAttachment' | 'resendAgentMessage' | 'answerAgentWait' | 'resumeAgent' | 'retireAgent' | 'deleteAgentWorktree'
 >;
 
 interface Props {
@@ -181,7 +181,7 @@ function Session({ agent, sessionId, live, waits, messages, api }: SessionProps)
           </li>
         )}
       </ol>
-      {!retired && <Compose label="Mensaje al agente" placeholder="Escribe al agente…" send={(text) => api.messageAgent(agent.id, text)} />}
+      {!retired && <Compose label="Mensaje al agente" placeholder="Escribe al agente…" send={(text) => api.messageAgent(agent.id, text)} attach={api.saveAttachment} />}
     </>
   );
 }
@@ -354,20 +354,37 @@ interface ComposeProps {
   label: string;
   placeholder: string;
   send: (text: string) => Promise<unknown>;
+  /** Saves a pasted or dropped image and returns the path the agent can read it at. */
+  attach: (name: string, bytes: Uint8Array) => Promise<string>;
 }
 
-export function Compose({ label, placeholder, send }: ComposeProps) {
+const imagesIn = (files: FileList) => Array.from(files).filter((f) => f.type.startsWith('image/'));
+
+/** The box that writes to an agent or session: Enter sends, and pasted or dropped images ride along as file paths. */
+export function Compose({ label, placeholder, send, attach }: ComposeProps) {
   const [text, setText] = useState('');
+  const [files, setFiles] = useState<File[]>([]);
   const { busy, error, act } = useAct();
+  const canSend = !busy && (text.trim() !== '' || files.length > 0);
+  const submit = () =>
+    act(async () => {
+      const paths = await Promise.all(files.map(async (f) => attach(f.name, new Uint8Array(await f.arrayBuffer()))));
+      await send([text.trim(), ...paths].filter(Boolean).join('\n'));
+      setText('');
+      setFiles([]);
+    });
+  const take = (e: { preventDefault: () => void }, list: FileList) => {
+    const images = imagesIn(list);
+    if (images.length === 0) return;
+    e.preventDefault();
+    setFiles((prev) => [...prev, ...images]);
+  };
   return (
     <form
       className="conversation__compose"
       onSubmit={(e) => {
         e.preventDefault();
-        void act(async () => {
-          await send(text.trim());
-          setText('');
-        });
+        void submit();
       }}
     >
       {error && (
@@ -375,8 +392,36 @@ export function Compose({ label, placeholder, send }: ComposeProps) {
           {error}
         </p>
       )}
-      <textarea rows={3} aria-label={label} placeholder={placeholder} value={text} onChange={(e) => setText(e.target.value)} />
-      <button type="submit" className="btn-primary" disabled={busy || !text.trim()}>
+      <div className="compose__field">
+        {files.length > 0 && (
+          <ul className="compose__chips">
+            {files.map((f, n) => (
+              <li key={n} className="compose__chip">
+                {f.name}
+                <button type="button" aria-label={`Quitar ${f.name}`} onClick={() => setFiles((prev) => prev.filter((_, i) => i !== n))}>
+                  ✕
+                </button>
+              </li>
+            ))}
+          </ul>
+        )}
+        <textarea
+          rows={3}
+          aria-label={label}
+          placeholder={placeholder}
+          value={text}
+          onChange={(e) => setText(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key !== 'Enter' || e.shiftKey || e.nativeEvent.isComposing || !canSend) return;
+            e.preventDefault();
+            void submit();
+          }}
+          onPaste={(e) => take(e, e.clipboardData.files)}
+          onDragOver={(e) => e.preventDefault()}
+          onDrop={(e) => take(e, e.dataTransfer.files)}
+        />
+      </div>
+      <button type="submit" className="btn-primary" disabled={!canSend}>
         Enviar
       </button>
     </form>

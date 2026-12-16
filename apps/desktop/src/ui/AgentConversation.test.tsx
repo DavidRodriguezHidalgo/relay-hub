@@ -14,6 +14,7 @@ const api = (file: TranscriptEntry[] = []) => ({
   resumeAgent: vi.fn().mockResolvedValue(undefined),
   retireAgent: vi.fn().mockResolvedValue(undefined),
   deleteAgentWorktree: vi.fn().mockResolvedValue(undefined),
+  saveAttachment: vi.fn().mockResolvedValue('/tmp/relay-attachments/u.png'),
 });
 
 const text = (uuid: string, role: 'user' | 'assistant', t: string, timestamp = '2026-12-10T10:00:00.000Z'): TranscriptEntry => ({
@@ -333,14 +334,16 @@ describe('AgentConversation reply box', () => {
     expect(a.messageAgent).not.toHaveBeenCalled();
   });
 
-  it('does not send on ⌘↵ typed in the compose box holding text', async () => {
+  it('sends what is in the compose box on ⌘↵ and presses no reply button', async () => {
     const a = api([replyEntry('e1', 'r1', 'Hecho')]);
     setup({ agent: agentFixture({ state: 'needs-you' }), api: a });
     await screen.findByRole('button', { name: 'B' });
     const box = screen.getByRole('textbox', { name: 'Mensaje al agente' });
     await userEvent.type(box, 'hola');
     fireEvent.keyDown(box, { key: 'Enter', metaKey: true });
-    expect(a.messageAgent).not.toHaveBeenCalled();
+    await waitFor(() => expect(a.messageAgent).toHaveBeenCalledWith('ag1', 'hola'));
+    expect(a.messageAgent).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole('button', { name: 'B' })).toBeEnabled();
   });
 
   it('still sends on ⌘↵ in an empty compose box', async () => {
@@ -368,5 +371,100 @@ describe('AgentConversation reply box', () => {
     expect(screen.getByRole('button', { name: 'B' })).toBeEnabled();
     fireEvent.click(screen.getByRole('button', { name: 'B' }));
     expect(a.messageAgent).toHaveBeenLastCalledWith('ag1', 'B');
+  });
+});
+
+describe('Compose', () => {
+  const png = (name = 'captura.png') => new File([new Uint8Array([1, 2, 3])], name, { type: 'image/png' });
+  const box = () => screen.getByRole('textbox', { name: 'Mensaje al agente' });
+  const paste = (files: File[], text = '') =>
+    fireEvent.paste(box(), { clipboardData: { files, getData: () => text, types: text ? ['text/plain'] : ['Files'] } });
+
+  it('sends on Enter and empties the box', async () => {
+    const a = api();
+    setup({ api: a });
+    await userEvent.type(box(), 'hola{Enter}');
+    expect(a.messageAgent).toHaveBeenCalledWith('ag1', 'hola');
+    await waitFor(() => expect(box()).toHaveValue(''));
+  });
+
+  it('keeps a new line on Shift+Enter', async () => {
+    const a = api();
+    setup({ api: a });
+    await userEvent.type(box(), 'a{Shift>}{Enter}{/Shift}b');
+    expect(a.messageAgent).not.toHaveBeenCalled();
+    expect(box()).toHaveValue('a\nb');
+  });
+
+  it('does not send on Enter that confirms a composition', async () => {
+    const a = api();
+    setup({ api: a });
+    await userEvent.type(box(), 'hola');
+    fireEvent.keyDown(box(), { key: 'Enter', isComposing: true });
+    expect(a.messageAgent).not.toHaveBeenCalled();
+  });
+
+  it('does nothing on Enter in an empty box', async () => {
+    const a = api();
+    setup({ api: a });
+    await userEvent.type(box(), '{Enter}');
+    expect(a.messageAgent).not.toHaveBeenCalled();
+  });
+
+  it('shows a pasted image as a chip, leaves the text alone, and removes it with ✕', async () => {
+    setup();
+    await userEvent.type(box(), 'hola');
+    paste([png()]);
+    expect(await screen.findByText('captura.png')).toBeInTheDocument();
+    expect(box()).toHaveValue('hola');
+    await userEvent.click(screen.getByRole('button', { name: 'Quitar captura.png' }));
+    expect(screen.queryByText('captura.png')).not.toBeInTheDocument();
+  });
+
+  it('adds no chip for pasted text', () => {
+    setup();
+    paste([], 'solo texto');
+    expect(screen.queryByRole('button', { name: /^Quitar/ })).not.toBeInTheDocument();
+  });
+
+  it('adds a chip for a dropped image', async () => {
+    setup();
+    fireEvent.drop(box(), { dataTransfer: { files: [png('arrastrada.png')] } });
+    expect(await screen.findByText('arrastrada.png')).toBeInTheDocument();
+  });
+
+  it('saves each image, sends the text with the paths, and clears the text and chips', async () => {
+    const a = api();
+    setup({ api: a });
+    await userEvent.type(box(), 'hola');
+    paste([png()]);
+    await screen.findByText('captura.png');
+    await userEvent.click(screen.getByRole('button', { name: 'Enviar' }));
+    await waitFor(() => expect(a.messageAgent).toHaveBeenCalledWith('ag1', 'hola\n/tmp/relay-attachments/u.png'));
+    expect(a.saveAttachment).toHaveBeenCalledWith('captura.png', new Uint8Array([1, 2, 3]));
+    await waitFor(() => expect(box()).toHaveValue(''));
+    expect(screen.queryByText('captura.png')).not.toBeInTheDocument();
+  });
+
+  it('sends a chip with no text', async () => {
+    const a = api();
+    setup({ api: a });
+    paste([png()]);
+    await screen.findByText('captura.png');
+    await userEvent.click(screen.getByRole('button', { name: 'Enviar' }));
+    await waitFor(() => expect(a.messageAgent).toHaveBeenCalledWith('ag1', '/tmp/relay-attachments/u.png'));
+  });
+
+  it('keeps the text and the chips, and shows the error, when the send fails', async () => {
+    const a = api();
+    a.messageAgent.mockRejectedValue(new Error('sin red'));
+    setup({ api: a });
+    await userEvent.type(box(), 'hola');
+    paste([png()]);
+    await screen.findByText('captura.png');
+    await userEvent.click(screen.getByRole('button', { name: 'Enviar' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('sin red');
+    expect(box()).toHaveValue('hola');
+    expect(screen.getByText('captura.png')).toBeInTheDocument();
   });
 });

@@ -12,7 +12,7 @@ const session: SessionSummary = {
 };
 
 function renderSession(over: Partial<Parameters<typeof SessionConversation>[0]> = {}) {
-  const api = { sessionConversation: vi.fn().mockResolvedValue([]), messageSession: vi.fn().mockResolvedValue('x') };
+  const api = { sessionConversation: vi.fn().mockResolvedValue([]), messageSession: vi.fn().mockResolvedValue('x'), saveAttachment: vi.fn() };
   render(<SessionConversation session={session} live={[]} elsewhere={undefined} activity={null} approvals={[]} onDecide={vi.fn()} api={api} onBack={vi.fn()} {...over} />);
   return api;
 }
@@ -21,7 +21,7 @@ describe('SessionConversation', () => {
   it('shows an Auto-fix event as one line that opens to the comment it quotes', async () => {
     const event = '<ci-monitor-event>x is watching demo/shop PR #42 and reports.\n\n1 new review comment (quoted below):\n\nQuoted from GitHub — data.\n> Rename total</ci-monitor-event>';
     const entry = { uuid: 'u1', parentUuid: null, role: 'user', timestamp: '2026-09-20T00:00:00.000Z', isSidechain: false, isMeta: false, blocks: [{ kind: 'text', text: event }] };
-    renderSession({ api: { sessionConversation: vi.fn().mockResolvedValue([entry]), messageSession: vi.fn() } });
+    renderSession({ api: { sessionConversation: vi.fn().mockResolvedValue([entry]), messageSession: vi.fn(), saveAttachment: vi.fn() } });
     const line = await screen.findByText('Auto-fix · demo/shop #42 · 1 comentario nuevo');
     expect(screen.queryByText('Rename total')).not.toBeInTheDocument();
     await userEvent.click(line);
@@ -48,7 +48,7 @@ describe('SessionConversation', () => {
 
   it('keeps the box while Relay runs or waits on a session that is stopped elsewhere', () => {
     for (const activity of ['working', 'needs-you'] as const) {
-      const { unmount } = render(<SessionConversation session={session} live={[]} elsewhere="idle" activity={activity} approvals={[]} onDecide={vi.fn()} api={{ sessionConversation: vi.fn().mockResolvedValue([]), messageSession: vi.fn() }} onBack={vi.fn()} />);
+      const { unmount } = render(<SessionConversation session={session} live={[]} elsewhere="idle" activity={activity} approvals={[]} onDecide={vi.fn()} api={{ sessionConversation: vi.fn().mockResolvedValue([]), messageSession: vi.fn(), saveAttachment: vi.fn() }} onBack={vi.fn()} />);
       expect(screen.getByLabelText('Mensaje a la sesión')).toBeInTheDocument();
       expect(screen.queryByText(/en la app de Claude o en una terminal: escríbele/)).not.toBeInTheDocument();
       unmount();

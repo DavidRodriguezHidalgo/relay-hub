@@ -69,12 +69,17 @@ test('a seat opens its agent\'s conversation, and «← Oficina» goes back', as
   // the engine runs no agent here, so the window is answered with a demo one
   await answerWithDemo(
     app,
-    { [IPC.agents]: [agent], [IPC.agentWaits]: [], [IPC.agentMessages]: [], [IPC.agentConversation]: file },
+    { [IPC.agents]: [agent], [IPC.agentWaits]: [], [IPC.agentMessages]: [], [IPC.agentConversation]: file, [IPC.messageAgent]: { id: 'm1', agentId: 'a2', text: 'hola', at: now, state: 'delivered', sendId: null } },
     { [IPC.agentsChanged]: { agents: [agent], waits: [], messages: [] } },
   );
   await page.getByRole('region', { name: 'Zona de agentes' }).getByRole('button', { name: /DEMO-2/ }).click();
   const conversation = page.getByRole('region', { name: 'Conversación de DEMO-2' });
   await expect(conversation.getByText('La lista ya pagina de 50 en 50.')).toBeVisible();
+  // Enter sends, and the box empties once the send has gone through
+  const box = conversation.getByRole('textbox', { name: 'Mensaje al agente' });
+  await box.fill('hola');
+  await box.press('Enter');
+  await expect(box).toHaveValue('');
   await page.getByRole('button', { name: '← Oficina' }).click();
   await expect(page.locator('.floor')).toBeVisible();
   await app.close();
