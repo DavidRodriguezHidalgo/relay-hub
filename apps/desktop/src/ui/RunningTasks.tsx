@@ -23,9 +23,9 @@ function clock(ms: number): string {
   return h > 0 ? `${h}:${String(m).padStart(2, '0')}:${s}` : `${m}:${s}`;
 }
 
-/** What a session has running, one line each, with the time each has been going; nothing when it has none. */
 const KIND_ICON: Record<SessionTask['kind'], string> = { agent: '🤖', command: '⌨️', other: '⚙️' };
 
+/** What a session has running, one line each, with the time each has been going; nothing when it has none. */
 export function RunningTasks({ tasks }: { tasks: SessionTask[] }) {
   const [now, setNow] = useState(() => Date.now());
   const running = tasks.length > 0;
