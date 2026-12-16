@@ -86,3 +86,18 @@ export function parseChannel(text: string): string | null {
   const name = text.trim().replace(/^#/, '').toLowerCase();
   return CHANNEL_NAME.test(name) ? name : null;
 }
+
+/** A problem autofix hands to a PR's fix agent: red CI, a changes-requested review, an unresolved thread, or a conflict with the base branch `base`. */
+export type AutofixTrigger =
+  | { kind: 'ci'; checks: string[] }
+  | { kind: 'review'; login: string }
+  | { kind: 'thread'; id: string }
+  | { kind: 'conflict'; base: string };
+
+/** A PR with autofix on; `error` is why its last launch or message failed. */
+export interface AutofixEntry {
+  url: string;
+  repo: string;
+  number: number;
+  error: string | null;
+}

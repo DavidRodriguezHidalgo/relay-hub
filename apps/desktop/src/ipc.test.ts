@@ -31,7 +31,7 @@ const BROADCAST = new Set<string>(PUSH_CHANNELS);
 const IN_MAIN = new Set<string>(MAIN_CHANNELS);
 
 describe('engine IPC', () => {
-  const engine = { onAgentMessages: () => () => undefined, onSessionsChanged: () => () => undefined, onEvent: () => () => undefined, onMeetings: () => () => undefined, onPrs: () => () => undefined, onAgents: () => () => undefined } as unknown as RelayEngine;
+  const engine = { onAgentMessages: () => () => undefined, onSessionsChanged: () => () => undefined, onEvent: () => () => undefined, onMeetings: () => () => undefined, onPrs: () => () => undefined, onAutofix: () => () => undefined, onAgents: () => () => undefined } as unknown as RelayEngine;
   const dispose = registerEngineIpc(engine);
 
   it('registers a handler for every channel the preload invokes', () => {
@@ -78,8 +78,11 @@ describe('the conversation channels', () => {
     onEvent: () => () => undefined,
     onMeetings: () => () => undefined,
     onPrs: () => () => undefined,
+    onAutofix: () => () => undefined,
     onAgents: () => () => undefined,
     onAgentMessages: () => () => undefined,
+    autofix: vi.fn().mockReturnValue([{ url: 'u', repo: 'o/r', number: 7, error: null }]),
+    setAutofix: vi.fn().mockResolvedValue(undefined),
     agentConversation: vi.fn().mockResolvedValue(['entry']),
     messageAgent: vi.fn().mockResolvedValue({ id: 'm1' }),
     saveAttachment: vi.fn().mockResolvedValue('/att/u.png'),
@@ -116,5 +119,11 @@ describe('the conversation channels', () => {
     expect(engine.askReviewSend).toHaveBeenCalledWith('org/repo', 7, ask);
     await call(IPC.setReviewChannelsPath, '/x.json');
     expect(engine.setReviewChannelsPath).toHaveBeenCalledWith('/x.json');
+  });
+
+  it('pass the autofix toggle to the engine', async () => {
+    expect(await call(IPC.getAutofix)).toEqual([{ url: 'u', repo: 'o/r', number: 7, error: null }]);
+    await call(IPC.setAutofix, 'u', true);
+    expect(engine.setAutofix).toHaveBeenCalledWith('u', true);
   });
 });
