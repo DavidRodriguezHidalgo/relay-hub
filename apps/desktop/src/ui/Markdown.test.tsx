@@ -32,6 +32,15 @@ describe('Markdown', () => {
     expect(a).toHaveAttribute('rel', 'noreferrer');
   });
 
+  it('renders only http, https and mailto links as links', () => {
+    for (const href of ['src/a.tsx', 'file:///etc/passwd', 'javascript:alert(1)']) {
+      const c = html(`[x](${href})`);
+      expect(c.querySelector('a')).toBeNull();
+      expect(c).toHaveTextContent('x');
+    }
+    expect(html('[m](mailto:a@b.c)').querySelector('a')).toHaveAttribute('href', 'mailto:a@b.c');
+  });
+
   it('renders a GFM table', () => {
     expect(html('| a | b |\n|---|---|\n| 1 | 2 |').querySelector('table')).not.toBeNull();
   });
@@ -40,5 +49,6 @@ describe('Markdown', () => {
     const c = html('<script>alert(1)</script>\n\n<img src=x onerror=alert(1)>');
     expect(c.querySelector('script')).toBeNull();
     expect(c.querySelector('img')).toBeNull();
+    expect(c).toHaveTextContent('<script>alert(1)</script>');
   });
 });

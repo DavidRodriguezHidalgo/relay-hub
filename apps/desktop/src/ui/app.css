@@ -215,6 +215,7 @@
   .markdown ul { @apply list-disc; }
   .markdown ol { @apply list-decimal; }
   .markdown li { @apply my-0.5; }
+  .markdown li > p { @apply my-0; }
   .markdown h1, .markdown h2, .markdown h3, .markdown h4 { @apply mb-2 mt-4 font-semibold; }
   .markdown blockquote { @apply my-2 border-l-2 border-line pl-3 text-muted; }
   .markdown table { @apply my-2 block max-w-full overflow-auto border-collapse; }

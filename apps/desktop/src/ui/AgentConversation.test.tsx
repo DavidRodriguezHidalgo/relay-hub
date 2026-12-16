@@ -246,3 +246,25 @@ describe('AgentConversation scroll', () => {
     expect(list.scrollTop).toBe(100);
   });
 });
+
+describe('AgentConversation message text', () => {
+  it('keeps the user’s line breaks and does not render their Markdown', async () => {
+    setup({ live: [live(text('u1', 'user', 'línea1\nlínea2 **x**'))] });
+    const body = (await screen.findByText(/línea1/)) as HTMLElement;
+    expect(body.textContent).toBe('línea1\nlínea2 **x**');
+    expect(body.querySelector('strong')).toBeNull();
+  });
+
+  it('keeps the line breaks of a waiting message', async () => {
+    setup({ messages: [message({ text: 'a\nb **x**' })] });
+    const body = (await screen.findByText(/^a b/)) as HTMLElement;
+    expect(body.textContent).toBe('a\nb **x**');
+    expect(body.querySelector('strong')).toBeNull();
+  });
+
+  it('renders the assistant’s Markdown', async () => {
+    const { container } = setup({ live: [live(text('a1', 'assistant', 'hola **x**'))] });
+    await screen.findByText('x');
+    expect(container.querySelector('strong')).toHaveTextContent('x');
+  });
+});

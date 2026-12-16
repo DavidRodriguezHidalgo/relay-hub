@@ -165,7 +165,7 @@ function Session({ agent, sessionId, live, waits, messages, api }: SessionProps)
         {rows.map((r) =>
           r.kind === 'message' ? (
             <li key={`m:${r.message.id}`} className="conversation__text conversation__text--user">
-              <Markdown text={r.message.text} />
+              <p className="conversation__body whitespace-pre-wrap">{r.message.text}</p>
               <Mark message={r.message} retired={retired} resend={api.resendAgentMessage} />
             </li>
           ) : (
@@ -217,7 +217,7 @@ export function Item({ item, children }: { item: ConversationItem; children?: Re
   if (item.kind === 'action') return <Action item={item} />;
   return (
     <li className={`conversation__text conversation__text--${item.role}`}>
-      <Markdown text={item.text} />
+      {item.role === 'assistant' ? <Markdown text={item.text} /> : <p className="conversation__body whitespace-pre-wrap">{item.text}</p>}
       {children}
     </li>
   );
