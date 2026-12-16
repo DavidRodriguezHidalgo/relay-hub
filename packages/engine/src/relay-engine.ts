@@ -3,7 +3,7 @@ import { access, mkdir, realpath, rm, stat, writeFile } from 'node:fs/promises';
 import { basename, isAbsolute, join, resolve } from 'node:path';
 import { existsSync, readFileSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
-import { type ApprovalDecision, type DeskPr, type ExternalSessions, type PrDeskState, type SessionState, type DeliveryMode, type MessageOrigin, type RunnerEvent, type RunState, type SessionSummary, type TranscriptEntry, type UpdateCheck, type ModelChoice, type AccountUsage, type SessionFailure, type NewSessionModel, type RelaySettings, type MeetingReminder, type MeetingsState, type ConnectionsState, type Agent, type AgentMessage, type AgentWait, type QueuedMessage, type IssuesState, type LiveEntry, type AskPreview, type AskRecipient, type AskResult } from '@relay/shared';
+import { parseChannel, type ApprovalDecision, type DeskPr, type ExternalSessions, type PrDeskState, type SessionState, type DeliveryMode, type MessageOrigin, type RunnerEvent, type RunState, type SessionSummary, type TranscriptEntry, type UpdateCheck, type ModelChoice, type AccountUsage, type SessionFailure, type NewSessionModel, type RelaySettings, type MeetingReminder, type MeetingsState, type ConnectionsState, type Agent, type AgentMessage, type AgentWait, type QueuedMessage, type IssuesState, type LiveEntry, type AskPreview, type AskRecipient, type AskResult } from '@relay/shared';
 import { MeetingWatcher, type ReadCalendar } from './meetings/meeting-watcher';
 import { ApprovalQueue } from './approvals/approval-queue';
 import { classifyCleanupToolUse, DEFAULT_CLEANUP_DIR } from './approvals/cleanup-rules';
@@ -841,6 +841,12 @@ export class RelayEngine {
     return this.prDesk.state();
   }
 
+  /** Polls GitHub now; a poll already running is shared. */
+  async refreshPrs(): Promise<PrDeskState> {
+    await this.prDesk.poll();
+    return this.prDesk.state();
+  }
+
   /** One of the user's own PRs on the desk; the ones awaiting the user's review carry no review data and are not askable. */
   private askablePr(repo: string, number: number): DeskPr & { review: NonNullable<DeskPr['review']> } {
     const pr = this.prDesk.state().prs.find((p) => p.repo === repo && p.number === number);
@@ -873,10 +879,10 @@ export class RelayEngine {
     const pr = this.askablePr(repo, number);
     const seen = new Set<string>();
     const to = (Array.isArray(ask?.to) ? ask.to : []).flatMap((r): AskRecipient[] => {
-      const recipient: AskRecipient | null =
-        'channel' in r && r.channel ? { channel: String(r.channel).trim().replace(/^#/, '').toLowerCase() } : 'dm' in r && r.dm ? { dm: String(r.dm).trim() } : null;
-      const valid = recipient && ('channel' in recipient ? /^[a-z0-9][a-z0-9._-]{0,79}$/.test(recipient.channel) : /^[A-Za-z0-9-]{1,39}$/.test(recipient.dm));
-      return recipient && valid && !seen.has(askLabel(recipient)) && seen.add(askLabel(recipient)) ? [recipient] : [];
+      const channel = 'channel' in r && r.channel ? parseChannel(String(r.channel)) : null;
+      const dm = 'dm' in r && r.dm ? String(r.dm).trim() : '';
+      const recipient: AskRecipient | null = channel ? { channel } : /^[A-Za-z0-9-]{1,39}$/.test(dm) ? { dm } : null;
+      return recipient && !seen.has(askLabel(recipient)) && seen.add(askLabel(recipient)) ? [recipient] : [];
     });
     const text = String(ask?.text ?? '').trim();
     if (!to.length || !text || text.length > ASK_TEXT_LIMIT) throw new Error('Elige a quién pedírselo y escribe el mensaje');

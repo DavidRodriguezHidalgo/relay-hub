@@ -158,6 +158,25 @@ describe('RelayEngine', () => {
     expect(states.at(-1)!.prs).toEqual([red(1), red(2)]);
   });
 
+  it('refreshPrs polls at once and answers with the new state', async () => {
+    const client = new FakeAgentClient();
+    let title = 'first';
+    const pr = (): DeskPr => ({
+      kind: 'ci-passing', repo: 'org/repo', number: 1, url: 'https://github.com/org/repo/pull/1', title,
+      author: 'me', headOid: 'h1', failingChecks: [], headRefName: 'feat/x', crossRepository: false, review: null,
+    });
+    const gh: GhClient = {
+      viewer: async () => 'me',
+      viewPr: async () => { throw new Error('unused'); },
+      findPrForBranch: async () => null,
+      deskPrs: async () => [pr()],
+    };
+    await startWithBasic(client, undefined, { gh, prDeskPollMs: 3_600_000 });
+    await vi.waitFor(() => expect(engine!.prs().prs[0]?.title).toBe('first'));
+    title = 'second';
+    expect((await engine!.refreshPrs()).prs[0]?.title).toBe('second');
+  });
+
   it('send refuses a session whose transcript someone else wrote in the last 15 s', async () => {
     const client = new FakeAgentClient();
     const { file } = await startWithBasic(client, () => new Date());

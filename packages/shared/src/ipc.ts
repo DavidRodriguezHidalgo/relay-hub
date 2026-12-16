@@ -41,6 +41,7 @@ export const IPC = {
   meetings: 'relay:meetings',
   meetingsChanged: 'relay:meetingsChanged',
   prs: 'relay:prs',
+  refreshPrs: 'relay:refreshPrs',
   connections: 'relay:connections',
   prsChanged: 'relay:prsChanged',
   setMeetingLeadMinutes: 'relay:setMeetingLeadMinutes',
@@ -142,6 +143,8 @@ export interface RelayApi {
   onMeetingsChanged(listener: (state: MeetingsState) => void): () => void;
   /** The PRs that need you: failing CI on yours, and review requests for you. */
   prs(): Promise<PrDeskState>;
+  /** Polls GitHub now instead of at the next 5-minute tick; resolves with the new state. */
+  refreshPrs(): Promise<PrDeskState>;
   /** Whether the calendar, gh and acli work; runs gh and acli each time it is asked. */
   connections(): Promise<ConnectionsState>;
   onPrsChanged(listener: (state: PrDeskState) => void): () => void;

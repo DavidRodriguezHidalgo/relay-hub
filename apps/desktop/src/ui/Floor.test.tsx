@@ -3,6 +3,7 @@ import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { AgentWait, PendingApproval, SessionSummary } from '@relay/shared';
 import { Floor } from './Floor';
+import { ownPrFixture } from './prFixtures';
 import { agentFixture, approvalFixture } from './agentFixtures';
 
 const session: SessionSummary = {
@@ -36,6 +37,7 @@ function renderFloor(over: Partial<Parameters<typeof Floor>[0]> = {}) {
       waits={[]}
       focusedId={null}
       onSelectAgent={vi.fn()}
+      onOpenPr={vi.fn()}
       onSelectSession={vi.fn()}
         activityOf={() => null}
       disk={null}
@@ -114,6 +116,14 @@ describe('Floor', () => {
     expect(api.issues).toHaveBeenCalled();
   });
 
+  it('opens the view of one of your own PRs', async () => {
+    const onOpenPr = vi.fn();
+    const own = ownPrFixture();
+    renderFloor({ onOpenPr, prs: { prs: [own], error: null, checkedAt: null } });
+    await userEvent.click(screen.getByRole('button', { name: /DEMO-12 Fix flaky login/ }));
+    expect(onOpenPr).toHaveBeenCalledWith(own.url);
+  });
+
   it('fixes a red PR and selects the new agent', async () => {
     const api = agentApi();
     api.launchPrAgent.mockResolvedValue(agentFixture({ id: 'ag7' }));
@@ -188,6 +198,7 @@ describe('Floor', () => {
         waits={[]}
         focusedId="ag1"
         onSelectAgent={vi.fn()}
+        onOpenPr={vi.fn()}
         onSelectSession={vi.fn()}
         activityOf={() => null}
         disk={null}

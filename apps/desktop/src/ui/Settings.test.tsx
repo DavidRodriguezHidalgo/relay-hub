@@ -43,6 +43,9 @@ const base = {
   onPickAgentRepo: vi.fn(),
   retiredAgents: [] as Agent[],
   onDeleteAgentWorktree: vi.fn(),
+  reviewChannelsPath: '/home/me/review-channels.json' as string | null,
+  slackTokenPresent: null as boolean | null,
+  onReviewChannelsPath: vi.fn(),
 };
 
 describe('Settings', () => {
@@ -448,5 +451,48 @@ describe('Settings › Agentes › retired folders', () => {
     expect(onDeleteAgentWorktree).toHaveBeenCalledWith('r1');
     expect(await screen.findByRole('alert')).toHaveTextContent('contains modified or untracked files');
     confirm.mockRestore();
+  });
+});
+
+describe('Settings review requests', () => {
+  it('says a Slack token is saved, without any setup help', () => {
+    render(<Settings {...base} slackTokenPresent />);
+    expect(screen.getByText('Token de Slack: sí')).toBeInTheDocument();
+    expect(screen.queryByText(/llavero/)).toBeNull();
+  });
+
+  it('says there is no Slack token and how to add one, without showing a command', () => {
+    const { container } = render(<Settings {...base} slackTokenPresent={false} />);
+    expect(screen.getByText('Token de Slack: no')).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        'Sin token, Relay envía con un agente de Claude y el conector de Slack. Para enviar directo, guarda un token de usuario de Slack en el llavero con el servicio factorial-office-slack.',
+      ),
+    ).toBeInTheDocument();
+    expect(container.textContent).not.toMatch(/security add-generic-password|xoxp/);
+  });
+
+  it('says nothing about the token before it is known', () => {
+    render(<Settings {...base} />);
+    expect(screen.queryByText(/Token de Slack/)).toBeNull();
+  });
+
+  it('shows the review-channels file and saves a new path', async () => {
+    const onReviewChannelsPath = vi.fn();
+    render(<Settings {...base} onReviewChannelsPath={onReviewChannelsPath} />);
+    const field = screen.getByRole('textbox', { name: 'Archivo review-channels.json' });
+    expect(field).toHaveValue('/home/me/review-channels.json');
+    await userEvent.clear(field);
+    await userEvent.type(field, '/tmp/channels.json');
+    await userEvent.click(screen.getByRole('button', { name: 'Guardar ruta' }));
+    expect(onReviewChannelsPath).toHaveBeenCalledWith('/tmp/channels.json');
+  });
+
+  it('goes back to the default file when the path is left empty', async () => {
+    const onReviewChannelsPath = vi.fn();
+    render(<Settings {...base} onReviewChannelsPath={onReviewChannelsPath} />);
+    await userEvent.clear(screen.getByRole('textbox', { name: 'Archivo review-channels.json' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Guardar ruta' }));
+    expect(onReviewChannelsPath).toHaveBeenCalledWith(null);
   });
 });

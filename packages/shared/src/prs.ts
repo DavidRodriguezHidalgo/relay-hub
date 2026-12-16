@@ -67,3 +67,11 @@ export interface AskResult {
   sent: boolean;
   problem: string | null;
 }
+
+const CHANNEL_NAME = /^[a-z0-9][a-z0-9._-]{0,79}$/;
+
+/** A typed Slack channel as Relay takes it: trimmed, without a leading '#', lowercase; null when that is not a channel name. */
+export function parseChannel(text: string): string | null {
+  const name = text.trim().replace(/^#/, '').toLowerCase();
+  return CHANNEL_NAME.test(name) ? name : null;
+}

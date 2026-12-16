@@ -41,3 +41,4 @@ export type { Agent, AgentMessage, AgentState, AgentTask, AgentWait } from './ag
 export { agentOnPr } from './agents';
 export type { IssuesState, JiraIssue, JiraIssueDetail } from './jira';
 export type { AskPreview, AskRecipient, AskResult, DeskPr, PrDeskState, PrRequest, PrReview, PrReviewer } from './prs';
+export { parseChannel } from './prs';

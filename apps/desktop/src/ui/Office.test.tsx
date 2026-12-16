@@ -85,6 +85,7 @@ function props(over: Partial<Props> = {}): Props {
     waits,
     focusedId: null,
     onSelectAgent: vi.fn(),
+    onOpenPr: vi.fn(),
     onSelectSession: vi.fn(),
     activityOf: () => null,
     disk: null,

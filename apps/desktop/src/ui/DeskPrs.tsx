@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { agentOnPr } from '@relay/shared';
 import type { Agent, DeskPr, PrDeskState } from '@relay/shared';
 
-const BADGES: Record<DeskPr['kind'], string> = {
+export const BADGES: Record<DeskPr['kind'], string> = {
   'ci-failed': 'CI rojo',
   'ci-running': 'CI en curso',
   'ci-passing': 'CI verde',
@@ -17,10 +17,12 @@ interface Props {
   /** Rejects with the reason the agent could not start. */
   onFix: (pr: DeskPr) => Promise<unknown>;
   onSelectAgent: (id: string) => void;
+  /** Opens the view of one of your own PRs, by url. */
+  onOpenPr: (url: string) => void;
 }
 
 /** The PRs on your desk, in the order given: your own with their CI, then reviews asked of you. */
-export function DeskPrs({ state, agents, onFix, onSelectAgent }: Props) {
+export function DeskPrs({ state, agents, onFix, onSelectAgent, onOpenPr }: Props) {
   const [fixing, setFixing] = useState<string | null>(null);
   const [errors, setErrors] = useState<Record<string, string>>({});
   if (!state) return null;
@@ -45,9 +47,15 @@ export function DeskPrs({ state, agents, onFix, onSelectAgent }: Props) {
         return (
           <div key={p.url} className={`desk-prs__item desk-prs__item--${p.kind}`}>
             <span className="desk-prs__badge">{BADGES[p.kind]}</span>
-            <a href={p.url} target="_blank" rel="noreferrer">
-              {p.repo}#{p.number} {p.title}
-            </a>
+            {p.review ? (
+              <button type="button" className="link" onClick={() => onOpenPr(p.url)}>
+                {p.repo}#{p.number} {p.title}
+              </button>
+            ) : (
+              <a href={p.url} target="_blank" rel="noreferrer">
+                {p.repo}#{p.number} {p.title}
+              </a>
+            )}
             {p.kind === 'review-requested' && <span className="meeting-room__note">de {p.author}</span>}
             {p.kind === 'ci-failed' && p.failingChecks.length > 0 && (
               <span className="meeting-room__note">Falla: {p.failingChecks.join(', ')}</span>
