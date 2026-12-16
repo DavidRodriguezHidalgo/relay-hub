@@ -10,7 +10,7 @@ import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
-import { JiraClient, RelayEngine, type AgentClient } from '@relay/engine';
+import { agentsDisabledSender, JiraClient, RelayEngine, type AgentClient } from '@relay/engine';
 import { registerEngineIpc } from './ipc';
 import { readSlackToken } from './slack-token';
 import { loadWhenServing } from './dev-server-load';
@@ -33,7 +33,7 @@ process.env.PATH = withHomebrewPath(process.env.PATH);
 
 /**
  * Set by the e2e runs: no Claude Code process starts, since one signs in to the real Claude account.
- * Usage and the model list read as unknown, and launching an agent fails.
+ * Usage and the model list read as unknown, and launching an agent fails; the Slack sender starts no agent either.
  */
 const noAgentRuntime: AgentClient | undefined = process.env.RELAY_NO_AGENT_RUNTIME
   ? {
@@ -223,6 +223,7 @@ async function start(): Promise<void> {
     updates: releasesFor(app),
     jira: new JiraClient(),
     agent: noAgentRuntime,
+    viaAgent: noAgentRuntime ? agentsDisabledSender : undefined,
     readToken: () => readSlackToken(),
     // transcripts of the removed central chat
     hiddenCwds: [join(app.getPath('userData'), 'orchestrator')],

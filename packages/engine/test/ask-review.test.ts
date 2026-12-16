@@ -41,7 +41,7 @@ describe('asking for review', () => {
     await rm(root, { recursive: true, force: true });
   });
 
-  async function start(opts: { prs?: DeskPr[]; token?: string | null; curated?: unknown; clone?: boolean; agentResults?: AskResult[] } = {}) {
+  async function start(opts: { prs?: DeskPr[]; token?: string | null; curated?: unknown; clone?: boolean; agentResults?: AskResult[]; readToken?: () => Promise<string | null> } = {}) {
     root = await realpath(await mkdtemp(join(tmpdir(), 'relay-ask-')));
     const repo = join(root, 'repo');
     await mkdir(join(repo, 'ownership', 'teams'), { recursive: true });
@@ -74,7 +74,7 @@ describe('asking for review', () => {
         branchOnOrigin: async () => true,
         removeWorktree: async () => undefined,
       },
-      readToken: async () => (opts.token === undefined ? TOKEN : opts.token),
+      readToken: opts.readToken ?? (async () => (opts.token === undefined ? TOKEN : opts.token)),
       slackFetch: async (_url, init) => {
         fetchCalls.push({ channel: JSON.parse(String(init?.body)).channel, auth: new Headers(init?.headers).get('Authorization') });
         return new Response(JSON.stringify({ ok: true }));
@@ -98,7 +98,6 @@ describe('asking for review', () => {
       ],
       people: [{ login: 'ana', name: 'Ana Pérez' }],
       message: `Please if you can review this when you have a moment: ${URL}`,
-      tokenPresent: true,
       lastAsk: null,
     });
   });
@@ -116,15 +115,28 @@ describe('asking for review', () => {
   it('has no token field in the preview and not the token anywhere in it', async () => {
     const { engine } = await start();
     const preview = await engine.askReviewPreview('org/repo', 7);
-    expect(Object.keys(preview).sort()).toEqual(['lastAsk', 'message', 'people', 'teams', 'tokenPresent', 'url']);
+    expect(Object.keys(preview).sort()).toEqual(['lastAsk', 'message', 'people', 'teams', 'url']);
     expect(JSON.stringify(preview)).not.toContain(TOKEN);
     expect(JSON.stringify(await engine.settings())).not.toContain(TOKEN);
   });
 
-  it('reports no token when the reader finds none', async () => {
+  it('reports no token in settings when the reader finds none', async () => {
     const { engine } = await start({ token: null });
-    expect((await engine.askReviewPreview('org/repo', 7)).tokenPresent).toBe(false);
     expect((await engine.settings()).slackTokenPresent).toBe(false);
+  });
+
+  it('does not read the Keychain to build the preview', async () => {
+    const readToken = vi.fn(async () => TOKEN);
+    const { engine } = await start({ readToken });
+    await engine.askReviewPreview('org/repo', 7);
+    expect(readToken).not.toHaveBeenCalled();
+  });
+
+  it('reads a corrupt remembered ask as none', async () => {
+    const { engine } = await start();
+    const store = (engine as unknown as { store: { setMeta(k: string, v: string): void } }).store;
+    store.setMeta(`prAsk.${URL}`, '{nope');
+    expect((await engine.askReviewPreview('org/repo', 7)).lastAsk).toBeNull();
   });
 
   it.each([['a missing file', undefined], ['invalid JSON', '{nope']])('falls back to the YAMLs with %s as the curated file', async (_name, curated) => {
@@ -141,13 +153,13 @@ describe('asking for review', () => {
 
   it('sends a curated channel directly with the token and the others through the agent, and remembers the ask', async () => {
     const { engine, fetchCalls, viaAgent } = await start({ curated: { teams: { finance: { channel: 'team-finance', id: 'CF' } } } });
-    const results = await engine.askReviewSend('org/repo', 7, { to: [{ channel: 'team-finance' }, { dm: 'ana' }], text: 'hi' });
+    const results = await engine.askReviewSend('org/repo', 7, { to: [{ channel: 'team-finance' }, { dm: 'ana', name: 'Ana Pérez' }], text: 'hi' });
     expect(results).toEqual([
       { to: '#team-finance', sent: true, problem: null },
       { to: '@ana', sent: true, problem: null },
     ]);
     expect(fetchCalls).toEqual([{ channel: 'CF', auth: `Bearer ${TOKEN}` }]);
-    expect(viaAgent).toHaveBeenCalledWith([{ dm: 'ana' }], 'hi');
+    expect(viaAgent).toHaveBeenCalledWith([{ dm: 'ana', name: 'Ana Pérez' }], 'hi');
     const last = (await engine.askReviewPreview('org/repo', 7)).lastAsk;
     expect(last?.to).toEqual(['#team-finance', '@ana']);
     expect(new Date(last!.at).toString()).not.toBe('Invalid Date');
@@ -187,5 +199,24 @@ describe('asking for review', () => {
     expect((await engine.settings()).reviewChannelsPath).toBe(join(homedir(), 'code', 'factorial-personal-v-office', 'review-channels.json'));
     engine.setReviewChannelsPath('~/x/channels.json');
     expect((await engine.settings()).reviewChannelsPath).toBe(join(homedir(), 'x', 'channels.json'));
+  });
+
+  it.each([[''], ['   ']])('stores %j as the review channels path as none', async (blank) => {
+    const { engine } = await start();
+    engine.setReviewChannelsPath('~/x/channels.json');
+    engine.setReviewChannelsPath(blank);
+    expect((await engine.settings()).reviewChannelsPath).toBe(join(homedir(), 'code', 'factorial-personal-v-office', 'review-channels.json'));
+  });
+
+  it.each([[7], [{}], [undefined], [['a']]])('rejects %j as the review channels path', async (bad) => {
+    const { engine } = await start();
+    expect(() => engine.setReviewChannelsPath(bad as unknown as string)).toThrow('La ruta debe ser texto');
+  });
+
+  it('sends a curated channel written in capitals directly', async () => {
+    const { engine, fetchCalls, viaAgent } = await start({ curated: { teams: { finance: { channel: 'Team-Finance', id: 'CF' } } } });
+    await engine.askReviewSend('org/repo', 7, { to: [{ channel: 'team-finance' }], text: 'hi' });
+    expect(fetchCalls).toHaveLength(1);
+    expect(viaAgent).not.toHaveBeenCalled();
   });
 });

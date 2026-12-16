@@ -19,25 +19,37 @@ const redact = (token: string | null, s: string): string => (token ? s.split(tok
 
 const message = (e: unknown): string => (e instanceof Error ? e.message : String(e));
 
-/** Posts as the token's owner; null when it arrived, else why not. */
-async function postDirect(deps: SendDeps, token: string, channel: string, text: string): Promise<string | null> {
+export const POST_TIMED_OUT = 'Slack no respondió a tiempo; puede que se enviara, revisa Slack antes de repetir';
+
+const timedOut = (e: unknown): boolean => e instanceof Error && (e.name === 'AbortError' || e.name === 'TimeoutError');
+
+type Posted = { problem: string | null; retry: boolean };
+
+/** Posts as the token's owner. `retry` is true only for a definite failure: an answer with `ok: false`, or an error before any response. */
+async function postDirect(deps: SendDeps, token: string, channel: string, text: string): Promise<Posted> {
+  let res: Response;
   try {
-    const res = await deps.fetch(POST_MESSAGE, {
+    res = await deps.fetch(POST_MESSAGE, {
       method: 'POST',
       signal: AbortSignal.timeout(POST_TIMEOUT_MS),
       headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json; charset=utf-8' },
       body: JSON.stringify({ channel, text }),
     });
-    const body = (await res.json()) as { ok?: boolean; error?: string };
-    return body.ok ? null : redact(token, body.error || `HTTP ${res.status}`);
   } catch (e) {
-    return redact(token, message(e));
+    return timedOut(e) ? { problem: POST_TIMED_OUT, retry: false } : { problem: redact(token, message(e)), retry: true };
+  }
+  try {
+    const body = (await res.json()) as { ok?: boolean; error?: string };
+    return body.ok ? { problem: null, retry: false } : { problem: redact(token, body.error || `HTTP ${res.status}`), retry: true };
+  } catch (e) {
+    return { problem: timedOut(e) ? POST_TIMED_OUT : redact(token, message(e)), retry: false };
   }
 }
 
 /**
  * Sends `text` to each recipient: a channel with a known id goes straight to Slack's API when a token
- * exists, everything else, and any direct post that failed, goes through `viaAgent`. One result per
+ * exists, everything else, and any direct post that definitely failed, goes through `viaAgent`. A post that timed out
+ * or whose answer never arrived is reported as not sent without a retry: Slack may have taken it. One result per
  * recipient, in input order. The token never reaches a result.
  */
 export async function sendAsk(to: AskRecipient[], text: string, deps: SendDeps): Promise<AskResult[]> {
@@ -47,8 +59,8 @@ export async function sendAsk(to: AskRecipient[], text: string, deps: SendDeps):
   if (token) {
     await Promise.all(
       to.filter(idOf).map(async (r) => {
-        const problem = await postDirect(deps, token, idOf(r)!, text);
-        if (!problem) done.set(askLabel(r), { to: askLabel(r), sent: true, problem: null });
+        const { problem, retry } = await postDirect(deps, token, idOf(r)!, text);
+        if (!problem || !retry) done.set(askLabel(r), { to: askLabel(r), sent: !problem, problem });
       }),
     );
   }

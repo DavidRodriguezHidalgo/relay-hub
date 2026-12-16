@@ -77,6 +77,16 @@ const DEFAULT_REVIEW_CHANNELS = ['code', 'factorial-personal-v-office', 'review-
 const ASK_MESSAGE = 'Please if you can review this when you have a moment: <pr_link>';
 const ASK_TEXT_LIMIT = 3000;
 const askKey = (url: string) => `prAsk.${url}`;
+
+/** The remembered ask as stored; null when there is none or the stored value is not an ask. */
+function parseLastAsk(stored: string | null): AskPreview['lastAsk'] {
+  try {
+    const v = stored ? (JSON.parse(stored) as { at?: unknown; to?: unknown } | null) : null;
+    return v && typeof v.at === 'string' && Array.isArray(v.to) && v.to.every((t) => typeof t === 'string') ? { at: v.at, to: v.to as string[] } : null;
+  } catch {
+    return null;
+  }
+}
 /** How often the PRs of done agents, and of those that need you, are checked for a merge. */
 const DEFAULT_AGENT_PR_POLL_MS = 300_000;
 const AGENT_RESUME_TEXT: Partial<Record<Agent['state'], string>> = {
@@ -398,9 +408,11 @@ export class RelayEngine {
     return this.store.getMeta(REVIEW_CHANNELS_KEY) ?? join(homedir(), ...DEFAULT_REVIEW_CHANNELS);
   }
 
-  /** Null goes back to the default file; a leading `~/` is the home folder. */
+  /** Null, or a blank string, goes back to the default file; a leading `~/` is the home folder. Anything but a string or null throws. */
   setReviewChannelsPath(path: string | null): void {
-    this.store.setMeta(REVIEW_CHANNELS_KEY, path === null ? null : path.startsWith('~/') ? join(homedir(), path.slice(2)) : path);
+    if (path !== null && typeof path !== 'string') throw new TypeError('La ruta debe ser texto');
+    const clean = path?.trim() || null;
+    this.store.setMeta(REVIEW_CHANNELS_KEY, clean === null ? null : clean.startsWith('~/') ? join(homedir(), clean.slice(2)) : clean);
   }
 
   /** Null forgets the choice; anything else must be a git checkout. */
@@ -858,10 +870,9 @@ export class RelayEngine {
   async askReviewPreview(repo: string, number: number): Promise<AskPreview> {
     const pr = this.askablePr(repo, number);
     const clone = await this.cloneOf(repo).catch(() => null);
-    const [curated, yamlTeams, token] = await Promise.all([
+    const [curated, yamlTeams] = await Promise.all([
       loadCurated(this.reviewChannelsPath()),
       clone ? loadYamlTeams(join(clone, 'ownership', 'teams')) : [],
-      this.readToken().catch(() => null),
     ]);
     const last = this.store.getMeta(askKey(pr.url));
     return {
@@ -869,8 +880,7 @@ export class RelayEngine {
       teams: resolveTeams(pr.review.requests, yamlTeams, curated),
       people: pr.review.requests.flatMap((r) => (r.kind === 'user' ? [{ login: r.login, name: r.name }] : [])),
       message: ASK_MESSAGE.replaceAll('<pr_link>', pr.url),
-      tokenPresent: token !== null,
-      lastAsk: last ? (JSON.parse(last) as AskPreview['lastAsk']) : null,
+      lastAsk: parseLastAsk(last),
     };
   }
 
@@ -881,7 +891,8 @@ export class RelayEngine {
     const to = (Array.isArray(ask?.to) ? ask.to : []).flatMap((r): AskRecipient[] => {
       const channel = 'channel' in r && r.channel ? parseChannel(String(r.channel)) : null;
       const dm = 'dm' in r && r.dm ? String(r.dm).trim() : '';
-      const recipient: AskRecipient | null = channel ? { channel } : /^[A-Za-z0-9-]{1,39}$/.test(dm) ? { dm } : null;
+      const name = 'name' in r ? String(r.name ?? '').trim() : '';
+      const recipient: AskRecipient | null = channel ? { channel } : /^[A-Za-z0-9-]{1,39}$/.test(dm) ? { dm, name: name || dm } : null;
       return recipient && !seen.has(askLabel(recipient)) && seen.add(askLabel(recipient)) ? [recipient] : [];
     });
     const text = String(ask?.text ?? '').trim();

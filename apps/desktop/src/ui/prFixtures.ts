@@ -21,7 +21,6 @@ export const previewFixture = (over: Partial<AskPreview> = {}): AskPreview => ({
   teams: [{ name: 'Payroll', slug: 'payroll', channel: 'team-payroll' }, { name: 'Finance', slug: 'finance', channel: null }],
   people: [{ login: 'ana', name: 'Ana Pérez' }],
   message: 'Please if you can review this when you have a moment: https://github.com/demo/relay/pull/7',
-  tokenPresent: true,
   lastAsk: null,
   ...over,
 });

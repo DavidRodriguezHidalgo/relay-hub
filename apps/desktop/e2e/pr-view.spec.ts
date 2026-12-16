@@ -18,7 +18,6 @@ const preview: AskPreview = {
   teams: [{ name: 'Team X', slug: 'team-x', channel: 'team-x' }],
   people: [],
   message: `Please if you can review this when you have a moment: ${own.url}`,
-  tokenPresent: true,
   lastAsk: null,
 };
 

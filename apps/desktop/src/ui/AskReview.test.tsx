@@ -1,12 +1,12 @@
 import { describe, expect, it, vi } from 'vitest';
 import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import type { AskResult } from '@relay/shared';
+import type { AskRecipient, AskResult } from '@relay/shared';
 import { AskReview } from './AskReview';
 import { previewFixture } from './prFixtures';
 
 const setup = (over: Partial<Parameters<typeof AskReview>[0]> = {}) => {
-  const send = vi.fn<(ask: { to: ({ channel: string } | { dm: string })[]; text: string }) => Promise<AskResult[]>>().mockResolvedValue([]);
+  const send = vi.fn<(ask: { to: AskRecipient[]; text: string }) => Promise<AskResult[]>>().mockResolvedValue([]);
   const onClose = vi.fn();
   render(<AskReview preview={previewFixture()} send={send} onClose={onClose} {...over} />);
   return { send, onClose };
@@ -78,7 +78,7 @@ describe('AskReview', () => {
     await userEvent.type(screen.getByRole('textbox', { name: 'Mensaje' }), ' thanks!');
     await userEvent.click(screen.getByRole('button', { name: 'Enviar' }));
     expect(send).toHaveBeenCalledWith({
-      to: [{ channel: 'team-payroll' }, { dm: 'ana' }, { channel: 'devs' }],
+      to: [{ channel: 'team-payroll' }, { dm: 'ana', name: 'Ana Pérez' }, { channel: 'devs' }],
       text: `${previewFixture().message} thanks!`,
     });
   });

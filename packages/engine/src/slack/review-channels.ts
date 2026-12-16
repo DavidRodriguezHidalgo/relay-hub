@@ -1,6 +1,6 @@
 import { readdir, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import type { PrRequest } from '@relay/shared';
+import { parseChannel, type PrRequest } from '@relay/shared';
 
 /** What a team's YAML says about itself. */
 export interface YamlTeam {
@@ -25,9 +25,9 @@ export interface ResolvedTeam {
 
 const PLACEHOLDER_CHANNEL = /^channel-name-here$/i;
 
-/** A channel name without its '#'; null for none or a placeholder. */
+/** A channel name without its '#', lowercase; null for none, a placeholder or something that is not a channel name. */
 const cleanChannel = (channel: string | null | undefined): string | null => {
-  const name = channel?.replace(/^#/, '');
+  const name = channel ? parseChannel(channel) : null;
   return name && !PLACEHOLDER_CHANNEL.test(name) ? name : null;
 };
 
@@ -62,7 +62,7 @@ export async function loadYamlTeams(dir: string): Promise<YamlTeam[]> {
   }
 }
 
-/** Slack channel name → Slack id, for the curated channels that have one. */
+/** Lowercased Slack channel name → Slack id, for the curated channels that have one. */
 export function channelIds(curated: Curated): Map<string, string> {
   return new Map(Object.values(curated).flatMap((c) => (cleanChannel(c?.channel) && c?.id ? [[cleanChannel(c.channel)!, c.id] as const] : [])));
 }

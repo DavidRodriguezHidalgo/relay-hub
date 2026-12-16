@@ -34,11 +34,30 @@ describe('sendAsk', () => {
     const d = deps({
       fetch: async (_url, init) => ok(JSON.parse(String(init?.body)).channel === 'CA' ? { ok: false, error: 'not_in_channel' } : { ok: true }),
     });
-    const out = await sendAsk([{ channel: 'team-a' }, { channel: 'team-b' }, { dm: 'ana' }], 'hi', d);
+    const out = await sendAsk([{ channel: 'team-a' }, { channel: 'team-b' }, { dm: 'ana', name: 'Ana' }], 'hi', d);
     expect(d.viaAgent).toHaveBeenCalledTimes(1);
-    expect(d.viaAgent.mock.calls[0]?.[0]).toEqual([{ channel: 'team-a' }, { dm: 'ana' }]);
+    expect(d.viaAgent.mock.calls[0]?.[0]).toEqual([{ channel: 'team-a' }, { dm: 'ana', name: 'Ana' }]);
     expect(out.map((r) => r.to)).toEqual(['#team-a', '#team-b', '@ana']);
     expect(out.every((r) => r.sent)).toBe(true);
+  });
+
+  it.each([
+    ['an aborted request', () => Object.assign(new Error('The operation was aborted'), { name: 'AbortError' })],
+    ['a timeout', () => Object.assign(new Error('The operation timed out'), { name: 'TimeoutError' })],
+  ])('does not fall back to the agent after %s: Slack may have taken the post', async (_n, err) => {
+    const d = deps({ fetch: async () => { throw err(); } });
+    const out = await sendAsk([{ channel: 'team-a' }], 'hi', d);
+    expect(d.viaAgent).not.toHaveBeenCalled();
+    expect(out).toEqual([{ to: '#team-a', sent: false, problem: 'Slack no respondió a tiempo; puede que se enviara, revisa Slack antes de repetir' }]);
+  });
+
+  it('falls back to the agent after a network error before any response, and after ok: false', async () => {
+    const d = deps({ fetch: async () => { throw new TypeError('fetch failed'); } });
+    await sendAsk([{ channel: 'team-a' }], 'hi', d);
+    expect(d.viaAgent).toHaveBeenCalledTimes(1);
+    const e = deps({ fetch: async () => ok({ ok: false, error: 'channel_not_found' }) });
+    await sendAsk([{ channel: 'team-a' }], 'hi', e);
+    expect(e.viaAgent).toHaveBeenCalledTimes(1);
   });
 
   it('sends everything through the agent when there is no token', async () => {
@@ -51,19 +70,19 @@ describe('sendAsk', () => {
 
   it('does not read the token when no recipient could go direct', async () => {
     const readToken = vi.fn(async () => TOKEN);
-    await sendAsk([{ dm: 'ana' }], 'hi', deps({ readToken }));
+    await sendAsk([{ dm: 'ana', name: 'Ana' }], 'hi', deps({ readToken }));
     expect(readToken).not.toHaveBeenCalled();
   });
 
   it('reports a recipient the agent did not answer for', async () => {
     const d = deps({ readToken: async () => null, viaAgent: async () => [] });
-    const out = await sendAsk([{ dm: 'ana' }], 'hi', d);
+    const out = await sendAsk([{ dm: 'ana', name: 'Ana' }], 'hi', d);
     expect(out).toEqual([{ to: '@ana', sent: false, problem: expect.any(String) }]);
   });
 
   it('turns an agent that throws into a problem per recipient', async () => {
     const d = deps({ readToken: async () => null, viaAgent: async () => { throw new Error('boom'); } });
-    const out = await sendAsk([{ dm: 'ana' }, { channel: 'x' }], 'hi', d);
+    const out = await sendAsk([{ dm: 'ana', name: 'Ana' }, { channel: 'x' }], 'hi', d);
     expect(out).toEqual([
       { to: '@ana', sent: false, problem: 'boom' },
       { to: '#x', sent: false, problem: 'boom' },

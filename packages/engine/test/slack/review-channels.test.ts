@@ -48,6 +48,18 @@ describe('resolveTeams', () => {
     expect(out.map((t) => t.channel)).toEqual(['team-a', null, null]);
   });
 
+  it('lowercases a curated or YAML channel, and keeps the team row with no channel when it is not a valid name', () => {
+    const out = resolveTeams([team('o/a'), team('o/b'), team('o/c')], [{ name: 'C', slug: 'o/c', channel: 'Not A Channel!' }], {
+      a: { channel: 'Team-X' },
+      b: { channel: 'bad name!' },
+    });
+    expect(out).toEqual([
+      { name: 'o/a', slug: 'o/a', channel: 'team-x' },
+      { name: 'o/b', slug: 'o/b', channel: null },
+      { name: 'o/c', slug: 'o/c', channel: null },
+    ]);
+  });
+
   it('ignores user requests', () => {
     expect(resolveTeams([{ kind: 'user', login: 'ana', name: 'Ana' }], yaml, {})).toEqual([]);
   });
@@ -64,6 +76,10 @@ describe('channelIds', () => {
   it('maps each curated channel that has an id', () => {
     const ids = channelIds({ a: { channel: 'chan-a', id: 'C1' }, b: { channel: 'chan-b' }, c: { channel: null, id: 'C3' }, d: null });
     expect([...ids]).toEqual([['chan-a', 'C1']]);
+  });
+
+  it('keys a curated channel by its lowercased name', () => {
+    expect([...channelIds({ a: { channel: '#Team-X', id: 'C1' } })]).toEqual([['team-x', 'C1']]);
   });
 
   it('keys a curated channel written with # by its bare name', () => {

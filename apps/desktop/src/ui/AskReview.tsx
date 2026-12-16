@@ -22,7 +22,7 @@ const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
 /** The dialog that asks a PR's teams and people for review on Slack: pick who, edit the message, send. */
 export function AskReview({ preview, send, onClose }: Props) {
   const teams = preview.teams.map((t) => ({ ...t, choice: t.channel ? channelChoice(t.channel) : null }));
-  const people: Choice[] = preview.people.map((p) => ({ id: `@${p.login}`, label: p.name || p.login, recipient: { dm: p.login } }));
+  const people: Choice[] = preview.people.map((p) => ({ id: `@${p.login}`, label: p.name || p.login, recipient: { dm: p.login, name: p.name } }));
   const [ticked, setTicked] = useState<Set<string>>(() => new Set(teams.flatMap((t) => (t.choice ? [t.choice.id] : []))));
   const [added, setAdded] = useState<Choice[]>([]);
   const [typed, setTyped] = useState('');

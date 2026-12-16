@@ -43,3 +43,4 @@ export { JiraClient } from './jira/jira-client';
 export type { RunAcli } from './jira/jira-client';
 export { PR_DESK_POLL_INTERVAL_MS, PrDesk, deskKey } from './pr/pr-desk';
 export type { PrDeskOptions } from './pr/pr-desk';
+export { agentsDisabledSender } from './slack/agent-sender';
