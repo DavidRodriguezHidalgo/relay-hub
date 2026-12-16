@@ -3,7 +3,7 @@ import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { PrDeskState, RelayApi } from '@relay/shared';
 import { PrView } from './PrView';
-import { ownPrFixture, previewFixture, reviewFixture } from './prFixtures';
+import { ownPrFixture, previewFixture, reviewFixture, threadsFixture } from './prFixtures';
 
 const NOW = new Date('2026-12-16T12:00:00.000Z');
 const ago = (minutes: number) => new Date(NOW.getTime() - minutes * 60_000).toISOString();
@@ -87,12 +87,12 @@ describe('PrView', () => {
   });
 
   it('counts unresolved threads', () => {
-    setup(ownPrFixture({ review: reviewFixture({ unresolvedThreads: 3 }) }));
+    setup(ownPrFixture({ review: reviewFixture({ threads: threadsFixture(3) }) }));
     expect(screen.getByText('3 hilos sin resolver')).toBeInTheDocument();
   });
 
   it('says one thread in the singular, and none', () => {
-    const { unmount } = render(<PrView pr={ownPrFixture({ review: reviewFixture({ unresolvedThreads: 1 }) })} api={apiFixture()} onBack={vi.fn()} />);
+    const { unmount } = render(<PrView pr={ownPrFixture({ review: reviewFixture({ threads: threadsFixture(1) }) })} api={apiFixture()} onBack={vi.fn()} />);
     expect(screen.getByText('1 hilo sin resolver')).toBeInTheDocument();
     unmount();
     setup();

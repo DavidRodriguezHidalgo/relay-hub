@@ -14,7 +14,7 @@ const PR: DeskPr = {
   kind: 'ci-passing', repo: 'org/repo', number: 7, url: URL, title: 'T', author: 'me', headOid: 'h', failingChecks: [],
   headRefName: 'b', crossRepository: false,
   review: {
-    decision: 'REVIEW_REQUIRED', reviews: [], unresolvedThreads: 0, conflicting: false, baseRefName: 'main',
+    decision: 'REVIEW_REQUIRED', reviews: [], threads: [], conflicting: false, baseRefName: 'main', baseOid: '',
     requests: [
       { kind: 'team', slug: 'factorialco/finance', name: 'Finance' },
       { kind: 'team', slug: 'factorialco/payroll', name: 'Payroll' },

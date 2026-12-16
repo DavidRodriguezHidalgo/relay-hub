@@ -42,9 +42,9 @@ const DESK_QUERY = `query($mine: String!, $review: String!) {
     nodes { ... on PullRequest {
       ${PR_FIELDS} mergeStateStatus headRefName isCrossRepository
       commits(last: 1) { nodes { commit { oid statusCheckRollup { state } } } }
-      reviewDecision mergeable baseRefName
+      reviewDecision mergeable baseRefName baseRefOid
       latestReviews(first: 20) { nodes { id author { __typename login } state submittedAt } }
-      reviewThreads(first: 100) { nodes { isResolved } }
+      reviewThreads(first: 100) { nodes { id isResolved comments(first: 1) { nodes { author { login } } } } }
       reviewRequests(first: 20) { nodes { requestedReviewer { __typename ... on Team { slug name } ... on User { login name } } } }
     } }
   }
@@ -75,8 +75,9 @@ type GqlPr = {
   reviewDecision?: PrReview['decision'];
   mergeable?: string;
   baseRefName?: string;
+  baseRefOid?: string;
   latestReviews?: { nodes: { id?: string; author: { __typename: string; login: string } | null; state: string; submittedAt: string | null }[] };
-  reviewThreads?: { nodes: { isResolved: boolean }[] };
+  reviewThreads?: { nodes: { id: string; isResolved: boolean; comments: { nodes: { author: { login: string } | null }[] } }[] };
   reviewRequests?: { nodes: { requestedReviewer: { __typename: string; slug?: string; login?: string; name?: string } | null }[] };
 };
 type GqlContext = {
@@ -101,7 +102,7 @@ const reviewOf = (pr: GqlPr): PrReview => ({
         ? [{ id: r.id, login: r.author.login, state: r.state as PrReviewer['state'], at: r.submittedAt, bot: r.author.__typename === 'Bot' }]
         : [])
     .sort((a, b) => b.at.localeCompare(a.at)),
-  unresolvedThreads: (pr.reviewThreads?.nodes ?? []).filter((t) => !t.isResolved).length,
+  threads: (pr.reviewThreads?.nodes ?? []).filter((t) => !t.isResolved).map((t) => ({ id: t.id, author: t.comments.nodes[0]?.author?.login ?? null })),
   conflicting: pr.mergeable === 'CONFLICTING' ? true : pr.mergeable === 'MERGEABLE' ? false : null,
   requests: (pr.reviewRequests?.nodes ?? []).flatMap((n): PrRequest[] => {
     const r = n.requestedReviewer;
@@ -110,6 +111,7 @@ const reviewOf = (pr: GqlPr): PrReview => ({
     return [];
   }),
   baseRefName: pr.baseRefName ?? '',
+  baseOid: pr.baseRefOid ?? '',
 });
 
 const isFailingContext = (c: GqlContext) =>

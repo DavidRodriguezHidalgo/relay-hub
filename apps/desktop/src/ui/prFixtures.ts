@@ -1,12 +1,16 @@
-import type { AskPreview, DeskPr, PrReview } from '@relay/shared';
+import type { AskPreview, DeskPr, PrReview, PrThread } from '@relay/shared';
+
+/** `n` unresolved threads opened by `ana`. */
+export const threadsFixture = (n: number): PrThread[] => Array.from({ length: n }, (_, i) => ({ id: `T${i}`, author: 'ana' }));
 
 export const reviewFixture = (over: Partial<PrReview> = {}): PrReview => ({
   decision: 'REVIEW_REQUIRED',
   reviews: [],
-  unresolvedThreads: 0,
+  threads: [],
   conflicting: false,
   requests: [],
   baseRefName: 'main',
+  baseOid: 'b1',
   ...over,
 });
 

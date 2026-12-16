@@ -40,5 +40,5 @@ export type { ConnectionCheck, ConnectionsState } from './connections';
 export type { Agent, AgentMessage, AgentState, AgentTask, AgentWait } from './agents';
 export { agentOnPr } from './agents';
 export type { IssuesState, JiraIssue, JiraIssueDetail } from './jira';
-export type { AskPreview, AskRecipient, AskResult, DeskPr, PrDeskState, PrRequest, PrReview, PrReviewAlert, PrReviewer } from './prs';
+export type { AskPreview, AskRecipient, AskResult, DeskPr, PrDeskState, PrRequest, PrReview, PrReviewAlert, PrReviewer, PrThread } from './prs';
 export { parseChannel } from './prs';

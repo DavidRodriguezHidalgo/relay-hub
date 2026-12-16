@@ -8,17 +8,25 @@ export interface PrReviewer {
 
 export type PrRequest = { kind: 'team'; slug: string; name: string } | { kind: 'user'; login: string; name: string };
 
+/** An unresolved review thread; `author` is the login of its first comment. */
+export interface PrThread {
+  id: string;
+  author: string | null;
+}
+
 /** Where one of the user's own PRs stands in review. */
 export interface PrReview {
   decision: 'APPROVED' | 'CHANGES_REQUESTED' | 'REVIEW_REQUIRED' | null;
   /** Latest review per reviewer, newest first. */
   reviews: PrReviewer[];
-  unresolvedThreads: number;
+  /** Unresolved review threads. */
+  threads: PrThread[];
   /** mergeable: CONFLICTING is true, MERGEABLE false, null while GitHub has not computed it (UNKNOWN). */
   conflicting: boolean | null;
   /** Open review requests, bots excluded. */
   requests: PrRequest[];
   baseRefName: string;
+  baseOid: string;
 }
 
 /** A PR on the virtual office desk: one of the user's own with its CI state, or one awaiting the user's review. */

@@ -7,8 +7,8 @@ const own: DeskPr = {
   kind: 'ci-failed', repo: 'demo/relay', number: 7, url: 'https://github.com/demo/relay/pull/7', title: 'DEMO-12 Ask for my review',
   author: 'demo', headOid: 'demo0001', failingChecks: ['CI / test'], headRefName: 'demo-12-login', crossRepository: false,
   review: {
-    decision: 'REVIEW_REQUIRED', reviews: [{ id: 'R1', login: 'ana', state: 'COMMENTED', at: now, bot: false }], unresolvedThreads: 2, conflicting: false,
-    requests: [{ kind: 'team', slug: 'team-x', name: 'Team X' }], baseRefName: 'main',
+    decision: 'REVIEW_REQUIRED', reviews: [{ id: 'R1', login: 'ana', state: 'COMMENTED', at: now, bot: false }], threads: [{ id: 'T0', author: 'ana' }, { id: 'T1', author: 'ana' }], conflicting: false,
+    requests: [{ kind: 'team', slug: 'team-x', name: 'Team X' }], baseRefName: 'main', baseOid: 'b1',
   },
 };
 const theirs: DeskPr = { ...own, kind: 'review-requested', number: 9, url: 'https://github.com/demo/relay/pull/9', title: 'Add export', author: 'ana', headRefName: '', headOid: '', failingChecks: [], review: null };

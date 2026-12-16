@@ -121,7 +121,7 @@ export function PrView({ pr, api, onBack }: Props) {
             )}
           </dd>
           <dt>Hilos</dt>
-          <dd>{threads(review.unresolvedThreads)}</dd>
+          <dd>{threads(review.threads.length)}</dd>
           <dt>Rama</dt>
           <dd>{review.conflicting === null ? 'Comprobando conflictos…' : review.conflicting ? 'Conflictos' : 'Sin conflictos'}</dd>
           <dt>Pedido a</dt>
