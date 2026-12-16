@@ -299,4 +299,38 @@ describe('PrDesk review alerts', () => {
     await desk.poll();
     expect(order).toEqual(['state', 'alert', 'review']);
   });
+
+  it('does not alert again for a review whose PR dropped out of a poll and came back', async () => {
+    const { gh, desk, reviews } = setup();
+    gh.prs = [own([rv('R1', 'ana')])];
+    await desk.poll();
+    gh.prs = [];
+    await desk.poll();
+    gh.prs = [own([rv('R1', 'ana')])];
+    await desk.poll();
+    expect(reviews).toEqual([]);
+  });
+
+  it('treats an unreadable stored set of reviews as absent and records without alerting', async () => {
+    const { gh, store, desk, reviews } = setup();
+    store.setMeta('prDesk.reviewsSeen', 'not json');
+    gh.prs = [own([rv('R1', 'ana')])];
+    await desk.poll();
+    expect(reviews).toEqual([]);
+    expect(JSON.parse(store.getMeta('prDesk.reviewsSeen')!)).toEqual(['R1']);
+  });
+
+  it('a throwing review listener does not stop the next one', async () => {
+    const { gh, desk } = setup();
+    gh.prs = [own([])];
+    await desk.poll();
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+    desk.on('review', () => { throw new Error('listener bug'); });
+    const got: PrReviewAlert[] = [];
+    desk.on('review', (a) => got.push(a));
+    gh.prs = [own([rv('R1', 'ana')])];
+    await desk.poll();
+    error.mockRestore();
+    expect(got.map((a) => a.review.id)).toEqual(['R1']);
+  });
 });

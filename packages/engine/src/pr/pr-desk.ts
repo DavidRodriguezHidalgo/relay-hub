@@ -7,6 +7,8 @@ export const PR_DESK_POLL_INTERVAL_MS = 300_000;
 
 const SEEN_KEY = 'prDesk.seen';
 const REVIEWS_SEEN_KEY = 'prDesk.reviewsSeen';
+/** How many seen review ids are remembered; a PR can drop out of a poll (only 50 are fetched) and come back, so ids outlive it. */
+const SEEN_REVIEW_LIMIT = 1000;
 /** How many alerted failing commits are remembered. */
 const SEEN_CI_LIMIT = 500;
 
@@ -84,7 +86,7 @@ export class PrDesk extends EventEmitter<DeskEvents> {
       this.current = { prs, error: null, checkedAt: this.now().toISOString() };
       const reviewsSeen = this.loadSeen(REVIEWS_SEEN_KEY);
       const reviews = prs.flatMap((pr) => (pr.review?.reviews ?? []).map((review) => ({ pr, review })));
-      this.store.setMeta(REVIEWS_SEEN_KEY, JSON.stringify(reviews.map((a) => a.review.id)));
+      this.store.setMeta(REVIEWS_SEEN_KEY, JSON.stringify([...new Set([...(reviewsSeen ?? []), ...reviews.map((a) => a.review.id)])].slice(-SEEN_REVIEW_LIMIT)));
       freshReviews = reviewsSeen ? reviews.filter((a) => !reviewsSeen.has(a.review.id) && this.alertsOnReview(a)) : [];
       fresh = seen ? prs.filter((pr) => { const key = deskKey(pr); return key !== null && !seen.has(key); }) : [];
     } catch (err) {
