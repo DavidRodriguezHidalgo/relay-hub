@@ -41,6 +41,7 @@ const api: RelayApi = {
   agentMessages: () => ipcRenderer.invoke(IPC.agentMessages),
   agentConversation: (agentId) => ipcRenderer.invoke(IPC.agentConversation, agentId),
   messageAgent: (agentId, text) => ipcRenderer.invoke(IPC.messageAgent, agentId, text),
+  saveAttachment: (name, bytes) => ipcRenderer.invoke(IPC.saveAttachment, name, bytes),
   resendAgentMessage: (messageId) => ipcRenderer.invoke(IPC.resendAgentMessage, messageId),
   onAgentsChanged: (listener) => subscribe<{ agents: Agent[]; waits: AgentWait[]; messages: AgentMessage[] }>(IPC.agentsChanged, listener),
   onFocusAgent: (listener) => subscribe<string>(IPC.focusAgent, listener),

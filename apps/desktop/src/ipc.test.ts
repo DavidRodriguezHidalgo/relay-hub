@@ -82,6 +82,7 @@ describe('the conversation channels', () => {
     onAgentMessages: () => () => undefined,
     agentConversation: vi.fn().mockResolvedValue(['entry']),
     messageAgent: vi.fn().mockResolvedValue({ id: 'm1' }),
+    saveAttachment: vi.fn().mockResolvedValue('/att/u.png'),
     resendAgentMessage: vi.fn().mockResolvedValue({ id: 'm1' }),
     agentMessages: vi.fn().mockReturnValue(['message']),
   };
@@ -96,6 +97,9 @@ describe('the conversation channels', () => {
     expect(engine.agentConversation).toHaveBeenCalledWith('a1');
     expect(await call(IPC.messageAgent, 'a1', 'hola')).toEqual({ id: 'm1' });
     expect(engine.messageAgent).toHaveBeenCalledWith('a1', 'hola');
+    const bytes = new Uint8Array([1, 2]);
+    expect(await call(IPC.saveAttachment, 'a.png', bytes)).toBe('/att/u.png');
+    expect(engine.saveAttachment).toHaveBeenCalledWith('a.png', bytes);
     expect(await call(IPC.resendAgentMessage, 'm1')).toEqual({ id: 'm1' });
     expect(engine.resendAgentMessage).toHaveBeenCalledWith('m1');
     expect(await call(IPC.agentMessages)).toEqual(['message']);

@@ -37,6 +37,7 @@ export function registerEngineIpc(engine: RelayEngine): () => void {
     IPC.agentMessages,
     IPC.agentConversation,
     IPC.messageAgent,
+    IPC.saveAttachment,
     IPC.resendAgentMessage,
     IPC.launchAgent,
     IPC.launchPrAgent,
@@ -79,6 +80,7 @@ export function registerEngineIpc(engine: RelayEngine): () => void {
   handle(IPC.sessionConversation, (sessionId: string) => engine.getTranscript(sessionId));
   handle(IPC.messageSession, (sessionId: string, text: string) => engine.messageSession(sessionId, text));
   handle(IPC.messageAgent, (agentId: string, text: string) => engine.messageAgent(agentId, text));
+  handle(IPC.saveAttachment, (name: string, bytes: Uint8Array) => engine.saveAttachment(name, bytes));
   handle(IPC.resendAgentMessage, (messageId: string) => engine.resendAgentMessage(messageId));
   handle(IPC.launchAgent, (issueKey: string, note: string | null) => engine.launchAgent(issueKey, note));
   handle(IPC.launchPrAgent, (repo: string, number: number) => engine.launchPrAgent(repo, number));

@@ -10,7 +10,7 @@ export { REPLY_TOOL } from '@relay/shared';
 export { turnOutcome } from './agents/turn-outcome';
 export { SessionIndex } from './index/session-index';
 export type { SessionIndexOptions } from './index/session-index';
-export { RelayEngine } from './relay-engine';
+export { DEFAULT_ATTACHMENTS_DIR, RelayEngine } from './relay-engine';
 export type { AgentEvent, RelayEngineOptions } from './relay-engine';
 export { SdkAgentClient } from './runner/sdk-agent-client';
 export type { SdkQueryFn } from './runner/sdk-agent-client';

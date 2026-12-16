@@ -1,8 +1,8 @@
 import { randomUUID } from 'node:crypto';
-import { access, mkdir, realpath, rm, stat } from 'node:fs/promises';
-import { basename, isAbsolute, join, resolve } from 'node:path';
+import { access, mkdir, realpath, rm, stat, writeFile } from 'node:fs/promises';
+import { basename, extname, isAbsolute, join, resolve } from 'node:path';
 import { existsSync, readFileSync } from 'node:fs';
-import { homedir } from 'node:os';
+import { homedir, tmpdir } from 'node:os';
 import { type ApprovalDecision, type DeskPr, type ExternalSessions, type PrDeskState, type SessionState, type DeliveryMode, type MessageOrigin, type RunnerEvent, type RunState, type SessionSummary, type TranscriptEntry, type UpdateCheck, type ModelChoice, type AccountUsage, type SessionFailure, type NewSessionModel, type RelaySettings, type MeetingReminder, type MeetingsState, type ConnectionsState, type Agent, type AgentMessage, type AgentWait, type QueuedMessage, type IssuesState, type LiveEntry } from '@relay/shared';
 import { MeetingWatcher, type ReadCalendar } from './meetings/meeting-watcher';
 import { ApprovalQueue } from './approvals/approval-queue';
@@ -79,6 +79,10 @@ const AGENT_PR_POLL_STATES: Agent['state'][] = ['done', 'needs-you'];
 const AGENT_RETIRED_ERROR = 'Este agente está retirado';
 const AGENT_NO_SESSION_ERROR = 'Este agente no llegó a tener sesión; retíralo y lánzalo de nuevo';
 
+/** Where images attached to a message are saved unless the engine is given another folder. */
+export const DEFAULT_ATTACHMENTS_DIR = join(tmpdir(), 'relay-attachments');
+const ATTACHMENT_EXTENSIONS = new Set(['.png', '.jpg', '.jpeg', '.gif', '.webp']);
+
 export { DEFAULT_CLEANUP_DIR };
 
 /** Something about an agent worth telling the user. */
@@ -132,6 +136,8 @@ export interface RelayEngineOptions {
   calendarCheckWaitMs?: number;
   /** Where each cleanup agent gets its own folder; defaults to `DEFAULT_CLEANUP_DIR`. */
   cleanupDir?: string;
+  /** Where `saveAttachment` writes; agents may read files here without asking. Defaults to `DEFAULT_ATTACHMENTS_DIR`. */
+  attachmentsDir?: string;
 }
 
 /** Git operations createSession needs; injectable for tests. */
@@ -189,6 +195,7 @@ export class RelayEngine {
   private readonly agentMessageListeners = new Set<(messages: AgentMessage[]) => void>();
   private agentPrTimer: NodeJS.Timeout | null = null;
   private cleanupDir = '';
+  private attachmentsDir = DEFAULT_ATTACHMENTS_DIR;
 
   private constructor(
     private readonly store: SessionStore,
@@ -260,6 +267,8 @@ export class RelayEngine {
     if (opts.runCommand) engine.runCommand = opts.runCommand;
     if (opts.calendarCheckWaitMs !== undefined) engine.calendarCheckWaitMs = opts.calendarCheckWaitMs;
     engine.cleanupDir = opts.cleanupDir ?? DEFAULT_CLEANUP_DIR;
+    engine.attachmentsDir = resolve(opts.attachmentsDir ?? DEFAULT_ATTACHMENTS_DIR);
+    engine.approvals.allowReadsUnder(engine.attachmentsDir);
     for (const a of engine.desk.list()) {
       if (a.task.kind === 'cleanup' && a.state !== 'retired' && a.sessionId) engine.approvals.useCleanupRules(a.sessionId, engine.retiredWorktrees());
     }
@@ -552,6 +561,16 @@ export class RelayEngine {
    * Sends the user's words to an agent. A run that is mid-turn, or stopped on a question or
    * permission, gets it queued behind its turn; any other agent gets it now and goes back to work.
    */
+  /** Saves an image the user attached and returns its absolute path, where agents can read it. */
+  async saveAttachment(name: string, bytes: Uint8Array): Promise<string> {
+    const ext = extname(name).toLowerCase();
+    if (!ATTACHMENT_EXTENSIONS.has(ext)) throw new Error(`Solo se pueden adjuntar imágenes png, jpg, jpeg, gif o webp: ${name}`);
+    await mkdir(this.attachmentsDir, { recursive: true });
+    const path = join(this.attachmentsDir, `${randomUUID()}${ext}`);
+    await writeFile(path, bytes);
+    return path;
+  }
+
   async messageAgent(agentId: string, text: string): Promise<AgentMessage> {
     const agent = this.agentOrThrow(agentId);
     if (agent.state === 'retired') throw new Error(AGENT_RETIRED_ERROR);

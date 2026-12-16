@@ -63,6 +63,7 @@ describe('App', () => {
       ]),
       messageSession: vi.fn().mockResolvedValue('send-1'),
       messageAgent: vi.fn(),
+      saveAttachment: vi.fn(),
       resendAgentMessage: vi.fn(),
       onAgentsChanged: vi.fn(() => () => undefined),
       onFocusAgent: vi.fn(() => () => undefined),

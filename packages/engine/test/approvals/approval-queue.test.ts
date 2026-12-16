@@ -356,3 +356,33 @@ describe('ApprovalQueue for a cleanup session', () => {
     expect(q.pending()[0]!.once).toBeUndefined();
   });
 });
+
+describe('ApprovalQueue reads under the attachments folder', () => {
+  const read = (file_path: string) => ({ sessionId: 's1', toolName: 'Read', input: { file_path }, cwd });
+  const withDir = () => {
+    const q = new ApprovalQueue();
+    q.allowReadsUnder('/work/att');
+    return q;
+  };
+
+  it('lets a Read of a file there through without a card', async () => {
+    const q = withDir();
+    expect(q.needsApproval(read('/work/att/x.png'))).toBe(false);
+    expect(await q.request({ ...read('/work/att/x.png'), signal: new AbortController().signal })).toEqual({ behavior: 'allow' });
+    expect(q.pending()).toEqual([]);
+  });
+
+  it('does so for a cleanup session too', () => {
+    const q = withDir();
+    q.useCleanupRules('s1');
+    expect(q.needsApproval(read('/work/att/x.png'))).toBe(false);
+  });
+
+  it('still asks when the path climbs out of the folder', () => {
+    expect(withDir().needsApproval(read('/work/att/../secret'))).toBe(true);
+  });
+
+  it('leaves Bash alone', () => {
+    expect(withDir().needsApproval({ sessionId: 's1', toolName: 'Bash', input: { command: 'cat /work/att/x.png' }, cwd })).toBe(true);
+  });
+});

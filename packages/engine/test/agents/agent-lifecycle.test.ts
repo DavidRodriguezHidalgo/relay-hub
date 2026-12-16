@@ -66,7 +66,7 @@ describe('agent lifecycle', () => {
     await rm(root, { recursive: true, force: true });
   });
 
-  async function start(opts: { agentPrPollMs?: number; fresh?: boolean; origin?: string; branchGone?: boolean; clones?: Record<string, string>; cleanupDir?: string } = {}) {
+  async function start(opts: { agentPrPollMs?: number; fresh?: boolean; origin?: string; branchGone?: boolean; clones?: Record<string, string>; cleanupDir?: string; attachmentsDir?: boolean } = {}) {
     if (opts.fresh !== false) {
       root = await realpath(await mkdtemp(join(tmpdir(), 'relay-agents-')));
       repo = join(root, 'repo');
@@ -100,6 +100,7 @@ describe('agent lifecycle', () => {
       },
       agentPrPollMs: opts.agentPrPollMs,
       cleanupDir: opts.cleanupDir ?? join(root, 'cleanup'),
+      attachmentsDir: opts.attachmentsDir ? join(root, 'attachments') : undefined,
     });
     return engine;
   }
@@ -842,6 +843,33 @@ describe('agent lifecycle', () => {
       expect(rules).toHaveBeenCalledWith('s-clean', [retired.cwd!]);
       rules.mockRestore();
       expect(client.received.at(-1)?.text).not.toContain(live.cwd!);
+    });
+  });
+
+  describe('saveAttachment', () => {
+    const bytes = new Uint8Array([1, 2, 3]);
+    const dir = () => join(root, 'attachments');
+
+    it('writes the bytes to <dir>/<uuid>.<ext> and returns that path', async () => {
+      await start({ attachmentsDir: true });
+      const path = await engine!.saveAttachment('captura.png', bytes);
+      expect(path).toMatch(new RegExp(`^${dir()}/[0-9a-f-]{36}\\.png$`));
+      expect([...(await readFile(path))]).toEqual([1, 2, 3]);
+    });
+
+    it('gives each save its own path', async () => {
+      await start({ attachmentsDir: true });
+      expect(await engine!.saveAttachment('a.png', bytes)).not.toBe(await engine!.saveAttachment('a.png', bytes));
+    });
+
+    it.each(['captura', 'notas.txt', 'x.png.exe', 'x.svg'])('rejects %s', async (name) => {
+      await start({ attachmentsDir: true });
+      await expect(engine!.saveAttachment(name, bytes)).rejects.toThrow();
+    });
+
+    it.each(['a.jpg', 'a.JPEG', 'a.gif', 'a.webp'])('accepts %s', async (name) => {
+      await start({ attachmentsDir: true });
+      await expect(engine!.saveAttachment(name, bytes)).resolves.toMatch(/\.(jpg|jpeg|gif|webp)$/);
     });
   });
 });
