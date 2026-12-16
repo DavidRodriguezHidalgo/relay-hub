@@ -204,8 +204,9 @@ export function conversationItems(entries: ViewEntry[]): ConversationItem[] {
         if (rest.trim()) items.push({ kind: 'text', id, role: e.role, text: notices.length > 0 ? rest : b.text, at: e.timestamp });
       } else if (b.kind === 'tool_use' && b.name === REPLY_TOOL) {
         const i = (b.input ?? {}) as Record<string, unknown>;
-        const answers = Array.isArray(i.answers) ? i.answers.filter((a): a is string => typeof a === 'string' && a !== '').slice(0, MAX_ANSWERS) : [];
-        items.push({ kind: 'reply', id: b.id, recap: str(i.recap), question: str(i.question) || null, answers, at: e.timestamp });
+        const question = str(i.question) || null;
+        const answers = question && Array.isArray(i.answers) ? i.answers.filter((a): a is string => typeof a === 'string' && a !== '').slice(0, MAX_ANSWERS) : [];
+        items.push({ kind: 'reply', id: b.id, recap: str(i.recap), question, answers, at: e.timestamp });
       } else if (b.kind === 'tool_use') {
         const r = results.get(b.id);
         items.push({

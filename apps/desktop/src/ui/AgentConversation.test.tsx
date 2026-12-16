@@ -304,6 +304,12 @@ describe('AgentConversation reply box', () => {
     expect(screen.queryByRole('button', { name: 'B' })).not.toBeInTheDocument();
   });
 
+  it('shows no buttons for a retired agent', async () => {
+    setup({ agent: agentFixture({ state: 'retired' }), api: api([replyEntry('e1', 'r1', 'Hecho')]) });
+    expect(await screen.findByText('Hecho')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'B' })).not.toBeInTheDocument();
+  });
+
   it('shows no buttons once something follows the reply', async () => {
     setup({ agent: agentFixture({ state: 'needs-you' }), api: api([replyEntry('e1', 'r1', 'Hecho'), text('e2', 'user', 'sigue')]) });
     expect(await screen.findByText('Hecho')).toBeInTheDocument();

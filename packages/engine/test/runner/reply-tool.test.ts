@@ -4,6 +4,7 @@ import { replyServer } from '../../src/runner/reply-tool';
 type RegisteredTool = {
   handler: (args: unknown, extra: unknown) => Promise<unknown>;
   inputSchema: { safeParse(v: unknown): { success: boolean } };
+  _meta?: Record<string, unknown>;
 };
 
 function registered(): Record<string, RegisteredTool> {
@@ -17,8 +18,14 @@ describe('replyServer', () => {
     expect(Object.keys(registered())).toEqual(['cerrar_turno']);
   });
 
-  it('answers ok to a recap', async () => {
-    expect(await registered().cerrar_turno!.handler({ recap: 'r' }, {})).toEqual({ content: [{ type: 'text', text: 'ok' }] });
+  it('is never deferred behind tool search', () => {
+    expect(registered().cerrar_turno!._meta).toMatchObject({ 'anthropic/alwaysLoad': true });
+  });
+
+  it('tells the agent to write nothing more once it answers', async () => {
+    expect(await registered().cerrar_turno!.handler({ recap: 'r' }, {})).toEqual({
+      content: [{ type: 'text', text: 'Turno cerrado. No escribas nada más en este turno.' }],
+    });
   });
 
   it('takes one to three answers, never none or four', () => {

@@ -73,6 +73,8 @@ export class SessionRunner extends EventEmitter<RunnerEvents> {
   private settledOrigins: MessageOrigin[] = [];
   private lastText: string | null = null;
   /** The last tool call of the turn's main thread. */
+  /** The recap of a trailing `cerrar_turno` call: the turn's last words while no text or other tool call follows it. */
+  private replyRecap: string | null = null;
   private lastToolUse: { name: string; input: unknown } | null = null;
   private input: AsyncQueue<AgentInput> | null = null;
   private run: AgentRun | null = null;
@@ -275,7 +277,13 @@ export class SessionRunner extends EventEmitter<RunnerEvents> {
           if (m.type === 'assistant' && !m.sidechain) {
             const text = m.blocks.flatMap((b) => (b.kind === 'text' && b.text.trim() ? [b.text] : [])).join('\n');
             if (text) this.lastText = text;
-            for (const b of m.blocks) if (b.kind === 'tool_use') this.lastToolUse = { name: b.name, input: b.input };
+            for (const b of m.blocks) {
+              if (b.kind === 'text' && b.text.trim()) this.replyRecap = null;
+              if (b.kind !== 'tool_use') continue;
+              this.lastToolUse = { name: b.name, input: b.input };
+              const recap = b.name === REPLY_TOOL ? (b.input as { recap?: unknown } | null)?.recap : null;
+              this.replyRecap = typeof recap === 'string' && recap.trim() !== '' ? recap : null;
+            }
           }
           this.emit('entry', {
             uuid: m.uuid,
@@ -353,9 +361,10 @@ export class SessionRunner extends EventEmitter<RunnerEvents> {
   }
 
   private emitTurnEnd(error: string | null, aborted = false, apiError?: string): void {
-    const end: TurnEnd = { origins: this.settledOrigins, lastText: this.lastText, error, aborted, asked: this.asked(), ...(apiError ? { apiError } : {}) };
+    const end: TurnEnd = { origins: this.settledOrigins, lastText: this.replyRecap ?? this.lastText, error, aborted, asked: this.asked(), ...(apiError ? { apiError } : {}) };
     this.settledOrigins = [];
     this.lastText = null;
+    this.replyRecap = null;
     this.lastToolUse = null;
     this.emit('turn-end', end);
   }

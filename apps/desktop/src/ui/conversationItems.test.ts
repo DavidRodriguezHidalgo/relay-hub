@@ -263,11 +263,16 @@ describe('conversationItems reply', () => {
     expect(reply({ recap: 'R' })).toEqual([expect.objectContaining({ kind: 'reply', question: null, answers: [] })]);
   });
 
+  it('has no answers when the call gives answers but no question', () => {
+    expect(reply({ recap: 'R', answers: ['A', 'B'] })).toEqual([expect.objectContaining({ question: null, answers: [] })]);
+    expect(reply({ recap: 'R', question: '', answers: ['A'] })).toEqual([expect.objectContaining({ question: null, answers: [] })]);
+  });
+
   it('keeps only the string answers of a malformed call', () => {
-    expect(reply({ recap: 'R', answers: ['A', 3, null, 'B'] })).toEqual([expect.objectContaining({ answers: ['A', 'B'] })]);
+    expect(reply({ recap: 'R', question: '¿Q?', answers: ['A', 3, null, 'B'] })).toEqual([expect.objectContaining({ answers: ['A', 'B'] })]);
   });
 
   it('drops empty answers and keeps at most three', () => {
-    expect(reply({ recap: 'R', answers: ['A', '', 'B', 'C', 'D'] })).toEqual([expect.objectContaining({ answers: ['A', 'B', 'C'] })]);
+    expect(reply({ recap: 'R', question: '¿Q?', answers: ['A', '', 'B', 'C', 'D'] })).toEqual([expect.objectContaining({ answers: ['A', 'B', 'C'] })]);
   });
 });

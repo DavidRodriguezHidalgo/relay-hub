@@ -2,7 +2,8 @@ import type { JiraIssueDetail } from '@relay/shared';
 
 /** Asked of every agent: the UI draws the reply box from this call. */
 const CLOSE_TURN =
-  'Cierra cada turno llamando a `cerrar_turno` con un resumen breve (recap); si el turno me deja una decisión, añade la pregunta (question) y de 1 a 3 respuestas cortas (answers).';
+  'Cierra cada turno llamando a `cerrar_turno` con un resumen breve (recap); si el turno me deja una decisión, añade la pregunta (question) y de 1 a 3 respuestas cortas (answers). ' +
+  'AskUserQuestion es para cuando no puedes seguir con el trabajo sin una respuesta mía; la pregunta de `cerrar_turno` es para cuando el trabajo del turno está hecho y el siguiente paso lo elijo yo. Nunca preguntes lo mismo con las dos.';
 
 /** `FCT-12` + agent id → `agent/fct-12-abcdef`. */
 export function agentBranch(key: string, id: string): string {

@@ -80,7 +80,7 @@ const AGENT_RETIRED_ERROR = 'Este agente está retirado';
 const AGENT_NO_SESSION_ERROR = 'Este agente no llegó a tener sesión; retíralo y lánzalo de nuevo';
 
 /** Where images attached to a message are saved unless the engine is given another folder. */
-export const DEFAULT_ATTACHMENTS_DIR = join(tmpdir(), 'relay-attachments');
+const DEFAULT_ATTACHMENTS_DIR = join(tmpdir(), 'relay-attachments');
 
 export { DEFAULT_CLEANUP_DIR };
 

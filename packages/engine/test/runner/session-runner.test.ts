@@ -273,6 +273,57 @@ describe('SessionRunner', () => {
     expect(ends).toEqual([{ origins: ['watch:ci_failed'], lastText: 'final answer', error: null, aborted: false, asked: false }]);
   });
 
+  describe('lastText with cerrar_turno', () => {
+    async function lastTextOf(steps: (client: FakeAgentClient) => void) {
+      const { client, runner } = setup();
+      const ends: { lastText: string | null }[] = [];
+      runner.on('turn-end', (e) => ends.push(e));
+      await runner.send('a', { mode: 'steer', origin: 'user' });
+      await tick();
+      steps(client);
+      client.result();
+      await tick();
+      return ends[0]!.lastText;
+    }
+
+    it('is the recap when the call is last and no text follows it', async () => {
+      expect(await lastTextOf((c) => c.toolUse('u1', REPLY_TOOL, { recap: 'Push hecho' }))).toBe('Push hecho');
+    });
+
+    it('is the recap even when text came before the call', async () => {
+      expect(
+        await lastTextOf((c) => {
+          c.assistant('a1', 'trabajando');
+          c.toolUse('u1', REPLY_TOOL, { recap: 'Push hecho' });
+        }),
+      ).toBe('Push hecho');
+    });
+
+    it('is the text written after the call', async () => {
+      expect(
+        await lastTextOf((c) => {
+          c.toolUse('u1', REPLY_TOOL, { recap: 'Push hecho' });
+          c.assistant('a1', 'Listo');
+        }),
+      ).toBe('Listo');
+    });
+
+    it('ignores an empty or missing recap', async () => {
+      expect(await lastTextOf((c) => c.toolUse('u1', REPLY_TOOL, { recap: '  ' }))).toBeNull();
+      expect(await lastTextOf((c) => c.toolUse('u1', REPLY_TOOL, {}))).toBeNull();
+    });
+
+    it('is not the recap when another tool call follows it', async () => {
+      expect(
+        await lastTextOf((c) => {
+          c.assistant('a1', 'antes');
+          c.toolUse('u1', REPLY_TOOL, { recap: 'Push hecho' });
+          c.toolUse('u2', 'Bash', { command: 'ls' });
+        }),
+      ).toBe('antes');
+    });
+  });
+
   describe('asked', () => {
     async function turn(steps: (client: FakeAgentClient) => void) {
       const { client, runner } = setup();

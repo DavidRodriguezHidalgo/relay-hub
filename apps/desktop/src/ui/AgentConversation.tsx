@@ -170,7 +170,7 @@ function Session({ agent, sessionId, live, waits, messages, api }: SessionProps)
               <Mark message={r.message} retired={retired} resend={api.resendAgentMessage} />
             </li>
           ) : (
-            <Item key={r.item.id} item={r.item} live={n === rows.length - 1 && agent.state !== 'working'} answer={answer}>
+            <Item key={r.item.id} item={r.item} live={n === rows.length - 1 && agent.state !== 'working' && !retired} answer={answer}>
               {r.held && <Mark message={r.held} retired={retired} resend={api.resendAgentMessage} />}
             </Item>
           ),

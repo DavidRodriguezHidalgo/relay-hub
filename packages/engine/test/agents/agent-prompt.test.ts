@@ -19,6 +19,14 @@ describe('agentPrompt', () => {
 });
 
 describe('cerrar_turno', () => {
+  it('separates AskUserQuestion from the cerrar_turno question in every prompt that has both', () => {
+    const pr = { repo: 'org/repo', number: 7, title: 'T', headRefName: 'b', failingChecks: [] };
+    for (const p of [agentPrompt(issue, null), prFixPrompt(pr), briefPrompt('x'), cleanupPrompt([])]) {
+      expect(p).toContain('AskUserQuestion');
+      expect(p).toContain('Nunca preguntes lo mismo con las dos');
+    }
+  });
+
   it('every agent prompt asks to close the turn with it', () => {
     const pr = { repo: 'org/repo', number: 7, title: 'T', headRefName: 'b', failingChecks: [] };
     for (const p of [agentPrompt(issue, null), prFixPrompt(pr), briefPrompt('x'), cleanupPrompt([])]) expect(p).toContain('cerrar_turno');

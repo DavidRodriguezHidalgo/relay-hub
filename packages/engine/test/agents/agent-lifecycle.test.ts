@@ -4,7 +4,7 @@ import { existsSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import type { Agent, PendingQuestion } from '@relay/shared';
+import { REPLY_TOOL, type Agent, type PendingQuestion } from '@relay/shared';
 import { DEFAULT_CLEANUP_DIR, RelayEngine } from '../../src/relay-engine';
 import { classifyCleanupToolUse } from '../../src/approvals/cleanup-rules';
 import { ApprovalQueue } from '../../src/approvals/approval-queue';
@@ -212,6 +212,17 @@ describe('agent lifecycle', () => {
     await until(() => engine!.agents()[0]!.state !== 'working', 'the turn to be judged');
     expect(engine!.agents()[0]).toMatchObject({ id: agent.id, state: 'done', summary: 'Listo, PR abierto.', pr: PR });
     expect(events).toEqual([{ kind: 'done', state: 'done' }]);
+  });
+
+  it('is done with the recap as summary when the turn ends in cerrar_turno without text', async () => {
+    await start();
+    engine!.setAgentRepo(repo);
+    await launch();
+    gh.found = PR;
+    client.toolUse('c1', REPLY_TOOL, { recap: 'Push hecho' });
+    client.result();
+    await until(() => engine!.agents()[0]!.state !== 'working', 'the turn to be judged');
+    expect(engine!.agents()[0]).toMatchObject({ state: 'done', summary: 'Push hecho' });
   });
 
   it('needs you when the turn ends in a question, even with a PR open', async () => {
