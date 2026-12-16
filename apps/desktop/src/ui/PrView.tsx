@@ -51,6 +51,7 @@ export function PrView({ pr, api, autofix, agent, onSelectAgent, onBack }: Props
   const [refreshing, setRefreshing] = useState(false);
   const [refreshError, setRefreshError] = useState<string | null>(null);
   const [autofixError, setAutofixError] = useState<string | null>(null);
+  const [switching, setSwitching] = useState(false);
 
   const { repo, number } = pr;
   const loadPreview = useCallback(
@@ -83,11 +84,14 @@ export function PrView({ pr, api, autofix, agent, onSelectAgent, onBack }: Props
   };
 
   const switchAutofix = async (on: boolean) => {
+    setSwitching(true);
     setAutofixError(null);
     try {
       await api.setAutofix(pr.url, on);
     } catch (e) {
       setAutofixError(message(e));
+    } finally {
+      setSwitching(false);
     }
   };
 
@@ -162,7 +166,7 @@ export function PrView({ pr, api, autofix, agent, onSelectAgent, onBack }: Props
             <input
               type="checkbox"
               checked={autofix !== null}
-              disabled={pr.crossRepository}
+              disabled={pr.crossRepository || switching}
               aria-describedby="pr-view-autofix"
               onChange={(e) => void switchAutofix(e.target.checked)}
             />{' '}

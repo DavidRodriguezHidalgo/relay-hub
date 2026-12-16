@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, render, screen, within } from '@testing-library/react';
+import { act, cleanup, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { Agent, AutofixEntry, PrDeskState, RelayApi } from '@relay/shared';
 import { agentFixture } from './agentFixtures';
@@ -196,6 +196,20 @@ describe('PrView', () => {
       expect(screen.getByRole('checkbox', { name: 'Autofix' })).toBeChecked();
       await userEvent.click(screen.getByRole('checkbox', { name: 'Autofix' }));
       expect(off.api.setAutofix).toHaveBeenCalledWith('https://github.com/demo/relay/pull/7', false);
+    });
+
+    it('ignores a second click while setAutofix is pending, and re-enables after', async () => {
+      const api = apiFixture();
+      let settle: () => void = () => undefined;
+      api.setAutofix.mockReturnValue(new Promise<void>((resolve) => (settle = resolve)));
+      setup(ownPrFixture(), api);
+      const box = screen.getByRole('checkbox', { name: 'Autofix' });
+      await userEvent.click(box);
+      expect(box).toBeDisabled();
+      await userEvent.click(box);
+      expect(api.setAutofix).toHaveBeenCalledTimes(1);
+      await act(async () => settle());
+      expect(box).toBeEnabled();
     });
 
     it('says what autofix does', () => {
