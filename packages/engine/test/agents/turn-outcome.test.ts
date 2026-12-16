@@ -12,6 +12,11 @@ describe('turnOutcome', () => {
     expect(turnOutcome(text, hasPr)).toBe(expected);
   });
 
+  it('a turn that asked through cerrar_turno needs you, whatever its last words', () => {
+    expect(turnOutcome('Hecho.', true, true, true)).toBe('needs-you');
+    expect(turnOutcome('Hecho.', true, true, false)).toBe('done');
+  });
+
   it('without a PR required, is done unless the last words are a question', () => {
     expect(turnOutcome('Hecho.', false, false)).toBe('done');
     expect(turnOutcome('¿Sigo?', false, false)).toBe('needs-you');

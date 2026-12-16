@@ -217,6 +217,7 @@ async function start(): Promise<void> {
   engine = await RelayEngine.start({
     projectsDir: process.env.RELAY_PROJECTS_DIR ?? join(homedir(), '.claude', 'projects'),
     dbPath: join(app.getPath('userData'), 'relay.db'),
+    attachmentsDir: join(app.getPath('userData'), 'attachments'),
     updates: releasesFor(app),
     jira: new JiraClient(),
     agent: noAgentRuntime,

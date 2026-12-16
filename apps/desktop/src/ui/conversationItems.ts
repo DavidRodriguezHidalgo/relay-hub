@@ -1,4 +1,4 @@
-import type { LiveEntry, TranscriptBlock, TranscriptEntry } from '@relay/shared';
+import { REPLY_TOOL, type LiveEntry, type TranscriptBlock, type TranscriptEntry } from '@relay/shared';
 
 /** A file entry, or a live one that also knows who caused it. */
 export type ViewEntry = TranscriptEntry & { origin?: LiveEntry['origin']; notice?: string };
@@ -6,9 +6,11 @@ export type ViewEntry = TranscriptEntry & { origin?: LiveEntry['origin']; notice
 export type ConversationItem =
   | { kind: 'text'; id: string; role: 'user' | 'assistant'; text: string; at: string }
   | { kind: 'action'; id: string; line: string; result: string | null; isError: boolean; detail: string; at: string }
+  | { kind: 'reply'; id: string; recap: string; question: string | null; answers: string[]; at: string }
   | { kind: 'notice'; id: string; text: string; at: string; icon?: string; detail?: string };
 
 const LINE_MAX = 120;
+const MAX_ANSWERS = 3;
 
 const textOf = (e: TranscriptEntry): string =>
   e.blocks.flatMap((b) => (b.kind === 'text' ? [b.text] : [])).join('\n');
@@ -200,6 +202,11 @@ export function conversationItems(entries: ViewEntry[]): ConversationItem[] {
         notices.forEach((note, k) => items.push({ kind: 'notice', id: `${e.uuid}:${n}${k ? `:${k}` : ''}`, ...note, at: e.timestamp }));
         const id = notices.length > 0 ? `${e.uuid}:${n}:text` : `${e.uuid}:${n}`;
         if (rest.trim()) items.push({ kind: 'text', id, role: e.role, text: notices.length > 0 ? rest : b.text, at: e.timestamp });
+      } else if (b.kind === 'tool_use' && b.name === REPLY_TOOL && !results.get(b.id)?.isError) {
+        const i = (b.input ?? {}) as Record<string, unknown>;
+        const question = str(i.question) || null;
+        const answers = question && Array.isArray(i.answers) ? i.answers.filter((a): a is string => typeof a === 'string' && a !== '').slice(0, MAX_ANSWERS) : [];
+        items.push({ kind: 'reply', id: b.id, recap: str(i.recap), question, answers, at: e.timestamp });
       } else if (b.kind === 'tool_use') {
         const r = results.get(b.id);
         items.push({

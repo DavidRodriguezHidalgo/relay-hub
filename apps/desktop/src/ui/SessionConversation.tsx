@@ -15,7 +15,7 @@ interface Props {
   /** What this session waits on you to allow; it stays on Tu mesa too. */
   approvals: PendingApproval[];
   onDecide: (id: string, decision: ApprovalDecision) => void;
-  api: Pick<RelayApi, 'sessionConversation' | 'messageSession'>;
+  api: Pick<RelayApi, 'sessionConversation' | 'messageSession' | 'saveAttachment'>;
   onBack: () => void;
 }
 
@@ -69,7 +69,7 @@ export function SessionConversation({ session, live, elsewhere, activity, approv
               También está abierta en la app de Claude o en una terminal: si le escribes desde los dos sitios a la vez, sus respuestas se pueden cruzar.
             </p>
           )}
-          <Compose label="Mensaje a la sesión" placeholder="Escribe a la sesión…" send={(text) => api.messageSession(session.id, text)} />
+          <Compose label="Mensaje a la sesión" placeholder="Escribe a la sesión…" send={(text) => api.messageSession(session.id, text)} attach={api.saveAttachment} />
         </>
       )}
     </section>

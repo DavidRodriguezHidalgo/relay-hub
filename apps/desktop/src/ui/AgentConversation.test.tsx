@@ -1,7 +1,8 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { AgentMessage, AgentWait, LiveEntry, TranscriptEntry } from '@relay/shared';
+import { REPLY_TOOL } from '@relay/shared';
 import { AgentConversation } from './AgentConversation';
 import { agentFixture, approvalFixture, questionFixture } from './agentFixtures';
 
@@ -13,6 +14,7 @@ const api = (file: TranscriptEntry[] = []) => ({
   resumeAgent: vi.fn().mockResolvedValue(undefined),
   retireAgent: vi.fn().mockResolvedValue(undefined),
   deleteAgentWorktree: vi.fn().mockResolvedValue(undefined),
+  saveAttachment: vi.fn().mockResolvedValue('/tmp/relay-attachments/u.png'),
 });
 
 const text = (uuid: string, role: 'user' | 'assistant', t: string, timestamp = '2026-12-10T10:00:00.000Z'): TranscriptEntry => ({
@@ -244,5 +246,325 @@ describe('AgentConversation scroll', () => {
     height.value = 1200;
     view.rerender({ live: [live(text('l1', 'assistant', 'uno')), live(text('l2', 'assistant', 'dos'))] });
     expect(list.scrollTop).toBe(100);
+  });
+});
+
+describe('AgentConversation message text', () => {
+  it('keeps the user’s line breaks and does not render their Markdown', async () => {
+    setup({ live: [live(text('u1', 'user', 'línea1\nlínea2 **x**'))] });
+    const body = (await screen.findByText(/línea1/)) as HTMLElement;
+    expect(body.textContent).toBe('línea1\nlínea2 **x**');
+    expect(body.querySelector('strong')).toBeNull();
+  });
+
+  it('keeps the line breaks of a waiting message', async () => {
+    setup({ messages: [message({ text: 'a\nb **x**' })] });
+    const body = (await screen.findByText(/^a b/)) as HTMLElement;
+    expect(body.textContent).toBe('a\nb **x**');
+    expect(body.querySelector('strong')).toBeNull();
+  });
+
+  it('renders the assistant’s Markdown', async () => {
+    const { container } = setup({ live: [live(text('a1', 'assistant', 'hola **x**'))] });
+    await screen.findByText('x');
+    expect(container.querySelector('strong')).toHaveTextContent('x');
+  });
+});
+
+describe('AgentConversation reply box', () => {
+  const replyEntry = (uuid: string, id: string, recap: string, answers: string[] = ['A', 'B']): TranscriptEntry => ({
+    uuid, isSidechain: false, isMeta: false, role: 'assistant', timestamp: '2026-12-10T10:00:00.000Z',
+    blocks: [{ kind: 'tool_use', id, name: REPLY_TOOL, input: { recap, question: '¿Seguimos?', answers } }],
+  });
+
+  it('shows the recap, the question and a button per answer when the agent needs you', async () => {
+    setup({ agent: agentFixture({ state: 'needs-you' }), api: api([replyEntry('e1', 'r1', 'Hecho')]) });
+    const box = await screen.findByRole('region', { name: 'Cierre del turno' });
+    expect(within(box).getByText('Hecho')).toBeInTheDocument();
+    expect(within(box).getByText('¿Seguimos?')).toBeInTheDocument();
+    expect(within(box).getByRole('button', { name: /^A/ })).toBeEnabled();
+    expect(within(box).getByRole('button', { name: 'B' })).toBeEnabled();
+  });
+
+  it('sends the label once and disables both buttons, even on a double click', async () => {
+    const a = api([replyEntry('e1', 'r1', 'Hecho')]);
+    setup({ agent: agentFixture({ state: 'needs-you' }), api: a });
+    const first = await screen.findByRole('button', { name: /^A/ });
+    fireEvent.click(first);
+    fireEvent.click(first);
+    expect(a.messageAgent).toHaveBeenCalledTimes(1);
+    expect(a.messageAgent).toHaveBeenCalledWith('ag1', 'A');
+    expect(first).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'B' })).toBeDisabled();
+  });
+
+  it('shows the recap but no buttons while the agent works', async () => {
+    setup({ agent: agentFixture({ state: 'working' }), api: api([replyEntry('e1', 'r1', 'Hecho')]) });
+    expect(await screen.findByText('Hecho')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'B' })).not.toBeInTheDocument();
+  });
+
+  it('shows no buttons for a retired agent', async () => {
+    setup({ agent: agentFixture({ state: 'retired' }), api: api([replyEntry('e1', 'r1', 'Hecho')]) });
+    expect(await screen.findByText('Hecho')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'B' })).not.toBeInTheDocument();
+  });
+
+  it('shows no buttons once something follows the reply', async () => {
+    setup({ agent: agentFixture({ state: 'needs-you' }), api: api([replyEntry('e1', 'r1', 'Hecho'), text('e2', 'user', 'sigue')]) });
+    expect(await screen.findByText('Hecho')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'B' })).not.toBeInTheDocument();
+  });
+
+  it('keeps the buttons when the agent writes text after the reply', async () => {
+    const result: TranscriptEntry = { uuid: 'e2', isSidechain: false, isMeta: false, role: 'user', timestamp: '2026-12-10T10:00:01.000Z', blocks: [{ kind: 'tool_result', toolUseId: 'r1', text: 'ok', isError: false }] };
+    setup({ agent: agentFixture({ state: 'needs-you' }), api: api([replyEntry('e1', 'r1', 'Hecho'), result, text('e3', 'assistant', 'Listo.', '2026-12-10T10:00:02.000Z')]) });
+    expect(await screen.findByText('Listo.')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'B' })).toBeEnabled();
+  });
+
+  it('shows no buttons for a merged agent', async () => {
+    setup({ agent: agentFixture({ state: 'merged' }), api: api([replyEntry('e1', 'r1', 'Hecho')]) });
+    expect(await screen.findByText('Hecho')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'B' })).not.toBeInTheDocument();
+  });
+
+  it('shows no buttons when a failed cerrar_turno call is the last thing', async () => {
+    const failed: TranscriptEntry = { uuid: 'e2', isSidechain: false, isMeta: false, role: 'user', timestamp: '2026-12-10T10:00:01.000Z', blocks: [{ kind: 'tool_result', toolUseId: 'r1', text: 'fallo', isError: true }] };
+    setup({ agent: agentFixture({ state: 'needs-you' }), api: api([replyEntry('e1', 'r1', 'Hecho'), failed]) });
+    expect(await screen.findByText(/mcp__relay__cerrar_turno/)).toBeInTheDocument();
+    expect(screen.queryByRole('region', { name: 'Cierre del turno' })).not.toBeInTheDocument();
+  });
+
+  it('does not press the first button on ⌘↵ in an unrelated empty field', async () => {
+    const a = api([replyEntry('e1', 'r1', 'Hecho')]);
+    setup({ agent: agentFixture({ state: 'needs-you' }), api: a });
+    await screen.findByRole('button', { name: 'B' });
+    const other = document.body.appendChild(document.createElement('input'));
+    fireEvent.keyDown(other, { key: 'Enter', metaKey: true });
+    other.remove();
+    expect(a.messageAgent).not.toHaveBeenCalled();
+  });
+
+  it('shows buttons only on the last of two replies', async () => {
+    setup({ agent: agentFixture({ state: 'needs-you' }), api: api([replyEntry('e1', 'r1', 'Uno', ['X', 'Y']), replyEntry('e2', 'r2', 'Dos', ['P', 'Q'])]) });
+    expect(await screen.findByRole('button', { name: 'Q' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Y' })).not.toBeInTheDocument();
+    expect(screen.getByText('Uno')).toBeInTheDocument();
+  });
+
+  it('presses the first button with ⌘↵ anywhere on the page while live', async () => {
+    const a = api([replyEntry('e1', 'r1', 'Hecho')]);
+    setup({ agent: agentFixture({ state: 'needs-you' }), api: a });
+    await screen.findByRole('button', { name: 'B' });
+    fireEvent.keyDown(document.body, { key: 'Enter', metaKey: true });
+    expect(a.messageAgent).toHaveBeenCalledWith('ag1', 'A');
+  });
+
+  it('stops listening for ⌘↵ once the box is not live', async () => {
+    const a = api([replyEntry('e1', 'r1', 'Hecho')]);
+    const { rerender } = setup({ agent: agentFixture({ state: 'needs-you' }), api: a });
+    await screen.findByRole('button', { name: 'B' });
+    rerender({ agent: agentFixture({ state: 'working' }) });
+    fireEvent.keyDown(document.body, { key: 'Enter', metaKey: true });
+    expect(a.messageAgent).not.toHaveBeenCalled();
+  });
+
+  it('sends what is in the compose box on ⌘↵ and presses no reply button', async () => {
+    const a = api([replyEntry('e1', 'r1', 'Hecho')]);
+    setup({ agent: agentFixture({ state: 'needs-you' }), api: a });
+    await screen.findByRole('button', { name: 'B' });
+    const box = screen.getByRole('textbox', { name: 'Mensaje al agente' });
+    await userEvent.type(box, 'hola');
+    fireEvent.keyDown(box, { key: 'Enter', metaKey: true });
+    await waitFor(() => expect(a.messageAgent).toHaveBeenCalledWith('ag1', 'hola'));
+    expect(a.messageAgent).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole('button', { name: 'B' })).toBeEnabled();
+  });
+
+  it('still sends on ⌘↵ in an empty compose box', async () => {
+    const a = api([replyEntry('e1', 'r1', 'Hecho')]);
+    setup({ agent: agentFixture({ state: 'needs-you' }), api: a });
+    await screen.findByRole('button', { name: 'B' });
+    fireEvent.keyDown(screen.getByRole('textbox', { name: 'Mensaje al agente' }), { key: 'Enter', metaKey: true });
+    expect(a.messageAgent).toHaveBeenCalledWith('ag1', 'A');
+  });
+
+  it('ignores a held-down ⌘↵', async () => {
+    const a = api([replyEntry('e1', 'r1', 'Hecho')]);
+    setup({ agent: agentFixture({ state: 'needs-you' }), api: a });
+    await screen.findByRole('button', { name: 'B' });
+    fireEvent.keyDown(document.body, { key: 'Enter', metaKey: true, repeat: true });
+    expect(a.messageAgent).not.toHaveBeenCalled();
+  });
+
+  it('re-enables the buttons and shows why when the send fails', async () => {
+    const a = api([replyEntry('e1', 'r1', 'Hecho')]);
+    a.messageAgent.mockRejectedValueOnce(new Error('sin red'));
+    setup({ agent: agentFixture({ state: 'needs-you' }), api: a });
+    fireEvent.click(await screen.findByRole('button', { name: /^A/ }));
+    expect(await screen.findByText('sin red')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'B' })).toBeEnabled();
+    fireEvent.click(screen.getByRole('button', { name: 'B' }));
+    expect(a.messageAgent).toHaveBeenLastCalledWith('ag1', 'B');
+  });
+});
+
+describe('Compose', () => {
+  const png = (name = 'captura.png') => new File([new Uint8Array([1, 2, 3])], name, { type: 'image/png' });
+  const box = () => screen.getByRole('textbox', { name: 'Mensaje al agente' });
+  const paste = (files: File[], text = '') =>
+    fireEvent.paste(box(), { clipboardData: { files, getData: () => text, types: text ? ['text/plain'] : ['Files'] } });
+
+  it('sends on Enter and empties the box', async () => {
+    const a = api();
+    setup({ api: a });
+    await userEvent.type(box(), 'hola{Enter}');
+    expect(a.messageAgent).toHaveBeenCalledWith('ag1', 'hola');
+    await waitFor(() => expect(box()).toHaveValue(''));
+  });
+
+  it('keeps a new line on Shift+Enter', async () => {
+    const a = api();
+    setup({ api: a });
+    await userEvent.type(box(), 'a{Shift>}{Enter}{/Shift}b');
+    expect(a.messageAgent).not.toHaveBeenCalled();
+    expect(box()).toHaveValue('a\nb');
+  });
+
+  it('does not send on Enter that confirms a composition', async () => {
+    const a = api();
+    setup({ api: a });
+    await userEvent.type(box(), 'hola');
+    fireEvent.keyDown(box(), { key: 'Enter', isComposing: true });
+    expect(a.messageAgent).not.toHaveBeenCalled();
+  });
+
+  it('does nothing on Enter in an empty box, and adds no new line', async () => {
+    const a = api();
+    setup({ api: a });
+    await userEvent.type(box(), '{Enter}');
+    expect(a.messageAgent).not.toHaveBeenCalled();
+    expect(box()).toHaveValue('');
+  });
+
+  it('adds no new line on Enter while a send is in flight', async () => {
+    const a = api();
+    a.messageAgent.mockReturnValue(new Promise(() => undefined));
+    setup({ api: a });
+    await userEvent.type(box(), 'hola{Enter}');
+    await userEvent.type(box(), '{Enter}');
+    expect(a.messageAgent).toHaveBeenCalledTimes(1);
+    expect(box()).toHaveValue('hola');
+  });
+
+  it('keeps what you type while a send is in flight', async () => {
+    const a = api();
+    let done: () => void = () => undefined;
+    a.messageAgent.mockReturnValue(new Promise<void>((r) => (done = r)));
+    setup({ api: a });
+    await userEvent.type(box(), 'hola{Enter}');
+    await userEvent.type(box(), ' y más');
+    done();
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Enviar' })).toBeEnabled());
+    expect(box()).toHaveValue('hola y más');
+  });
+
+  it('keeps an image added while a send is in flight', async () => {
+    const a = api();
+    let done: () => void = () => undefined;
+    a.messageAgent.mockReturnValue(new Promise<void>((r) => (done = r)));
+    setup({ api: a });
+    paste([png('uno.png')]);
+    await screen.findByText('uno.png');
+    await userEvent.type(box(), 'hola{Enter}');
+    paste([png('dos.png')]);
+    await screen.findByText('dos.png');
+    done();
+    await waitFor(() => expect(screen.queryByText('uno.png')).not.toBeInTheDocument());
+    expect(screen.getByText('dos.png')).toBeInTheDocument();
+  });
+
+  it('adds no chip for an SVG', () => {
+    setup();
+    paste([new File(['<svg/>'], 'dibujo.svg', { type: 'image/svg+xml' })]);
+    expect(screen.queryByRole('button', { name: /^Quitar/ })).not.toBeInTheDocument();
+  });
+
+  it('saves each image once even when the send is retried', async () => {
+    const a = api();
+    a.messageAgent.mockRejectedValueOnce(new Error('sin red'));
+    setup({ api: a });
+    paste([png()]);
+    await screen.findByText('captura.png');
+    await userEvent.click(screen.getByRole('button', { name: 'Enviar' }));
+    await screen.findByRole('alert');
+    await userEvent.click(screen.getByRole('button', { name: 'Enviar' }));
+    await waitFor(() => expect(a.messageAgent).toHaveBeenCalledTimes(2));
+    expect(a.saveAttachment).toHaveBeenCalledTimes(1);
+  });
+
+  it('shows a pasted image as a chip, leaves the text alone, and removes it with ✕', async () => {
+    setup();
+    await userEvent.type(box(), 'hola');
+    paste([png()]);
+    expect(await screen.findByText('captura.png')).toBeInTheDocument();
+    expect(box()).toHaveValue('hola');
+    await userEvent.click(screen.getByRole('button', { name: 'Quitar captura.png' }));
+    expect(screen.queryByText('captura.png')).not.toBeInTheDocument();
+  });
+
+  it('adds no chip for pasted text', () => {
+    setup();
+    paste([], 'solo texto');
+    expect(screen.queryByRole('button', { name: /^Quitar/ })).not.toBeInTheDocument();
+  });
+
+  it('prevents the default of a dropped PDF and adds no chip', () => {
+    setup();
+    const notPrevented = fireEvent.drop(box(), { dataTransfer: { files: [new File(['x'], 'a.pdf', { type: 'application/pdf' })] } });
+    expect(notPrevented).toBe(false);
+    expect(screen.queryByRole('button', { name: /^Quitar/ })).not.toBeInTheDocument();
+  });
+
+  it('adds a chip for a dropped image', async () => {
+    setup();
+    fireEvent.drop(box(), { dataTransfer: { files: [png('arrastrada.png')] } });
+    expect(await screen.findByText('arrastrada.png')).toBeInTheDocument();
+  });
+
+  it('saves each image, sends the text with the paths, and clears the text and chips', async () => {
+    const a = api();
+    setup({ api: a });
+    await userEvent.type(box(), 'hola');
+    paste([png()]);
+    await screen.findByText('captura.png');
+    await userEvent.click(screen.getByRole('button', { name: 'Enviar' }));
+    await waitFor(() => expect(a.messageAgent).toHaveBeenCalledWith('ag1', 'hola\n/tmp/relay-attachments/u.png'));
+    expect(a.saveAttachment).toHaveBeenCalledWith('captura.png', new Uint8Array([1, 2, 3]));
+    await waitFor(() => expect(box()).toHaveValue(''));
+    expect(screen.queryByText('captura.png')).not.toBeInTheDocument();
+  });
+
+  it('sends a chip with no text', async () => {
+    const a = api();
+    setup({ api: a });
+    paste([png()]);
+    await screen.findByText('captura.png');
+    await userEvent.click(screen.getByRole('button', { name: 'Enviar' }));
+    await waitFor(() => expect(a.messageAgent).toHaveBeenCalledWith('ag1', '/tmp/relay-attachments/u.png'));
+  });
+
+  it('keeps the text and the chips, and shows the error, when the send fails', async () => {
+    const a = api();
+    a.messageAgent.mockRejectedValue(new Error('sin red'));
+    setup({ api: a });
+    await userEvent.type(box(), 'hola');
+    paste([png()]);
+    await screen.findByText('captura.png');
+    await userEvent.click(screen.getByRole('button', { name: 'Enviar' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('sin red');
+    expect(box()).toHaveValue('hola');
+    expect(screen.getByText('captura.png')).toBeInTheDocument();
   });
 });

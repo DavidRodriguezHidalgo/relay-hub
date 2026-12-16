@@ -71,6 +71,8 @@ export interface AgentStartOptions {
   persist?: boolean;
   /** Model to run on; omitted leaves the session's own choice alone. */
   model?: string;
+  /** Gives the agent Relay's `cerrar_turno` tool. */
+  replyBox?: boolean;
 }
 
 /** The only seam between Relay and the agent runtime; tests script it, production uses the SDK. */

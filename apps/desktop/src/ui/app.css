@@ -199,9 +199,28 @@
   .conversation__empty { @apply m-0 p-4 text-muted; }
   .conversation__list { @apply m-0 flex min-h-0 flex-1 list-none flex-col gap-2 overflow-auto px-4 py-3; }
   .conversation__text { @apply max-w-[80ch] rounded-lg px-3 py-2; }
-  .conversation__text--assistant { @apply self-start bg-surface; }
+  .conversation__text--assistant { @apply self-start px-0; }
   .conversation__text--user { @apply self-end border border-line bg-surface-2; }
-  .conversation__body { @apply m-0 whitespace-pre-wrap [overflow-wrap:anywhere]; }
+  .conversation__body { @apply m-0 [overflow-wrap:anywhere]; }
+  .markdown { @apply leading-relaxed; }
+  .markdown > :first-child { @apply mt-0; }
+  .markdown > :last-child { @apply mb-0; }
+  .markdown p { @apply my-2; }
+  .markdown strong { @apply font-semibold; }
+  .markdown a { @apply text-accent-fg underline underline-offset-2; }
+  .markdown :not(pre) > code { @apply rounded-md bg-surface-2 px-1.5 py-0.5 font-mono text-[0.9em]; }
+  .markdown pre { @apply my-2 overflow-auto rounded-lg border border-line bg-surface p-3 font-mono text-[0.9em]; }
+  .markdown pre code { @apply bg-transparent p-0; }
+  .markdown ul, .markdown ol { @apply my-2 pl-6; }
+  .markdown ul { @apply list-disc; }
+  .markdown ol { @apply list-decimal; }
+  .markdown li { @apply my-0.5; }
+  .markdown li > p { @apply my-0; }
+  .markdown h1, .markdown h2, .markdown h3, .markdown h4 { @apply mb-2 mt-4 font-semibold; }
+  .markdown blockquote { @apply my-2 border-l-2 border-line pl-3 text-muted; }
+  .markdown table { @apply my-2 block max-w-full overflow-auto border-collapse; }
+  .markdown th, .markdown td { @apply border border-line px-2 py-1 text-left; }
+  .markdown hr { @apply my-3 border-line; }
   .conversation__mark { @apply m-0 mt-1 flex items-center gap-2 text-[11px] text-muted; }
   .conversation__mark--lost { @apply text-danger; }
   .conversation__notice { @apply flex max-w-[80ch] items-center gap-1.5 self-center rounded-full border border-line bg-surface px-3 py-1 text-[12px] text-muted; }
@@ -213,13 +232,22 @@
   .conversation__notice-icon { @apply shrink-0 font-mono; }
   .conversation__notice-text { @apply min-w-0 truncate; }
   .conversation__notice-detail { @apply m-0 mt-2 max-h-96 overflow-auto whitespace-pre-wrap [overflow-wrap:anywhere] text-fg; }
+  .reply { @apply max-w-[80ch] self-start rounded-xl border border-line bg-surface px-4 py-3; }
+  .reply .markdown { @apply text-[13px] text-muted; }
+  .reply__question { @apply my-2 text-fg; }
+  .reply__answers { @apply mt-3 flex flex-wrap justify-end gap-2; }
+  .reply__hint { @apply ml-2 font-mono text-[11px] font-normal; }
   .conversation__action { @apply font-mono text-[12px] text-muted; }
   .conversation__action summary { @apply cursor-pointer truncate hover:text-fg; }
   .conversation__action--error summary { @apply text-danger; }
   .conversation__detail { @apply m-0 mt-1 max-h-96 overflow-auto rounded-md border border-line bg-surface p-2 whitespace-pre-wrap [overflow-wrap:anywhere] text-fg; }
   .conversation__waits { @apply w-full; }
   .conversation__compose { @apply flex shrink-0 flex-wrap items-end gap-2 border-t border-line px-4 py-2; }
-  .conversation__compose textarea { @apply min-w-0 flex-1 resize-none; }
+  .compose__field { @apply flex min-w-0 flex-1 flex-col gap-1.5 rounded-xl border border-line bg-surface px-3 py-2 focus-within:border-focus; }
+  .compose__field textarea { @apply min-w-0 resize-none border-0 bg-transparent p-0 outline-none; }
+  .compose__chips { @apply m-0 flex list-none flex-wrap gap-1.5 p-0; }
+  .compose__chip { @apply flex items-center gap-1 rounded-full border border-line bg-surface-2 py-0.5 pr-1 pl-2.5 text-[12px]; }
+  .compose__chip button { @apply rounded-full border-0 bg-transparent px-1 py-0 text-muted hover:text-fg; }
   .conversation__compose .error { @apply m-0 basis-full; }
   .desk-waits { @apply flex w-full flex-col gap-2; }
   .desk-waits__item { @apply w-full; }

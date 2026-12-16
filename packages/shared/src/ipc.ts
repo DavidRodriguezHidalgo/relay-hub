@@ -50,6 +50,7 @@ export const IPC = {
   agentMessages: 'relay:agentMessages',
   agentConversation: 'relay:agentConversation',
   messageAgent: 'relay:messageAgent',
+  saveAttachment: 'relay:saveAttachment',
   resendAgentMessage: 'relay:resendAgentMessage',
   agentsChanged: 'relay:agentsChanged',
   focusAgent: 'relay:focusAgent',
@@ -152,6 +153,8 @@ export interface RelayApi {
   agentConversation(agentId: string): Promise<TranscriptEntry[]>;
   /** Resolves with the message, which may already have failed to arrive. */
   messageAgent(agentId: string, text: string): Promise<AgentMessage>;
+  /** Saves an attached image (png, jpg, jpeg, gif or webp, by its name) and resolves with the path agents can read it at. */
+  saveAttachment(name: string, bytes: Uint8Array): Promise<string>;
   resendAgentMessage(messageId: string): Promise<AgentMessage>;
   /** Fires on any change to the agents, to what they are waiting on, or to the messages sent to them. */
   onAgentsChanged(listener: (state: { agents: Agent[]; waits: AgentWait[]; messages: AgentMessage[] }) => void): () => void;

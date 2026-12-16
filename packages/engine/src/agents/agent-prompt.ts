@@ -1,5 +1,10 @@
 import type { JiraIssueDetail } from '@relay/shared';
 
+/** Asked of every agent: the UI draws the reply box from this call. */
+const CLOSE_TURN =
+  'Cierra cada turno llamando a `cerrar_turno` con un resumen breve (recap); si el turno me deja una decisión, añade la pregunta (question) y de 1 a 3 respuestas cortas (answers). ' +
+  'AskUserQuestion es para cuando no puedes seguir con el trabajo sin una respuesta mía; la pregunta de `cerrar_turno` es para cuando el trabajo del turno está hecho y el siguiente paso lo elijo yo. Nunca preguntes lo mismo con las dos.';
+
 /** `FCT-12` + agent id → `agent/fct-12-abcdef`. */
 export function agentBranch(key: string, id: string): string {
   return `agent/${key.toLowerCase()}-${id.slice(0, 6)}`;
@@ -16,6 +21,7 @@ export function agentPrompt(issue: JiraIssueDetail, note: string | null): string
     'Cuando la tengas resuelta: haz commit, haz `git push` de tu rama y abre un PR en borrador con',
     `\`gh pr create --draft\`, con «${issue.key}» al inicio del título.`,
     'Si no sabes cómo seguir, pregúntame con la herramienta de preguntas (AskUserQuestion) en lugar de suponer.',
+    CLOSE_TURN,
   ].join('\n');
 }
 
@@ -44,6 +50,7 @@ export function prFixPrompt(pr: { repo: string; number: number; title: string; h
     're-lanzar runs.',
     '',
     'Cuando todos los checks del último commit estén verdes, termina con un resumen de qué fallaba y qué cambiaste.',
+    CLOSE_TURN,
   ].join('\n');
 }
 
@@ -58,6 +65,7 @@ export function briefPrompt(text: string): string {
     'No hagas commits, ni push, ni abras un PR hasta que te lo pida.',
     'Cuando te pida el arreglo, haz commit, empuja tu rama y abre un PR en borrador con `gh pr create --draft`.',
     'Si no sabes cómo seguir, pregúntame con la herramienta de preguntas (AskUserQuestion) en lugar de suponer.',
+    CLOSE_TURN,
   ].join('\n');
 }
 
@@ -72,7 +80,7 @@ export function cleanupPrompt(retiredWorktrees: string[]): string {
     'y `xcrun simctl list devices`. Nunca midas `~` ni `~/Library` enteros, y no hagas `cd` a carpetas de tu usuario.',
     '',
     'Entrégame una lista con lo que ocupa cada cosa y lo que liberaría borrarla.',
-    'Termina la lista con la pregunta «¿Qué quieres que borre?» como última línea de tu mensaje, y espera mi respuesta.',
+    'Termina la lista con `cerrar_turno`, con la pregunta «¿Qué quieres que borre?», y espera mi respuesta.',
     'Luego borra solo lo que apruebe, cada borrado en un comando aparte y en su forma más sencilla: un `rm -rf` por ruta absoluta',
     '(por ejemplo `rm -rf ~/Library/Caches/<carpeta>`), sin `cd`, variables, `sudo` ni `xargs`, o el comando de limpieza de la',
     'propia herramienta: `docker system prune -af`, `pnpm store prune`, `npm cache clean --force`, `brew cleanup -s`,',
@@ -97,5 +105,6 @@ export function cleanupPrompt(retiredWorktrees: string[]): string {
     '',
     'Al terminar, dime cuánto has liberado en total; ese informe final no termina en pregunta.',
     'Si no sabes cómo seguir, pregúntame con la herramienta de preguntas (AskUserQuestion) en lugar de suponer.',
+    CLOSE_TURN,
   ].join('\n');
 }

@@ -18,6 +18,21 @@ describe('agentPrompt', () => {
   });
 });
 
+describe('cerrar_turno', () => {
+  it('separates AskUserQuestion from the cerrar_turno question in every prompt that has both', () => {
+    const pr = { repo: 'org/repo', number: 7, title: 'T', headRefName: 'b', failingChecks: [] };
+    for (const p of [agentPrompt(issue, null), prFixPrompt(pr), briefPrompt('x'), cleanupPrompt([])]) {
+      expect(p).toContain('AskUserQuestion');
+      expect(p).toContain('Nunca preguntes lo mismo con las dos');
+    }
+  });
+
+  it('every agent prompt asks to close the turn with it', () => {
+    const pr = { repo: 'org/repo', number: 7, title: 'T', headRefName: 'b', failingChecks: [] };
+    for (const p of [agentPrompt(issue, null), prFixPrompt(pr), briefPrompt('x'), cleanupPrompt([])]) expect(p).toContain('cerrar_turno');
+  });
+});
+
 describe('prFixPrompt', () => {
   const p = prFixPrompt({ repo: 'org/repo', number: 7, title: 'Export CSV', headRefName: 'feat/x', failingChecks: ['lint', 'test (node 20)'] });
 
@@ -80,7 +95,7 @@ describe('cleanupPrompt', () => {
   });
 
   it('ends the proposal with a question, so the agent waits for the choice, and the final report without one', () => {
-    expect(p).toContain('Termina la lista con la pregunta «¿Qué quieres que borre?»');
+    expect(p).toContain('Termina la lista con `cerrar_turno`, con la pregunta «¿Qué quieres que borre?»');
     expect(p).toMatch(/[Ii]nforme final.*no termina en pregunta/s);
   });
 

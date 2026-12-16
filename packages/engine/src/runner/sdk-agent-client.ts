@@ -4,6 +4,7 @@ import {
   type SDKMessage,
   type SDKUserMessage,
 } from '@anthropic-ai/claude-agent-sdk';
+import { replyServer } from './reply-tool';
 import { blocksFromContent } from '../transcript/parse-transcript';
 import { RECOMMENDED_MODEL_ID } from '@relay/shared';
 import type { Invocable, ModelChoice } from '@relay/shared';
@@ -111,6 +112,7 @@ function runOptions(opts: AgentStartOptions): Options {
     ...(opts.fork ? { forkSession: true } : {}),
     ...(opts.persist === false ? { persistSession: false } : {}),
     ...(opts.model ? { model: opts.model } : {}),
+    ...(opts.replyBox ? { mcpServers: { relay: replyServer() } } : {}),
   };
   // Every settings source loads, like the terminal: CLAUDE.md, skills, commands, plugins, hooks.
   // Their allow-lists must not pre-approve what Relay's rules hold back, so a PreToolUse

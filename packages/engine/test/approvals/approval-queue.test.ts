@@ -1,3 +1,4 @@
+import { dirname } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 import type { PendingApproval } from '@relay/shared';
 import { ApprovalQueue, type AllowedPatternStore } from '../../src/approvals/approval-queue';
@@ -183,6 +184,16 @@ describe('ApprovalQueue.needsApproval for AskUserQuestion', () => {
   });
 });
 
+describe('ApprovalQueue for cerrar_turno', () => {
+  it('needs no approval and is allowed without a card', async () => {
+    const q = new ApprovalQueue();
+    const req = { sessionId: 's1', toolName: 'mcp__relay__cerrar_turno', input: { recap: 'r' }, cwd: '/work' };
+    expect(q.needsApproval(req)).toBe(false);
+    await expect(q.request({ ...req, signal: new AbortController().signal })).resolves.toEqual({ behavior: 'allow' });
+    expect(q.pending()).toEqual([]);
+  });
+});
+
 describe('ApprovalQueue for a cleanup session', () => {
   const home = '/Users/demo';
   const cleanupCwd = '/tmp/relay-cleanup/a1';
@@ -344,5 +355,53 @@ describe('ApprovalQueue for a cleanup session', () => {
     void req(q, 'git push --force');
     expect(q.pending()).toEqual([expect.objectContaining({ sessionId: 's1', reason: 'destructive-git' })]);
     expect(q.pending()[0]!.once).toBeUndefined();
+  });
+});
+
+describe('ApprovalQueue reads under the attachments folder', () => {
+  const read = (file_path: string) => ({ sessionId: 's1', toolName: 'Read', input: { file_path }, cwd });
+  const withDir = () => {
+    const q = new ApprovalQueue();
+    q.allowReadsUnder('/work/att');
+    return q;
+  };
+
+  it('lets a Read of a file there through without a card', async () => {
+    const q = withDir();
+    expect(q.needsApproval(read('/work/att/x.png'))).toBe(false);
+    expect(await q.request({ ...read('/work/att/x.png'), signal: new AbortController().signal })).toEqual({ behavior: 'allow' });
+    expect(q.pending()).toEqual([]);
+  });
+
+  it('does so for a cleanup session too', () => {
+    const q = withDir();
+    q.useCleanupRules('s1');
+    expect(q.needsApproval(read('/work/att/x.png'))).toBe(false);
+  });
+
+  it('still asks when the path climbs out of the folder', () => {
+    expect(withDir().needsApproval(read('/work/att/../secret'))).toBe(true);
+  });
+
+  it('leaves Bash alone', () => {
+    expect(withDir().needsApproval({ sessionId: 's1', toolName: 'Bash', input: { command: 'cat /work/att/x.png' }, cwd })).toBe(true);
+  });
+});
+
+describe('ApprovalQueue reads by relative path under the attachments folder', () => {
+  const sessionCwd = '/work/other';
+  const needs = (dir: string, file_path: string) => {
+    const q = new ApprovalQueue();
+    q.allowReadsUnder(dir);
+    return q.needsApproval({ sessionId: 's1', toolName: 'Read', input: { file_path }, cwd: sessionCwd });
+  };
+
+  it('resolves against the session cwd, not the process cwd', () => {
+    // the process cwd's parent is the attachments dir; the session cwd's parent is not
+    expect(needs(dirname(process.cwd()), '../x.png')).toBe(true);
+  });
+
+  it('allows a relative path that lands in the folder from the session cwd', () => {
+    expect(needs('/work/att', '../att/x.png')).toBe(false);
   });
 });

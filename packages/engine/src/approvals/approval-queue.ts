@@ -1,8 +1,9 @@
 import { EventEmitter } from 'node:events';
+import { resolve } from 'node:path';
 import { randomUUID } from 'node:crypto';
-import type { ApprovalDecision, PendingApproval } from '@relay/shared';
+import { REPLY_TOOL, type ApprovalDecision, type PendingApproval } from '@relay/shared';
 import { classifyCleanupToolUse } from './cleanup-rules';
-import { classifyToolUse, tooBroadPattern, type Verdict } from './rules';
+import { classifyToolUse, isUnder, tooBroadPattern, type Verdict } from './rules';
 
 /** Where allowed kinds are kept, so a decision outlives the runner and the app. */
 export interface AllowedPatternStore {
@@ -47,6 +48,7 @@ export class ApprovalQueue extends EventEmitter<QueueEvents> {
   private allowAll = false;
   /** Sessions of the cleanup agent, whose calls follow the cleanup rules, with the retired worktrees each may remove. */
   private readonly cleanupSessions = new Map<string, string[]>();
+  private readonly readableDirs: string[] = [];
 
   constructor(
     private readonly store?: AllowedPatternStore,
@@ -75,7 +77,15 @@ export class ApprovalQueue extends EventEmitter<QueueEvents> {
     this.cleanupSessions.set(sessionId, retiredWorktrees);
   }
 
+  /** From now on a Read of a file under `dir` needs no card, in any session. */
+  allowReadsUnder(dir: string): void {
+    this.readableDirs.push(resolve(dir));
+  }
+
   private classify(req: Omit<ApprovalRequest, 'signal'>): Verdict {
+    if (req.toolName === REPLY_TOOL) return { outcome: 'allow' };
+    const file = req.toolName === 'Read' ? req.input.file_path : undefined;
+    if (typeof file === 'string' && this.readableDirs.some((dir) => isUnder(resolve(req.cwd, file), dir))) return { outcome: 'allow' };
     const retired = this.cleanupSessions.get(req.sessionId);
     return retired
       ? this.classifyCleanup(req.toolName, req.input, req.cwd, retired)

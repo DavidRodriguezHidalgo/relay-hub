@@ -4,7 +4,7 @@ import { existsSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import type { Agent, PendingQuestion } from '@relay/shared';
+import { REPLY_TOOL, type Agent, type PendingQuestion } from '@relay/shared';
 import { DEFAULT_CLEANUP_DIR, RelayEngine } from '../../src/relay-engine';
 import { classifyCleanupToolUse } from '../../src/approvals/cleanup-rules';
 import { ApprovalQueue } from '../../src/approvals/approval-queue';
@@ -66,7 +66,7 @@ describe('agent lifecycle', () => {
     await rm(root, { recursive: true, force: true });
   });
 
-  async function start(opts: { agentPrPollMs?: number; fresh?: boolean; origin?: string; branchGone?: boolean; clones?: Record<string, string>; cleanupDir?: string } = {}) {
+  async function start(opts: { agentPrPollMs?: number; fresh?: boolean; origin?: string; branchGone?: boolean; clones?: Record<string, string>; cleanupDir?: string; attachmentsDir?: boolean } = {}) {
     if (opts.fresh !== false) {
       root = await realpath(await mkdtemp(join(tmpdir(), 'relay-agents-')));
       repo = join(root, 'repo');
@@ -100,6 +100,7 @@ describe('agent lifecycle', () => {
       },
       agentPrPollMs: opts.agentPrPollMs,
       cleanupDir: opts.cleanupDir ?? join(root, 'cleanup'),
+      attachmentsDir: opts.attachmentsDir ? join(root, 'attachments') : undefined,
     });
     return engine;
   }
@@ -157,7 +158,7 @@ describe('agent lifecycle', () => {
     expect(agent).toMatchObject({ key: 'FCT-1', title: 'Arreglar el PO', state: 'working', sessionId: 's-agent' });
     expect(agent.branch).toBe(`agent/fct-1-${agent.id.slice(0, 6)}`);
     expect(agent.cwd).toBe(join(`${repo}-worktrees`, agent.branch.replaceAll('/', '-')));
-    expect(client.lastOpts).toMatchObject({ sessionId: null, cwd: agent.cwd });
+    expect(client.lastOpts).toMatchObject({ sessionId: null, cwd: agent.cwd, replyBox: true });
     expect(client.received[0]?.text).toContain('Arreglar el PO');
   });
 
@@ -211,6 +212,17 @@ describe('agent lifecycle', () => {
     await until(() => engine!.agents()[0]!.state !== 'working', 'the turn to be judged');
     expect(engine!.agents()[0]).toMatchObject({ id: agent.id, state: 'done', summary: 'Listo, PR abierto.', pr: PR });
     expect(events).toEqual([{ kind: 'done', state: 'done' }]);
+  });
+
+  it('is done with the recap as summary when the turn ends in cerrar_turno without text', async () => {
+    await start();
+    engine!.setAgentRepo(repo);
+    await launch();
+    gh.found = PR;
+    client.toolUse('c1', REPLY_TOOL, { recap: 'Push hecho' });
+    client.result();
+    await until(() => engine!.agents()[0]!.state !== 'working', 'the turn to be judged');
+    expect(engine!.agents()[0]).toMatchObject({ state: 'done', summary: 'Push hecho' });
   });
 
   it('needs you when the turn ends in a question, even with a PR open', async () => {
@@ -274,7 +286,7 @@ describe('agent lifecycle', () => {
     const id = (engine!.agentWaits()[0] as { question: PendingQuestion }).question.id;
     await engine!.answerAgentWait(id, { kind: 'question', answers: { '¿A o B?': 'B' } });
     await until(() => client.received.length > 0, 'the answer to reach the session');
-    expect(client.starts[0]).toMatchObject({ sessionId: 's-agent', cwd: agent.cwd });
+    expect(client.starts[0]).toMatchObject({ sessionId: 's-agent', cwd: agent.cwd, replyBox: true });
     expect(client.received[0]!.text).toBe('Respuesta a tu pregunta «¿A o B?»: B');
     expect(engine!.agentWaits()).toEqual([]);
   });
@@ -842,6 +854,33 @@ describe('agent lifecycle', () => {
       expect(rules).toHaveBeenCalledWith('s-clean', [retired.cwd!]);
       rules.mockRestore();
       expect(client.received.at(-1)?.text).not.toContain(live.cwd!);
+    });
+  });
+
+  describe('saveAttachment', () => {
+    const bytes = new Uint8Array([1, 2, 3]);
+    const dir = () => join(root, 'attachments');
+
+    it('writes the bytes to <dir>/<uuid>.<ext> and returns that path', async () => {
+      await start({ attachmentsDir: true });
+      const path = await engine!.saveAttachment('captura.png', bytes);
+      expect(path).toMatch(new RegExp(`^${dir()}/[0-9a-f-]{36}\\.png$`));
+      expect([...(await readFile(path))]).toEqual([1, 2, 3]);
+    });
+
+    it('gives each save its own path', async () => {
+      await start({ attachmentsDir: true });
+      expect(await engine!.saveAttachment('a.png', bytes)).not.toBe(await engine!.saveAttachment('a.png', bytes));
+    });
+
+    it.each(['captura', 'notas.txt', 'x.png.exe', 'x.svg'])('rejects %s', async (name) => {
+      await start({ attachmentsDir: true });
+      await expect(engine!.saveAttachment(name, bytes)).rejects.toThrow();
+    });
+
+    it.each(['a.jpg', 'a.JPEG', 'a.gif', 'a.webp'])('accepts %s', async (name) => {
+      await start({ attachmentsDir: true });
+      await expect(engine!.saveAttachment(name, bytes)).resolves.toMatch(/\.(jpg|jpeg|gif|webp)$/);
     });
   });
 });

@@ -77,6 +77,19 @@ export class FakeAgentClient implements AgentClient {
     });
   }
 
+  toolUse(uuid: string, name: string, input: unknown) {
+    this.out.push({
+      type: 'assistant', uuid, timestamp: '2026-09-23T00:00:00.000Z', blocks: [{ kind: 'tool_use', id: `t-${uuid}`, name, input }], sendId: null, sidechain: false,
+    });
+  }
+
+  /** The result of the tool call `toolUse(uuid, …)` made. */
+  toolResult(uuid: string, isError: boolean) {
+    this.out.push({
+      type: 'tool-results', uuid: `r-${uuid}`, timestamp: '2026-09-23T00:00:00.000Z', blocks: [{ kind: 'tool_result', toolUseId: `t-${uuid}`, text: isError ? 'fallo' : 'ok', isError }], sendId: null, sidechain: false,
+    });
+  }
+
   /** Claude Code reporting that the request failed, in place of a reply. */
   apiError(uuid: string, code: string, text: string) {
     this.out.push({

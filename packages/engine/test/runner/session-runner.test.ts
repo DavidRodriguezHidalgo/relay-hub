@@ -3,6 +3,7 @@ import { QuestionQueue } from '../../src/questions/question-queue';
 import { describe, expect, it } from 'vitest';
 import type { LiveEntry, SessionState } from '@relay/shared';
 import { ApprovalQueue } from '../../src/approvals/approval-queue';
+import { REPLY_TOOL } from '@relay/shared';
 import { SessionRunner } from '../../src/runner/session-runner';
 import { FakeAgentClient, tick } from './fake-agent-client';
 
@@ -269,7 +270,142 @@ describe('SessionRunner', () => {
     client.assistant('a2', 'final answer');
     client.result();
     await tick();
-    expect(ends).toEqual([{ origins: ['watch:ci_failed'], lastText: 'final answer', error: null, aborted: false }]);
+    expect(ends).toEqual([{ origins: ['watch:ci_failed'], lastText: 'final answer', error: null, aborted: false, asked: false }]);
+  });
+
+  describe('lastText with cerrar_turno', () => {
+    async function lastTextOf(steps: (client: FakeAgentClient) => void) {
+      const { client, runner } = setup();
+      const ends: { lastText: string | null }[] = [];
+      runner.on('turn-end', (e) => ends.push(e));
+      await runner.send('a', { mode: 'steer', origin: 'user' });
+      await tick();
+      steps(client);
+      client.result();
+      await tick();
+      return ends[0]!.lastText;
+    }
+
+    it('is the recap when the call is last and no text follows it', async () => {
+      expect(await lastTextOf((c) => c.toolUse('u1', REPLY_TOOL, { recap: 'Push hecho' }))).toBe('Push hecho');
+    });
+
+    it('is the recap even when text came before the call', async () => {
+      expect(
+        await lastTextOf((c) => {
+          c.assistant('a1', 'trabajando');
+          c.toolUse('u1', REPLY_TOOL, { recap: 'Push hecho' });
+        }),
+      ).toBe('Push hecho');
+    });
+
+    it('is the text written after the call', async () => {
+      expect(
+        await lastTextOf((c) => {
+          c.toolUse('u1', REPLY_TOOL, { recap: 'Push hecho' });
+          c.assistant('a1', 'Listo');
+        }),
+      ).toBe('Listo');
+    });
+
+    it('ignores an empty or missing recap', async () => {
+      expect(await lastTextOf((c) => c.toolUse('u1', REPLY_TOOL, { recap: '  ' }))).toBeNull();
+      expect(await lastTextOf((c) => c.toolUse('u1', REPLY_TOOL, {}))).toBeNull();
+    });
+
+    it('is not the recap when the call failed', async () => {
+      expect(
+        await lastTextOf((c) => {
+          c.assistant('a1', 'antes');
+          c.toolUse('u1', REPLY_TOOL, { recap: 'Push hecho' });
+          c.toolResult('u1', true);
+        }),
+      ).toBe('antes');
+    });
+
+    it('is still the recap when the call succeeded', async () => {
+      expect(
+        await lastTextOf((c) => {
+          c.toolUse('u1', REPLY_TOOL, { recap: 'Push hecho' });
+          c.toolResult('u1', false);
+        }),
+      ).toBe('Push hecho');
+    });
+
+    it('is not the recap when another tool call follows it', async () => {
+      expect(
+        await lastTextOf((c) => {
+          c.assistant('a1', 'antes');
+          c.toolUse('u1', REPLY_TOOL, { recap: 'Push hecho' });
+          c.toolUse('u2', 'Bash', { command: 'ls' });
+        }),
+      ).toBe('antes');
+    });
+  });
+
+  describe('asked', () => {
+    async function turn(steps: (client: FakeAgentClient) => void) {
+      const { client, runner } = setup();
+      const ends: { asked: boolean }[] = [];
+      runner.on('turn-end', (e) => ends.push(e));
+      await runner.send('a', { mode: 'steer', origin: 'user' });
+      await tick();
+      steps(client);
+      client.result();
+      await tick();
+      return ends[0]!.asked;
+    }
+
+    it('is true when the last tool call is cerrar_turno with a question', async () => {
+      expect(await turn((c) => c.toolUse('u1', REPLY_TOOL, { recap: 'r', question: '¿Sigo?' }))).toBe(true);
+    });
+
+    it('is false when the cerrar_turno call failed', async () => {
+      expect(
+        await turn((c) => {
+          c.toolUse('u1', REPLY_TOOL, { recap: 'r', question: '¿Sigo?' });
+          c.toolResult('u1', true);
+        }),
+      ).toBe(false);
+    });
+
+    it('is false with only a recap', async () => {
+      expect(await turn((c) => c.toolUse('u1', REPLY_TOOL, { recap: 'r' }))).toBe(false);
+      expect(await turn((c) => c.toolUse('u1', REPLY_TOOL, { recap: 'r', question: '' }))).toBe(false);
+    });
+
+    it('is false when another tool call follows it', async () => {
+      expect(
+        await turn((c) => {
+          c.toolUse('u1', REPLY_TOOL, { recap: 'r', question: '¿Sigo?' });
+          c.toolUse('u2', 'Bash', { command: 'ls' });
+        }),
+      ).toBe(false);
+    });
+
+    it('resets with the next turn', async () => {
+      const { client, runner } = setup();
+      const ends: { asked: boolean }[] = [];
+      runner.on('turn-end', (e) => ends.push(e));
+      await runner.send('a', { mode: 'steer', origin: 'user' });
+      await tick();
+      client.toolUse('u1', REPLY_TOOL, { recap: 'r', question: '¿Sigo?' });
+      client.result();
+      await tick();
+      await runner.send('b', { mode: 'steer', origin: 'user' });
+      await tick();
+      client.assistant('a2', 'listo');
+      client.result();
+      await tick();
+      expect(ends.map((e) => e.asked)).toEqual([true, false]);
+    });
+  });
+
+  it('passes replyBox to the client', async () => {
+    const client = new FakeAgentClient();
+    const runner = new SessionRunner({ sessionId: 's1', cwd: '/repo', client, approvals: new ApprovalQueue(), questions: new QuestionQueue(), replyBox: true });
+    await runner.send('a', { mode: 'steer', origin: 'user' });
+    expect(client.starts[0]!.replyBox).toBe(true);
   });
 
   it('turn-end on error carries the reason', async () => {
@@ -280,7 +416,7 @@ describe('SessionRunner', () => {
     await tick();
     client.result('api error');
     await tick();
-    expect(ends).toEqual([{ origins: ['watch:ci_failed'], lastText: null, error: 'api error', aborted: false }]);
+    expect(ends).toEqual([{ origins: ['watch:ci_failed'], lastText: null, error: 'api error', aborted: false, asked: false }]);
   });
 
   it('an interrupted turn ends with aborted set', async () => {
@@ -293,7 +429,7 @@ describe('SessionRunner', () => {
     await tick();
     await runner.interrupt();
     await tick();
-    expect(ends).toEqual([{ origins: ['watch:ci_failed'], lastText: 'Starting the rebase, first I will', error: null, aborted: true }]);
+    expect(ends).toEqual([{ origins: ['watch:ci_failed'], lastText: 'Starting the rebase, first I will', error: null, aborted: true, asked: false }]);
   });
 
   it("tags a queued send's turn with its own origin, and a running turn keeps the origin that started it", async () => {

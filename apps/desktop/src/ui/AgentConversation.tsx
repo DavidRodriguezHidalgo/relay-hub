@@ -1,13 +1,14 @@
-import { useLayoutEffect, useRef, useState, type ReactNode } from 'react';
-import type { Agent, AgentMessage, AgentWait, DeskPr, LiveEntry, RelayApi } from '@relay/shared';
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { attachmentExtension, type Agent, type AgentMessage, type AgentWait, type DeskPr, type LiveEntry, type RelayApi } from '@relay/shared';
 import { AGENT_STATE, RESUME_STATES, RETIRE_STATES, agentCiFailed, deleteFolderQuestion } from './agentStates';
 import { conversationItems, type ConversationItem } from './conversationItems';
+import { Markdown } from './Markdown';
 import { DeskWaits } from './DeskWaits';
 import { useConversation } from './useConversation';
 
 type Api = Pick<
   RelayApi,
-  'agentConversation' | 'messageAgent' | 'resendAgentMessage' | 'answerAgentWait' | 'resumeAgent' | 'retireAgent' | 'deleteAgentWorktree'
+  'agentConversation' | 'messageAgent' | 'saveAttachment' | 'resendAgentMessage' | 'answerAgentWait' | 'resumeAgent' | 'retireAgent' | 'deleteAgentWorktree'
 >;
 
 interface Props {
@@ -150,6 +151,8 @@ function Session({ agent, sessionId, live, waits, messages, api }: SessionProps)
   const { entries, error } = useConversation(api.agentConversation, agent.id, sessionId, live, agent.state);
   const rows = rowsOf(conversationItems(entries), messages.filter((m) => m.agentId === agent.id));
   const retired = agent.state === 'retired';
+  const liveReply = liveReplyRow(rows);
+  const answer = (label: string) => api.messageAgent(agent.id, label);
 
   const { list, onScroll } = useFollow();
 
@@ -161,14 +164,14 @@ function Session({ agent, sessionId, live, waits, messages, api }: SessionProps)
         </p>
       )}
       <ol ref={list} className="conversation__list" onScroll={onScroll}>
-        {rows.map((r) =>
+        {rows.map((r, n) =>
           r.kind === 'message' ? (
             <li key={`m:${r.message.id}`} className="conversation__text conversation__text--user">
-              <p className="conversation__body">{r.message.text}</p>
+              <p className="conversation__body whitespace-pre-wrap">{r.message.text}</p>
               <Mark message={r.message} retired={retired} resend={api.resendAgentMessage} />
             </li>
           ) : (
-            <Item key={r.item.id} item={r.item}>
+            <Item key={r.item.id} item={r.item} live={n === liveReply && (agent.state === 'needs-you' || agent.state === 'done')} answer={answer}>
               {r.held && <Mark message={r.held} retired={retired} resend={api.resendAgentMessage} />}
             </Item>
           ),
@@ -179,9 +182,16 @@ function Session({ agent, sessionId, live, waits, messages, api }: SessionProps)
           </li>
         )}
       </ol>
-      {!retired && <Compose label="Mensaje al agente" placeholder="Escribe al agente…" send={(text) => api.messageAgent(agent.id, text)} />}
+      {!retired && <Compose label="Mensaje al agente" placeholder="Escribe al agente…" send={(text) => api.messageAgent(agent.id, text)} attach={api.saveAttachment} />}
     </>
   );
+}
+
+/** The row of the last reply, unless you wrote something or another reply came after it; -1 when none is open. */
+function liveReplyRow(rows: Row[]): number {
+  const last = rows.findLastIndex((r) => r.kind === 'item' && r.item.kind === 'reply');
+  const answered = rows.slice(last + 1).some((r) => r.kind === 'message' || (r.item.kind === 'text' && r.item.role === 'user'));
+  return answered ? -1 : last;
 }
 
 /** How far a message you wrote got: waiting for the agent's turn, or lost with a way to send it again. */
@@ -211,13 +221,86 @@ export function useFollow() {
   return { list, onScroll };
 }
 
-export function Item({ item, children }: { item: ConversationItem; children?: ReactNode }) {
+interface ItemProps {
+  item: ConversationItem;
+  children?: ReactNode;
+  /** Whether a reply box still takes your answer: it closes the conversation and the agent is not working. */
+  live?: boolean;
+  /** Sends the label of a reply button as your next message. */
+  answer?: (label: string) => Promise<unknown>;
+}
+
+export function Item({ item, children, live = false, answer }: ItemProps) {
   if (item.kind === 'notice') return <Notice item={item} />;
+  if (item.kind === 'reply') return answer ? <Reply item={item} live={live} answer={answer} /> : <Reply item={item} live={false} answer={noAnswer} />;
   if (item.kind === 'action') return <Action item={item} />;
   return (
     <li className={`conversation__text conversation__text--${item.role}`}>
-      <p className="conversation__body">{item.text}</p>
+      {item.role === 'assistant' ? <Markdown text={item.text} /> : <p className="conversation__body whitespace-pre-wrap">{item.text}</p>}
       {children}
+    </li>
+  );
+}
+
+const noAnswer = () => Promise.resolve();
+
+/** Whether a key press belongs to the field it happened in: any form field or editable area, except an empty compose box. */
+const typingIn = (t: EventTarget | null) => {
+  if (!(t instanceof HTMLElement)) return false;
+  if (t instanceof HTMLTextAreaElement && t.hasAttribute('data-compose')) return t.value !== '';
+  return t.matches('input, textarea, select') || t.isContentEditable;
+};
+
+/** How the Claude app's reply box reads: ⌘↵ presses the first button while the box is live. */
+function Reply({ item, live, answer }: { item: Extract<ConversationItem, { kind: 'reply' }>; live: boolean; answer: (label: string) => Promise<unknown> }) {
+  const [sent, setSent] = useState(false);
+  const { error, act } = useAct();
+  const open = live && !sent;
+  const first = item.answers[0];
+  const pressed = useRef(false);
+  const press = (label: string) => {
+    if (pressed.current) return;
+    pressed.current = true;
+    setSent(true);
+    void act(async () => {
+      try {
+        await answer(label);
+      } catch (e) {
+        pressed.current = false;
+        setSent(false);
+        throw e;
+      }
+    });
+  };
+  useEffect(() => {
+    if (!open || first === undefined) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.metaKey && e.key === 'Enter' && !e.repeat && !e.isComposing && !e.defaultPrevented && !typingIn(e.target)) press(first);
+    };
+    document.addEventListener('keydown', onKey);
+    return () => document.removeEventListener('keydown', onKey);
+  });
+  return (
+    <li>
+      <section aria-label="Cierre del turno" className="reply">
+        <Markdown text={item.recap} />
+        {item.question && <p className="reply__question">{item.question}</p>}
+        {live && item.answers.length > 0 && (
+          <div className="reply__answers">
+            {item.answers.map((label, n) => (
+              <button key={n} type="button" className={n === 0 ? 'btn-primary' : undefined} disabled={sent} onClick={() => press(label)}>
+                {label}
+                {n === 0 && <kbd className="reply__hint" aria-hidden="true">⌘↵</kbd>}
+              </button>
+            ))}
+          </div>
+        )}
+        {error && (
+          <p role="alert" className="error">
+            {error}
+          </p>
+        )}
+      </section>
     </li>
   );
 }
@@ -280,20 +363,49 @@ interface ComposeProps {
   label: string;
   placeholder: string;
   send: (text: string) => Promise<unknown>;
+  /** Saves a pasted or dropped image and returns the path the agent can read it at. */
+  attach: (name: string, bytes: Uint8Array) => Promise<string>;
 }
 
-export function Compose({ label, placeholder, send }: ComposeProps) {
+const imagesIn = (files: FileList) => Array.from(files).filter((f) => attachmentExtension(f.name) !== null);
+
+/** The box that writes to an agent or session: Enter sends, and pasted or dropped images ride along as file paths. */
+export function Compose({ label, placeholder, send, attach }: ComposeProps) {
   const [text, setText] = useState('');
+  const [files, setFiles] = useState<File[]>([]);
   const { busy, error, act } = useAct();
+  const saved = useRef(new WeakMap<File, string>());
+  const canSend = !busy && (text.trim() !== '' || files.length > 0);
+  const submit = () => {
+    const sentText = text;
+    const sentFiles = files;
+    return act(async () => {
+      const paths = await Promise.all(
+        sentFiles.map(async (f) => {
+          const known = saved.current.get(f);
+          if (known !== undefined) return known;
+          const path = await attach(f.name, new Uint8Array(await f.arrayBuffer()));
+          saved.current.set(f, path);
+          return path;
+        }),
+      );
+      await send([sentText.trim(), ...paths].filter(Boolean).join('\n'));
+      setText((now) => (now === sentText ? '' : now));
+      setFiles((now) => now.filter((f) => !sentFiles.includes(f)));
+    });
+  };
+  const take = (e: { preventDefault: () => void }, list: FileList) => {
+    const images = imagesIn(list);
+    if (images.length === 0) return;
+    e.preventDefault();
+    setFiles((prev) => [...prev, ...images]);
+  };
   return (
     <form
       className="conversation__compose"
       onSubmit={(e) => {
         e.preventDefault();
-        void act(async () => {
-          await send(text.trim());
-          setText('');
-        });
+        void submit();
       }}
     >
       {error && (
@@ -301,8 +413,41 @@ export function Compose({ label, placeholder, send }: ComposeProps) {
           {error}
         </p>
       )}
-      <textarea rows={3} aria-label={label} placeholder={placeholder} value={text} onChange={(e) => setText(e.target.value)} />
-      <button type="submit" className="btn-primary" disabled={busy || !text.trim()}>
+      <div className="compose__field">
+        {files.length > 0 && (
+          <ul className="compose__chips">
+            {files.map((f, n) => (
+              <li key={n} className="compose__chip">
+                {f.name}
+                <button type="button" aria-label={`Quitar ${f.name}`} onClick={() => setFiles((prev) => prev.filter((_, i) => i !== n))}>
+                  ✕
+                </button>
+              </li>
+            ))}
+          </ul>
+        )}
+        <textarea
+          rows={3}
+          aria-label={label}
+          data-compose=""
+          placeholder={placeholder}
+          value={text}
+          onChange={(e) => setText(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key !== 'Enter' || e.shiftKey || e.nativeEvent.isComposing || (e.metaKey && !canSend)) return;
+            e.preventDefault();
+            if (canSend) void submit();
+          }}
+          onPaste={(e) => take(e, e.clipboardData.files)}
+          onDragOver={(e) => e.preventDefault()}
+          onDrop={(e) => {
+            // a dropped file the box does not take would otherwise open in the window
+            e.preventDefault();
+            take(e, e.dataTransfer.files);
+          }}
+        />
+      </div>
+      <button type="submit" className="btn-primary" disabled={!canSend}>
         Enviar
       </button>
     </form>
