@@ -311,6 +311,20 @@ describe('PrDesk review alerts', () => {
     expect(reviews).toEqual([]);
   });
 
+  it('at the cap, drops only ids no longer on a PR, and never alerts again for a review still on one', async () => {
+    const { gh, store, desk, reviews } = setup();
+    const old = Array.from({ length: 1200 }, (_, i) => `old-${i}`);
+    store.setMeta('prDesk.reviewsSeen', JSON.stringify(['keep', ...old]));
+    gh.prs = [own([rv('keep', 'ana'), rv('new', 'bo')])];
+    await desk.poll();
+    expect(reviews.map((a) => a.review.id)).toEqual(['new']);
+    const stored = JSON.parse(store.getMeta('prDesk.reviewsSeen')!) as string[];
+    expect(stored).toHaveLength(1000);
+    expect(stored.slice(-2)).toEqual(['keep', 'new']);
+    await desk.poll();
+    expect(reviews).toHaveLength(1);
+  });
+
   it('treats an unreadable stored set of reviews as absent and records without alerting', async () => {
     const { gh, store, desk, reviews } = setup();
     store.setMeta('prDesk.reviewsSeen', 'not json');

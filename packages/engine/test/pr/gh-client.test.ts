@@ -87,6 +87,7 @@ describe('ExecGhClient.deskPrs', () => {
     expect(args).toContain('mine=is:pr is:open author:me archived:false sort:updated-desc');
     expect(args).toContain('review=is:pr is:open user-review-requested:me archived:false sort:updated-desc');
     expect(args.find((a) => a.startsWith('query='))).not.toContain('author:me');
+    expect(args.find((a) => a.startsWith('query='))).toMatch(/latestReviews\(first: 20\) \{ nodes \{ id /);
   });
 
   it('asks once more about the PRs that look red, passing owner, name and number as variables', async () => {

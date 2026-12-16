@@ -7,7 +7,10 @@ export const PR_DESK_POLL_INTERVAL_MS = 300_000;
 
 const SEEN_KEY = 'prDesk.seen';
 const REVIEWS_SEEN_KEY = 'prDesk.reviewsSeen';
-/** How many seen review ids are remembered; a PR can drop out of a poll (only 50 are fetched) and come back, so ids outlive it. */
+/**
+ * How many seen review ids are remembered; a PR can drop out of a poll (only 50 are fetched) and come back, so ids outlive it.
+ * At least 50 PRs × 20 latest reviews, the most one poll returns (gh-client.ts DESK_QUERY), so the current ids always fit.
+ */
 const SEEN_REVIEW_LIMIT = 1000;
 /** How many alerted failing commits are remembered. */
 const SEEN_CI_LIMIT = 500;

@@ -296,6 +296,11 @@ describe('App', () => {
     act(() => focusPr!(ownPrFixture().url));
     expect(await screen.findByRole('button', { name: 'Pedir review' })).toBeInTheDocument();
     expect(screen.queryByRole('region', { name: 'Conversación de FCT-1' })).toBeNull();
+    act(() => focusAgent!('a1'));
+    expect(screen.getByRole('region', { name: 'Conversación de FCT-1' })).toBeInTheDocument();
+    act(() => focusPr!(ownPrFixture().url));
+    expect(await screen.findByRole('button', { name: 'Pedir review' })).toBeInTheDocument();
+    expect(screen.queryByRole('region', { name: 'Conversación de FCT-1' })).toBeNull();
   });
 
   it('opens the PR view a notification asked for before the window loaded', async () => {

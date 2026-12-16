@@ -74,7 +74,7 @@
 
 **Rules for `PrDesk.run`, after a successful `deskPrs`:**
 - Seen ids are loaded the way `loadSeen` loads `prDesk.seen`: null when absent or unreadable.
-- The ids to save are every review id on every returned PR with a non-null `review`, whatever its state or author. Ids of reviews that are gone are dropped, as review-request keys are.
+- The ids to save are every review id on every returned PR with a non-null `review`, whatever its state or author. Ids of reviews that are gone are kept, up to the last 1000, so a PR that drops out of a poll does not alert again when it returns; ids still on a PR go last, so the cap never drops them.
 - Fresh alerts are only computed when the seen ids are not null. They are the reviews whose id is not seen and that pass the Global Constraints filter, in poll order.
 - Emit every `review` after the `state` event and after the existing `alert`s, through `emitSafely`.
 - On a failed `deskPrs`, neither key is written and nothing is emitted, as today.
