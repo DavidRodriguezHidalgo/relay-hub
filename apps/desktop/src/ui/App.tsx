@@ -215,6 +215,15 @@ export function App() {
     void window.relay.takeFocusAgent().then((id) => id && setFocusedAgent(id), () => undefined);
     return window.relay.onFocusAgent(setFocusedAgent);
   }, []);
+  // a review notification click names a PR; the agent view comes first, so it is cleared
+  useEffect(() => {
+    const open = (url: string) => {
+      setFocusedAgent(null);
+      setFocusedPr(url);
+    };
+    void window.relay.takeFocusPr().then((url) => url && open(url), () => undefined);
+    return window.relay.onFocusPr(open);
+  }, []);
   /** Read each time Settings opens: the token can be saved while the app runs. */
   const readReviewSettings = useCallback(
     () =>
