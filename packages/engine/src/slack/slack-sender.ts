@@ -21,11 +21,21 @@ const message = (e: unknown): string => (e instanceof Error ? e.message : String
 
 export const POST_TIMED_OUT = 'Slack no respondió a tiempo; puede que se enviara, revisa Slack antes de repetir';
 
+export const POST_UNCONFIRMED = 'Slack no confirmó el envío; puede que se enviara, revisa Slack antes de repetir';
+
 const timedOut = (e: unknown): boolean => e instanceof Error && (e.name === 'AbortError' || e.name === 'TimeoutError');
+
+/** Network errors raised before a connection to Slack exists, so nothing can have been posted. */
+const NOT_CONNECTED = new Set(['ENOTFOUND', 'EAI_AGAIN', 'ECONNREFUSED', 'ENETUNREACH', 'EHOSTUNREACH']);
+
+const neverConnected = (e: unknown): boolean => {
+  const code = (e as { cause?: { code?: unknown }; code?: unknown } | null)?.cause?.code ?? (e as { code?: unknown } | null)?.code;
+  return typeof code === 'string' && NOT_CONNECTED.has(code);
+};
 
 type Posted = { problem: string | null; retry: boolean };
 
-/** Posts as the token's owner. `retry` is true only for a definite failure: an answer with `ok: false`, or an error before any response. */
+/** Posts as the token's owner. `retry` is true only for a definite failure: an answer with `ok: false`, or a network error before any connection. */
 async function postDirect(deps: SendDeps, token: string, channel: string, text: string): Promise<Posted> {
   let res: Response;
   try {
@@ -36,7 +46,8 @@ async function postDirect(deps: SendDeps, token: string, channel: string, text: 
       body: JSON.stringify({ channel, text }),
     });
   } catch (e) {
-    return timedOut(e) ? { problem: POST_TIMED_OUT, retry: false } : { problem: redact(token, message(e)), retry: true };
+    if (timedOut(e)) return { problem: POST_TIMED_OUT, retry: false };
+    return neverConnected(e) ? { problem: redact(token, message(e)), retry: true } : { problem: POST_UNCONFIRMED, retry: false };
   }
   try {
     const body = (await res.json()) as { ok?: boolean; error?: string };
@@ -48,8 +59,8 @@ async function postDirect(deps: SendDeps, token: string, channel: string, text: 
 
 /**
  * Sends `text` to each recipient: a channel with a known id goes straight to Slack's API when a token
- * exists, everything else, and any direct post that definitely failed, goes through `viaAgent`. A post that timed out
- * or whose answer never arrived is reported as not sent without a retry: Slack may have taken it. One result per
+ * exists, everything else, and any direct post that definitely failed, goes through `viaAgent`. A post that timed out,
+ * lost its connection or whose answer never arrived is reported as not sent without a retry: Slack may have taken it. One result per
  * recipient, in input order. The token never reaches a result.
  */
 export async function sendAsk(to: AskRecipient[], text: string, deps: SendDeps): Promise<AskResult[]> {

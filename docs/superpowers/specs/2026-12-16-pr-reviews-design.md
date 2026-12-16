@@ -51,8 +51,8 @@ A «Pedir review» button on the PR view opens a dialog. Nothing is sent until t
   - Relay never writes or prints the token.
   - Ajustes says whether the token exists, and how to add it: the v-office README steps, with scope `chat:write`.
 - Every other recipient, and any direct post that fails, goes to a short Relay agent with the claude.ai Slack connector. It posts exactly the text, to exactly those recipients, and reports per recipient: sent, or failed with a reason.
-  - The agent may look up only the recipients it was given (a channel by name, a person by GitHub login or name) and may only send that message to them. It may not add recipients, rephrase, or post anything else. *(Designer's call.)*
-  - Whether Relay's SDK agents see the claude.ai connector must be checked first. If they do not, sending needs the token, and recipients without a Slack ID fail with «sin token de Slack».
+  - The agent may look up only the recipients it was given (a channel by name, a person by their name) and may only send that message to them. It may not add recipients, rephrase, or post anything else. *(Designer's call.)*
+  - Relay's SDK agents see the claude.ai connector only when they load the user's settings, so the agent does. When the connector is not listed and nothing was sent, every recipient fails with «sin conector de Slack en Claude».
 - The dialog then shows one line per recipient, «✓ enviado a #canal» or «✕ #canal: motivo».
 - The PR view remembers the last request: when, and to whom.
 

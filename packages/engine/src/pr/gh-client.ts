@@ -102,7 +102,7 @@ const reviewOf = (pr: GqlPr): PrReview => ({
         : [])
     .sort((a, b) => b.at.localeCompare(a.at)),
   unresolvedThreads: (pr.reviewThreads?.nodes ?? []).filter((t) => !t.isResolved).length,
-  conflicting: pr.mergeable === 'CONFLICTING',
+  conflicting: pr.mergeable === 'CONFLICTING' ? true : pr.mergeable === 'MERGEABLE' ? false : null,
   requests: (pr.reviewRequests?.nodes ?? []).flatMap((n): PrRequest[] => {
     const r = n.requestedReviewer;
     if (r?.__typename === 'Team' && r.slug) return [{ kind: 'team', slug: r.slug, name: r.name ?? '' }];

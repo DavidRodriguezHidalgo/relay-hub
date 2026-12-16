@@ -26,8 +26,8 @@ export interface ResolvedTeam {
 const PLACEHOLDER_CHANNEL = /^channel-name-here$/i;
 
 /** A channel name without its '#', lowercase; null for none, a placeholder or something that is not a channel name. */
-const cleanChannel = (channel: string | null | undefined): string | null => {
-  const name = channel ? parseChannel(channel) : null;
+const cleanChannel = (channel: unknown): string | null => {
+  const name = typeof channel === 'string' && channel ? parseChannel(channel) : null;
   return name && !PLACEHOLDER_CHANNEL.test(name) ? name : null;
 };
 
@@ -64,7 +64,7 @@ export async function loadYamlTeams(dir: string): Promise<YamlTeam[]> {
 
 /** Lowercased Slack channel name → Slack id, for the curated channels that have one. */
 export function channelIds(curated: Curated): Map<string, string> {
-  return new Map(Object.values(curated).flatMap((c) => (cleanChannel(c?.channel) && c?.id ? [[cleanChannel(c.channel)!, c.id] as const] : [])));
+  return new Map(Object.values(curated).flatMap((c) => (cleanChannel(c?.channel) && typeof c?.id === 'string' && c.id ? [[cleanChannel(c.channel)!, c.id] as const] : [])));
 }
 
 /**

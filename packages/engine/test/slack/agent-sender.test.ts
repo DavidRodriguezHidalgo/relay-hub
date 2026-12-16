@@ -30,13 +30,13 @@ describe('askViaAgentRequest', () => {
     expect(req.prompt.match(/^- /gm)).toHaveLength(2);
   });
 
-  it('allows only the Slack tools, plus ToolSearch to load their schemas, and bounds the turns', () => {
+  it('allows only the Slack tools, plus ToolSearch to load their schemas and StructuredOutput to answer, and bounds the turns', () => {
     expect(SLACK_ALLOWED_TOOLS).toEqual([
       'mcp__claude_ai_Slack__slack_search_channels',
       'mcp__claude_ai_Slack__slack_search_users',
       SEND,
     ]);
-    expect(req.options.allowedTools).toEqual([...SLACK_ALLOWED_TOOLS, 'ToolSearch']);
+    expect(req.options.allowedTools).toEqual([...SLACK_ALLOWED_TOOLS, 'ToolSearch', 'StructuredOutput']);
     expect(req.options.tools).toEqual(['ToolSearch']);
     expect(req.options.permissionMode).toBe('dontAsk');
     expect(req.options.maxTurns).toBe(15);
@@ -62,9 +62,10 @@ describe('askViaAgentRequest', () => {
       return r;
     };
 
-    it('allows the search tools, ToolSearch and a send of exactly the text to a recorded id', async () => {
+    it('allows the search tools, ToolSearch, StructuredOutput and a send of exactly the text to a recorded id', async () => {
       const r = await fresh();
       expect(await decide(r, 'ToolSearch', { query: 'slack' })).toBe('allow');
+      expect(await decide(r, 'StructuredOutput', { results: [] })).toBe('allow');
       expect(await decide(r, SEARCH_USERS, { query: 'ana' })).toBe('allow');
       expect(await decide(r, SEND, { channel_id: 'CA', message: TEXT })).toBe('allow');
       expect(await decide(r, SEND, { channel_id: 'UANA', message: TEXT })).toBe('allow');
@@ -131,7 +132,7 @@ describe('askViaAgentRequest', () => {
       expect(await decide(r, SEND, { channel_id: 'CA', message: TEXT })).toBe('allow');
       expect(await decide(r, SEND, { channel_id: 'CA', message: TEXT })).toBe('deny');
       expect(await decide(r, SEND, { channel_id: 'UANA', message: TEXT })).toBe('allow');
-      expect(r.sends()).toBe(2);
+      expect([...r.sentTo]).toEqual(['#a', '@ana']);
     });
   });
 });
@@ -183,10 +184,16 @@ describe('the recorder on the connector markdown', () => {
     expect(await decide(r, 'U0MARTA01')).toBe('deny');
   });
 
-  it('matches the login when Slack Name equals it', async () => {
+  it('does not match a GitHub login against a Slack name: only the name of the person counts', async () => {
     const r = askViaAgentRequest([{ dm: 'marta pérez', name: 'x' }], TEXT, '/h');
     await found(r.options, SEARCH_USERS, USERS);
-    expect(await decide(r, 'U0MARTA01')).toBe('allow');
+    expect(await decide(r, 'U0MARTA01')).toBe('deny');
+  });
+
+  it('does not match a login against a Slack username in JSON results', async () => {
+    const r = askViaAgentRequest([{ dm: 'ana', name: 'Ana Pérez' }], TEXT, '/h');
+    await found(r.options, SEARCH_USERS, JSON.stringify({ users: [{ id: 'UOTHER', username: 'ana', login: 'ana', real_name: 'Ana López' }] }));
+    expect(await decide(r, 'UOTHER')).toBe('deny');
   });
 });
 
@@ -212,7 +219,7 @@ describe('createAgentSender', () => {
 
   it('uses the results the agent returns even when the connector was still pending at init', async () => {
     const send = createAgentSender('/h', async function* ({ options }) {
-      yield init([{ name: 'claude_ai_Slack', status: 'pending' }]);
+      yield init([{ name: 'claude.ai Slack', status: 'pending' }]);
       await found(options, SEARCH_CHANNELS, JSON.stringify([{ id: 'C', name: 'a' }]));
       await hookOf(options)!(pre(SEND, { channel_id: 'C', message: 'hi' }), undefined, signal);
       yield result({ results: [{ to: '#a', sent: true }, { to: '@ana', sent: true }] });
@@ -234,17 +241,20 @@ describe('createAgentSender', () => {
   });
 
   it('does not call the connector missing when it is listed', async () => {
-    const out = await run([init([{ name: 'claude_ai_Slack', status: 'connected' }]), result(undefined)])(rest, 'hi');
+    const out = await run([init([{ name: 'claude.ai Slack', status: 'connected' }]), result(undefined)])(rest, 'hi');
     expect(out.every((r) => !r.sent && r.problem !== NO_SLACK_CONNECTOR)).toBe(true);
   });
 
-  it('does not blame the connector when a send happened but no results came back', async () => {
+  it('says a send may have gone out when it happened but no results came back, and blames nothing else', async () => {
     const send = createAgentSender('/h', async function* ({ options }) {
       yield init([]);
       await found(options, SEARCH_CHANNELS, JSON.stringify([{ id: 'C', name: 'a' }]));
       await hookOf(options)!(pre(SEND, { channel_id: 'C', message: 'hi' }), undefined, signal);
     });
-    expect((await send(rest, 'hi')).every((r) => r.problem !== NO_SLACK_CONNECTOR)).toBe(true);
+    expect(await send(rest, 'hi')).toEqual([
+      { to: '#a', sent: false, problem: 'el agente no confirmó el envío; puede que se enviara, revisa Slack antes de repetir' },
+      { to: '@ana', sent: false, problem: 'el agente no lo envió' },
+    ]);
   });
 
   it('warns that a send may have gone out when the agent stalls after one', async () => {

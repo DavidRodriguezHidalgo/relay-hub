@@ -3,7 +3,7 @@ import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { PrRequest } from '@relay/shared';
-import { channelIds, loadCurated, loadYamlTeams, resolveTeams, teamOfYaml } from '../../src/slack/review-channels';
+import { channelIds, type Curated, loadCurated, loadYamlTeams, resolveTeams, teamOfYaml } from '../../src/slack/review-channels';
 
 const team = (slug: string, name = slug): PrRequest => ({ kind: 'team', slug, name });
 
@@ -48,6 +48,11 @@ describe('resolveTeams', () => {
     expect(out.map((t) => t.channel)).toEqual(['team-a', null, null]);
   });
 
+  it('gives no channel for a curated entry whose channel is not text, instead of failing every team', () => {
+    const curated = JSON.parse('{"fin":{"channel":5},"pay":{"channel":"payroll"}}') as Curated;
+    expect(resolveTeams([team('o/fin'), team('o/pay')], [], curated).map((t) => t.channel)).toEqual([null, 'payroll']);
+  });
+
   it('lowercases a curated or YAML channel, and keeps the team row with no channel when it is not a valid name', () => {
     const out = resolveTeams([team('o/a'), team('o/b'), team('o/c')], [{ name: 'C', slug: 'o/c', channel: 'Not A Channel!' }], {
       a: { channel: 'Team-X' },
@@ -76,6 +81,11 @@ describe('channelIds', () => {
   it('maps each curated channel that has an id', () => {
     const ids = channelIds({ a: { channel: 'chan-a', id: 'C1' }, b: { channel: 'chan-b' }, c: { channel: null, id: 'C3' }, d: null });
     expect([...ids]).toEqual([['chan-a', 'C1']]);
+  });
+
+  it('skips a curated entry whose channel or id is not text', () => {
+    const curated = JSON.parse('{"a":{"channel":5,"id":"C1"},"b":{"channel":"chan-b","id":7},"c":"chan-c"}') as Curated;
+    expect([...channelIds(curated)]).toEqual([]);
   });
 
   it('keys a curated channel by its lowercased name', () => {

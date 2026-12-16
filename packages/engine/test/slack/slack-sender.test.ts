@@ -51,13 +51,23 @@ describe('sendAsk', () => {
     expect(out).toEqual([{ to: '#team-a', sent: false, problem: 'Slack no respondió a tiempo; puede que se enviara, revisa Slack antes de repetir' }]);
   });
 
-  it('falls back to the agent after a network error before any response, and after ok: false', async () => {
-    const d = deps({ fetch: async () => { throw new TypeError('fetch failed'); } });
+  it('falls back to the agent when Slack could not be reached, and after ok: false', async () => {
+    const d = deps({ fetch: async () => { throw new TypeError('fetch failed', { cause: Object.assign(new Error('getaddrinfo ENOTFOUND slack.com'), { code: 'ENOTFOUND' }) }); } });
     await sendAsk([{ channel: 'team-a' }], 'hi', d);
     expect(d.viaAgent).toHaveBeenCalledTimes(1);
     const e = deps({ fetch: async () => ok({ ok: false, error: 'channel_not_found' }) });
     await sendAsk([{ channel: 'team-a' }], 'hi', e);
     expect(e.viaAgent).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    ['a reset connection', () => new TypeError('fetch failed', { cause: Object.assign(new Error('read ECONNRESET'), { code: 'ECONNRESET' }) })],
+    ['an error with no cause', () => new TypeError('fetch failed')],
+  ])('does not fall back to the agent after %s: the post may have reached Slack', async (_n, err) => {
+    const d = deps({ fetch: async () => { throw err(); } });
+    const out = await sendAsk([{ channel: 'team-a' }], 'hi', d);
+    expect(d.viaAgent).not.toHaveBeenCalled();
+    expect(out).toEqual([{ to: '#team-a', sent: false, problem: 'Slack no confirmó el envío; puede que se enviara, revisa Slack antes de repetir' }]);
   });
 
   it('sends everything through the agent when there is no token', async () => {

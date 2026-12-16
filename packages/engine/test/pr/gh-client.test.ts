@@ -153,6 +153,12 @@ describe('ExecGhClient.deskPrs', () => {
     expect(pr?.review?.reviews).toEqual([{ login: 'ana', state: 'APPROVED', at: '2026-12-02T10:00:00Z', bot: false }]);
   });
 
+  it.each([['MERGEABLE', false], ['UNKNOWN', null]])('maps mergeable %s to conflicting %s', async (mergeable, conflicting) => {
+    const { run } = gh([mine({ mergeable })]);
+    const [own] = await new ExecGhClient(run).deskPrs('me');
+    expect(own?.review?.conflicting).toBe(conflicting);
+  });
+
   it('skips a review request that has no slug or login', async () => {
     const { run } = gh([mine({
       reviewRequests: { nodes: [

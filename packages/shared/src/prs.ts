@@ -13,8 +13,8 @@ export interface PrReview {
   /** Latest review per reviewer, newest first. */
   reviews: PrReviewer[];
   unresolvedThreads: number;
-  /** mergeable === 'CONFLICTING' */
-  conflicting: boolean;
+  /** mergeable: CONFLICTING is true, MERGEABLE false, null while GitHub has not computed it (UNKNOWN). */
+  conflicting: boolean | null;
   /** Open review requests, bots excluded. */
   requests: PrRequest[];
   baseRefName: string;

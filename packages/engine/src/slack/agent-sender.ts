@@ -6,13 +6,17 @@ export const NO_SLACK_CONNECTOR = 'sin conector de Slack en Claude';
 const TIMED_OUT = 'el agente tardó demasiado';
 const TIMED_OUT_AFTER_SEND = 'el agente tardó demasiado; puede que se enviara a alguno, revisa Slack antes de repetir';
 const NOT_SENT = 'el agente no lo envió';
+const UNCONFIRMED = 'el agente no confirmó el envío; puede que se enviara, revisa Slack antes de repetir';
 export const AGENT_TIMEOUT_MS = 120_000;
 const MAX_TURNS = 15;
 const SEND_TOOL = 'mcp__claude_ai_Slack__slack_send_message';
 const SEARCH_CHANNELS = 'mcp__claude_ai_Slack__slack_search_channels';
 const SEARCH_USERS = 'mcp__claude_ai_Slack__slack_search_users';
 const AGENTS_DISABLED = 'agentes desactivados';
-const SLACK_SERVER = 'claude_ai_Slack';
+/** The connector's server name as the SDK's init message lists it. */
+const SLACK_SERVER = 'claude.ai Slack';
+/** The SDK tool that returns the turn's `outputFormat` answer. */
+const STRUCTURED_OUTPUT = 'StructuredOutput';
 
 /** The only tools the sending agent may use: find the recipients, and post. */
 export const SLACK_ALLOWED_TOOLS = [SEARCH_CHANNELS, SEARCH_USERS, SEND_TOOL];
@@ -32,7 +36,7 @@ const RESULTS_SCHEMA = {
   },
 };
 
-const NAME_KEYS = ['name', 'display_name', 'real_name', 'username', 'login'];
+const NAME_KEYS = ['name', 'display_name', 'real_name'];
 const fold = (name: string): string => name.trim().replace(/^[#@]/, '').toLowerCase();
 
 const namesOf = (v: unknown): string[] =>
@@ -69,11 +73,11 @@ function* slackEntries(value: unknown): Generator<{ id: string; names: string[] 
   }
 }
 
-/** The recipient names a search of this kind may resolve, by recipient label: a channel's name; a person's login and name. */
+/** The recipient names a search of this kind may resolve, by recipient label: a channel's name; a person's name. */
 const namesWanted = (rest: AskRecipient[], kind: 'channel' | 'dm'): Map<string, string> =>
   new Map(
     rest.flatMap((r) => {
-      const names = 'channel' in r ? (kind === 'channel' ? [r.channel] : []) : kind === 'dm' ? [r.dm, r.name] : [];
+      const names = 'channel' in r ? (kind === 'channel' ? [r.channel] : []) : kind === 'dm' ? [r.name] : [];
       return names.map((n) => [fold(n), askLabel(r)] as const).filter(([n]) => n);
     }),
   );
@@ -83,7 +87,7 @@ export const agentsDisabledSender = async (rest: AskRecipient[], _text: string):
   rest.map((r) => ({ to: askLabel(r), sent: false, problem: AGENTS_DISABLED }));
 
 /**
- * The prompt and options for one agent turn that posts `text` to `rest` and nothing else. `sends` counts the posts let through.
+ * The prompt and options for one agent turn that posts `text` to `rest` and nothing else. `sentTo` holds the labels of the recipients a send was let through for.
  * The hooks enforce what the prompt asks: only the Slack tools; a send carries exactly `text`, no `thread_ts` or `reply_broadcast`,
  * and goes to an id that a search returned for an entry whose name exactly matches a recipient, once per recipient.
  */
@@ -91,9 +95,9 @@ export function askViaAgentRequest(
   rest: AskRecipient[],
   text: string,
   cwd: string,
-): { prompt: string; options: Options; sends: () => number } {
+): { prompt: string; options: Options; sentTo: ReadonlySet<string> } {
   const prompt = `Post the message below on Slack once to each recipient, with slack_send_message. Send it EXACTLY as written, character for character: no rewording, no translation, nothing added. Post nothing else, to nobody else.
-A #channel: find its id with slack_search_channels by that exact name. An @login is a GitHub login with the person's name in parentheses: find the person with slack_search_users, by that name or the login, and send the message to them as a DM. Send as a new message, never in a thread.
+A #channel: find its id with slack_search_channels by that exact name. An @login is a GitHub login with the person's name in parentheses: find the person with slack_search_users by that exact name and send the message to them as a DM. Send as a new message, never in a thread.
 Recipients:
 ${rest.map((r) => `- ${askLabel(r)}${'dm' in r ? ` (${r.name})` : ''}`).join('\n')}
 
@@ -102,7 +106,6 @@ Message:
 ${text}
 -----
 Return one result per recipient: \`to\` exactly as listed, without the parentheses, \`sent\`, and \`problem\` when it was not sent.`;
-  let sends = 0;
   const allowed = new Map<string, string>();
   const sentTo = new Set<string>();
   const record: HookCallback = async (input) => {
@@ -121,7 +124,7 @@ Return one result per recipient: \`to\` exactly as listed, without the parenthes
     const deny = (reason: string) => ({
       hookSpecificOutput: { hookEventName: 'PreToolUse' as const, permissionDecision: 'deny' as const, permissionDecisionReason: reason },
     });
-    if (call.tool_name !== 'ToolSearch' && !SLACK_ALLOWED_TOOLS.includes(call.tool_name)) return deny('tool not allowed');
+    if (call.tool_name !== 'ToolSearch' && call.tool_name !== STRUCTURED_OUTPUT && !SLACK_ALLOWED_TOOLS.includes(call.tool_name)) return deny('tool not allowed');
     if (call.tool_name === SEND_TOOL) {
       if (!call.tool_input || call.tool_input.message !== text) return deny('the message must be sent exactly as given');
       if (Object.hasOwn(call.tool_input, 'thread_ts') || Object.hasOwn(call.tool_input, 'reply_broadcast')) return deny('send as a new message, not in a thread');
@@ -130,20 +133,19 @@ Return one result per recipient: \`to\` exactly as listed, without the parenthes
       if (!label) return deny('send only to a recipient found by a search');
       if (sentTo.has(label)) return deny('one send per recipient');
       sentTo.add(label);
-      sends++;
     }
     return {};
   };
   return {
     prompt,
-    sends: () => sends,
+    sentTo,
     options: {
       cwd,
       model: 'sonnet',
       persistSession: false,
       settingSources: ['user', 'project', 'local'],
       tools: ['ToolSearch'],
-      allowedTools: [...SLACK_ALLOWED_TOOLS, 'ToolSearch'],
+      allowedTools: [...SLACK_ALLOWED_TOOLS, 'ToolSearch', STRUCTURED_OUTPUT],
       permissionMode: 'dontAsk',
       maxTurns: MAX_TURNS,
       abortController: new AbortController(),
@@ -158,7 +160,7 @@ type QueryFn = (params: { prompt: string; options: Options }) => AsyncIterable<S
 /** Sends through the claude.ai Slack connector in one agent turn. */
 export function createAgentSender(cwd: string, queryFn: QueryFn = sdkQuery): (rest: AskRecipient[], text: string) => Promise<AskResult[]> {
   return async (rest, text) => {
-    const { prompt, options, sends } = askViaAgentRequest(rest, text, cwd);
+    const { prompt, options, sentTo } = askViaAgentRequest(rest, text, cwd);
     const fail = (problem: string): AskResult[] => rest.map((r) => ({ to: askLabel(r), sent: false, problem }));
     let listed = false;
     let answer: unknown;
@@ -178,15 +180,16 @@ export function createAgentSender(cwd: string, queryFn: QueryFn = sdkQuery): (re
     try {
       if ((await Promise.race([turn.then(() => 'done' as const), timeout])) === 'timeout') {
         turn.catch(() => undefined);
-        return fail(sends() > 0 ? TIMED_OUT_AFTER_SEND : TIMED_OUT);
+        return fail(sentTo.size > 0 ? TIMED_OUT_AFTER_SEND : TIMED_OUT);
       }
     } finally {
       clearTimeout(timer);
     }
     const got = (answer as { results?: { to?: unknown; sent?: unknown; problem?: unknown }[] } | undefined)?.results ?? [];
-    if (!got.length && sends() === 0 && !listed) return fail(NO_SLACK_CONNECTOR);
+    if (!got.length && sentTo.size === 0 && !listed) return fail(NO_SLACK_CONNECTOR);
     return rest.map((r) => {
       const hit = got.find((x) => String(x.to).trim().toLowerCase() === askLabel(r).toLowerCase());
+      if (!hit && sentTo.has(askLabel(r))) return { to: askLabel(r), sent: false, problem: UNCONFIRMED };
       const sent = hit?.sent === true;
       return { to: askLabel(r), sent, problem: sent ? null : typeof hit?.problem === 'string' && hit.problem ? hit.problem : NOT_SENT };
     });

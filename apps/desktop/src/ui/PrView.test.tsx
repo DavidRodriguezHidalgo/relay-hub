@@ -107,6 +107,12 @@ describe('PrView', () => {
     expect(screen.getByText('Sin conflictos')).toBeInTheDocument();
   });
 
+  it('does not claim no conflicts while GitHub is still checking', () => {
+    render(<PrView pr={ownPrFixture({ review: reviewFixture({ conflicting: null }) })} api={apiFixture()} onBack={vi.fn()} />);
+    expect(screen.getByText('Comprobando conflictos…')).toBeInTheDocument();
+    expect(screen.queryByText('Sin conflictos')).not.toBeInTheDocument();
+  });
+
   it('lists the open requests, teams and people', () => {
     setup(
       ownPrFixture({

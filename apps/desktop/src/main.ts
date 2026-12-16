@@ -33,7 +33,8 @@ process.env.PATH = withHomebrewPath(process.env.PATH);
 
 /**
  * Set by the e2e runs: no Claude Code process starts, since one signs in to the real Claude account.
- * Usage and the model list read as unknown, and launching an agent fails; the Slack sender starts no agent either.
+ * Usage and the model list read as unknown, and launching an agent fails; the Slack sender starts no agent either,
+ * and the Slack token is never read from the Keychain.
  */
 const noAgentRuntime: AgentClient | undefined = process.env.RELAY_NO_AGENT_RUNTIME
   ? {
@@ -224,7 +225,7 @@ async function start(): Promise<void> {
     jira: new JiraClient(),
     agent: noAgentRuntime,
     viaAgent: noAgentRuntime ? agentsDisabledSender : undefined,
-    readToken: () => readSlackToken(),
+    readToken: noAgentRuntime ? async () => null : () => readSlackToken(),
     // transcripts of the removed central chat
     hiddenCwds: [join(app.getPath('userData'), 'orchestrator')],
     readCalendar: createCalendarReader({
