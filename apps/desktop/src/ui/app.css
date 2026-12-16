@@ -232,6 +232,12 @@
   .conversation__notice-icon { @apply shrink-0 font-mono; }
   .conversation__notice-text { @apply min-w-0 truncate; }
   .conversation__notice-detail { @apply m-0 mt-2 max-h-96 overflow-auto whitespace-pre-wrap [overflow-wrap:anywhere] text-fg; }
+  .reply { @apply max-w-[80ch] self-start rounded-xl border border-line bg-surface px-4 py-3; }
+  .reply .markdown { @apply text-[13px] text-muted; }
+  .reply__question { @apply my-2 text-fg; }
+  .reply__answers { @apply mt-3 flex flex-wrap justify-end gap-2; }
+  .reply__hint { @apply ml-2 font-mono text-[11px] font-normal; }
+
   .conversation__action { @apply font-mono text-[12px] text-muted; }
   .conversation__action summary { @apply cursor-pointer truncate hover:text-fg; }
   .conversation__action--error summary { @apply text-danger; }

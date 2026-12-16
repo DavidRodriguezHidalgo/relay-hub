@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { LiveEntry, TranscriptBlock, TranscriptEntry } from '@relay/shared';
+import { REPLY_TOOL } from '@relay/shared';
 import { actionLine, conversationItems, mergeEntries } from './conversationItems';
 
 let n = 0;
@@ -245,5 +246,24 @@ describe('mergeEntries', () => {
     const filed = entry('user', [{ kind: 'text', text: 'Usa el reloj' }], { timestamp: '2026-01-01T10:00:02Z' });
     expect(mergeEntries([filed], [sent])).toEqual([filed]);
     expect(mergeEntries([], [sent])).toEqual([sent]);
+  });
+});
+
+describe('conversationItems reply', () => {
+  const reply = (input: unknown) =>
+    conversationItems([entry('assistant', [{ kind: 'tool_use', id: 'r1', name: REPLY_TOOL, input }])]);
+
+  it('turns a cerrar_turno call into one reply item', () => {
+    expect(reply({ recap: 'R', question: '¿Q?', answers: ['A', 'B'] })).toEqual([
+      { kind: 'reply', id: 'r1', recap: 'R', question: '¿Q?', answers: ['A', 'B'], at: '2026-01-01T10:00:00Z' },
+    ]);
+  });
+
+  it('has no question and no answers when the call gives none', () => {
+    expect(reply({ recap: 'R' })).toEqual([expect.objectContaining({ kind: 'reply', question: null, answers: [] })]);
+  });
+
+  it('keeps only the string answers of a malformed call', () => {
+    expect(reply({ recap: 'R', answers: ['A', 3, null, 'B'] })).toEqual([expect.objectContaining({ answers: ['A', 'B'] })]);
   });
 });

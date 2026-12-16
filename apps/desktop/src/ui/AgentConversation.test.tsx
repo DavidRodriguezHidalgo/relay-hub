@@ -1,7 +1,8 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { AgentMessage, AgentWait, LiveEntry, TranscriptEntry } from '@relay/shared';
+import { REPLY_TOOL } from '@relay/shared';
 import { AgentConversation } from './AgentConversation';
 import { agentFixture, approvalFixture, questionFixture } from './agentFixtures';
 
@@ -266,5 +267,69 @@ describe('AgentConversation message text', () => {
     const { container } = setup({ live: [live(text('a1', 'assistant', 'hola **x**'))] });
     await screen.findByText('x');
     expect(container.querySelector('strong')).toHaveTextContent('x');
+  });
+});
+
+describe('AgentConversation reply box', () => {
+  const replyEntry = (uuid: string, id: string, recap: string, answers: string[] = ['A', 'B']): TranscriptEntry => ({
+    uuid, isSidechain: false, isMeta: false, role: 'assistant', timestamp: '2026-12-10T10:00:00.000Z',
+    blocks: [{ kind: 'tool_use', id, name: REPLY_TOOL, input: { recap, question: '¿Seguimos?', answers } }],
+  });
+
+  it('shows the recap, the question and a button per answer when the agent needs you', async () => {
+    setup({ agent: agentFixture({ state: 'needs-you' }), api: api([replyEntry('e1', 'r1', 'Hecho')]) });
+    const box = await screen.findByRole('region', { name: 'Cierre del turno' });
+    expect(within(box).getByText('Hecho')).toBeInTheDocument();
+    expect(within(box).getByText('¿Seguimos?')).toBeInTheDocument();
+    expect(within(box).getByRole('button', { name: /^A/ })).toBeEnabled();
+    expect(within(box).getByRole('button', { name: 'B' })).toBeEnabled();
+  });
+
+  it('sends the label once and disables both buttons, even on a double click', async () => {
+    const a = api([replyEntry('e1', 'r1', 'Hecho')]);
+    setup({ agent: agentFixture({ state: 'needs-you' }), api: a });
+    const first = await screen.findByRole('button', { name: /^A/ });
+    fireEvent.click(first);
+    fireEvent.click(first);
+    expect(a.messageAgent).toHaveBeenCalledTimes(1);
+    expect(a.messageAgent).toHaveBeenCalledWith('ag1', 'A');
+    expect(first).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'B' })).toBeDisabled();
+  });
+
+  it('shows the recap but no buttons while the agent works', async () => {
+    setup({ agent: agentFixture({ state: 'working' }), api: api([replyEntry('e1', 'r1', 'Hecho')]) });
+    expect(await screen.findByText('Hecho')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'B' })).not.toBeInTheDocument();
+  });
+
+  it('shows no buttons once something follows the reply', async () => {
+    setup({ agent: agentFixture({ state: 'needs-you' }), api: api([replyEntry('e1', 'r1', 'Hecho'), text('e2', 'user', 'sigue')]) });
+    expect(await screen.findByText('Hecho')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'B' })).not.toBeInTheDocument();
+  });
+
+  it('shows buttons only on the last of two replies', async () => {
+    setup({ agent: agentFixture({ state: 'needs-you' }), api: api([replyEntry('e1', 'r1', 'Uno', ['X', 'Y']), replyEntry('e2', 'r2', 'Dos', ['P', 'Q'])]) });
+    expect(await screen.findByRole('button', { name: 'Q' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Y' })).not.toBeInTheDocument();
+    expect(screen.getByText('Uno')).toBeInTheDocument();
+  });
+
+  it('presses the first button with ⌘↵ anywhere on the page while live', async () => {
+    const a = api([replyEntry('e1', 'r1', 'Hecho')]);
+    setup({ agent: agentFixture({ state: 'needs-you' }), api: a });
+    await screen.findByRole('button', { name: 'B' });
+    fireEvent.keyDown(document.body, { key: 'Enter', metaKey: true });
+    expect(a.messageAgent).toHaveBeenCalledWith('ag1', 'A');
+  });
+
+  it('stops listening for ⌘↵ once the box is not live', async () => {
+    const a = api([replyEntry('e1', 'r1', 'Hecho')]);
+    const { rerender } = setup({ agent: agentFixture({ state: 'needs-you' }), api: a });
+    await screen.findByRole('button', { name: 'B' });
+    rerender({ agent: agentFixture({ state: 'working' }) });
+    fireEvent.keyDown(document.body, { key: 'Enter', metaKey: true });
+    expect(a.messageAgent).not.toHaveBeenCalled();
   });
 });

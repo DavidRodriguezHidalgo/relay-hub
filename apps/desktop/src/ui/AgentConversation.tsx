@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import type { Agent, AgentMessage, AgentWait, DeskPr, LiveEntry, RelayApi } from '@relay/shared';
 import { AGENT_STATE, RESUME_STATES, RETIRE_STATES, agentCiFailed, deleteFolderQuestion } from './agentStates';
 import { conversationItems, type ConversationItem } from './conversationItems';
@@ -151,6 +151,7 @@ function Session({ agent, sessionId, live, waits, messages, api }: SessionProps)
   const { entries, error } = useConversation(api.agentConversation, agent.id, sessionId, live, agent.state);
   const rows = rowsOf(conversationItems(entries), messages.filter((m) => m.agentId === agent.id));
   const retired = agent.state === 'retired';
+  const answer = (label: string) => api.messageAgent(agent.id, label);
 
   const { list, onScroll } = useFollow();
 
@@ -162,14 +163,14 @@ function Session({ agent, sessionId, live, waits, messages, api }: SessionProps)
         </p>
       )}
       <ol ref={list} className="conversation__list" onScroll={onScroll}>
-        {rows.map((r) =>
+        {rows.map((r, n) =>
           r.kind === 'message' ? (
             <li key={`m:${r.message.id}`} className="conversation__text conversation__text--user">
               <p className="conversation__body whitespace-pre-wrap">{r.message.text}</p>
               <Mark message={r.message} retired={retired} resend={api.resendAgentMessage} />
             </li>
           ) : (
-            <Item key={r.item.id} item={r.item}>
+            <Item key={r.item.id} item={r.item} live={n === rows.length - 1 && agent.state !== 'working'} answer={answer}>
               {r.held && <Mark message={r.held} retired={retired} resend={api.resendAgentMessage} />}
             </Item>
           ),
@@ -212,13 +213,73 @@ export function useFollow() {
   return { list, onScroll };
 }
 
-export function Item({ item, children }: { item: ConversationItem; children?: ReactNode }) {
+interface ItemProps {
+  item: ConversationItem;
+  children?: ReactNode;
+  /** Whether a reply box still takes your answer: it closes the conversation and the agent is not working. */
+  live?: boolean;
+  /** Sends the label of a reply button as your next message. */
+  answer?: (label: string) => Promise<unknown>;
+}
+
+export function Item({ item, children, live = false, answer }: ItemProps) {
   if (item.kind === 'notice') return <Notice item={item} />;
+  if (item.kind === 'reply') return <Reply item={item} live={live && answer !== undefined} answer={answer ?? (() => Promise.resolve())} />;
   if (item.kind === 'action') return <Action item={item} />;
   return (
     <li className={`conversation__text conversation__text--${item.role}`}>
       {item.role === 'assistant' ? <Markdown text={item.text} /> : <p className="conversation__body whitespace-pre-wrap">{item.text}</p>}
       {children}
+    </li>
+  );
+}
+
+/** How the Claude app's reply box reads: ⌘↵ presses the first button while the box is live. */
+function Reply({ item, live, answer }: { item: Extract<ConversationItem, { kind: 'reply' }>; live: boolean; answer: (label: string) => Promise<unknown> }) {
+  const [sent, setSent] = useState(false);
+  const { error, act } = useAct();
+  const open = live && !sent;
+  const first = item.answers[0];
+  const press = (label: string) => {
+    setSent(true);
+    void act(async () => {
+      try {
+        await answer(label);
+      } catch (e) {
+        setSent(false);
+        throw e;
+      }
+    });
+  };
+  useEffect(() => {
+    if (!open || first === undefined) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.metaKey && e.key === 'Enter') press(first);
+    };
+    document.addEventListener('keydown', onKey);
+    return () => document.removeEventListener('keydown', onKey);
+  });
+  return (
+    <li>
+      <section aria-label="Cierre del turno" className="reply">
+        <Markdown text={item.recap} />
+        {item.question && <p className="reply__question">{item.question}</p>}
+        {live && item.answers.length > 0 && (
+          <div className="reply__answers">
+            {item.answers.map((label, n) => (
+              <button key={label} type="button" className={n === 0 ? 'btn-primary' : undefined} disabled={sent} onClick={() => press(label)}>
+                {label}
+                {n === 0 && <kbd className="reply__hint" aria-hidden="true">⌘↵</kbd>}
+              </button>
+            ))}
+          </div>
+        )}
+        {error && (
+          <p role="alert" className="error">
+            {error}
+          </p>
+        )}
+      </section>
     </li>
   );
 }
