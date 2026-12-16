@@ -47,3 +47,23 @@ export interface PrDeskState {
   error: string | null;
   checkedAt: string | null;
 }
+
+/** Who a review request goes to: a Slack channel (no '#') or a person by GitHub login, as a DM. */
+export type AskRecipient = { channel: string } | { dm: string };
+
+/** What the ask-for-review dialog shows for one of the user's PRs. */
+export interface AskPreview {
+  url: string;
+  teams: { name: string; slug: string; channel: string | null }[];
+  people: { login: string; name: string }[];
+  message: string;
+  tokenPresent: boolean;
+  lastAsk: { at: string; to: string[] } | null;
+}
+
+/** The outcome for one recipient; `to` is '#channel' or '@login'. */
+export interface AskResult {
+  to: string;
+  sent: boolean;
+  problem: string | null;
+}

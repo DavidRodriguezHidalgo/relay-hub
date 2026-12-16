@@ -75,7 +75,7 @@ describe.skipIf(!live)('the model a session Relay creates actually runs on', () 
         return modelsInTranscript(sessionId);
       };
 
-      const saved = engine.settings().claudeDefaultModel;
+      const saved = (await engine.settings()).claudeDefaultModel;
       const recommended = await engine.newSessionModel();
       const onRecommended = await create('feat/model-probe-recommended');
       console.log(`saved default: ${saved}`);

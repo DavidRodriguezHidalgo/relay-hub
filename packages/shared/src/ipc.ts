@@ -5,7 +5,7 @@ import type { AccountUsage } from './usage';
 import type { CheckoutPlan, CheckoutResult, UpdateCheck, UpdateMode } from './updates';
 import type { MeetingsState } from './meetings';
 import type { ConnectionsState } from './connections';
-import type { PrDeskState } from './prs';
+import type { AskPreview, AskRecipient, AskResult, PrDeskState } from './prs';
 import type { Agent, AgentMessage, AgentWait } from './agents';
 import type { TranscriptEntry } from './transcript';
 import type { IssuesState } from './jira';
@@ -68,6 +68,9 @@ export const IPC = {
   setAgentRepo: 'relay:setAgentRepo',
   pickAgentRepo: 'relay:pickAgentRepo',
   takeFocusAgent: 'relay:takeFocusAgent',
+  askReviewPreview: 'relay:askReviewPreview',
+  askReviewSend: 'relay:askReviewSend',
+  setReviewChannelsPath: 'relay:setReviewChannelsPath',
 } as const;
 
 /**
@@ -184,4 +187,10 @@ export interface RelayApi {
   setAgentRepo(path: string | null): Promise<void>;
   /** Opens a folder picker; the path, or null when cancelled. Does not save it. */
   pickAgentRepo(): Promise<string | null>;
+  /** The teams, people and message for asking review of one of your PRs; rejects when the PR is not on the desk. */
+  askReviewPreview(repo: string, number: number): Promise<AskPreview>;
+  /** Posts `text` to each recipient and says, for each, whether it arrived. */
+  askReviewSend(repo: string, number: number, ask: { to: AskRecipient[]; text: string }): Promise<AskResult[]>;
+  /** Null goes back to the default file. */
+  setReviewChannelsPath(path: string | null): Promise<void>;
 }

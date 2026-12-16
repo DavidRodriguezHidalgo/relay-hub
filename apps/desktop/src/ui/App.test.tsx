@@ -81,6 +81,9 @@ describe('App', () => {
       setAgentRepo: vi.fn(),
       pickAgentRepo: vi.fn(),
       takeFocusAgent: vi.fn().mockResolvedValue(null),
+      askReviewPreview: vi.fn(),
+      askReviewSend: vi.fn(),
+      setReviewChannelsPath: vi.fn(),
     };
     Object.assign(window, { relay });
   });

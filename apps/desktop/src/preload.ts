@@ -59,6 +59,9 @@ const api: RelayApi = {
   setAgentRepo: (path) => ipcRenderer.invoke(IPC.setAgentRepo, path),
   pickAgentRepo: () => ipcRenderer.invoke(IPC.pickAgentRepo),
   takeFocusAgent: () => ipcRenderer.invoke(IPC.takeFocusAgent),
+  askReviewPreview: (repo, number) => ipcRenderer.invoke(IPC.askReviewPreview, repo, number),
+  askReviewSend: (repo, number, ask) => ipcRenderer.invoke(IPC.askReviewSend, repo, number, ask),
+  setReviewChannelsPath: (path) => ipcRenderer.invoke(IPC.setReviewChannelsPath, path),
 };
 
 contextBridge.exposeInMainWorld('relay', api);

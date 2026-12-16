@@ -85,6 +85,9 @@ describe('the conversation channels', () => {
     saveAttachment: vi.fn().mockResolvedValue('/att/u.png'),
     resendAgentMessage: vi.fn().mockResolvedValue({ id: 'm1' }),
     agentMessages: vi.fn().mockReturnValue(['message']),
+    askReviewPreview: vi.fn().mockResolvedValue({ url: 'u' }),
+    askReviewSend: vi.fn().mockResolvedValue([{ to: '#a', sent: true, problem: null }]),
+    setReviewChannelsPath: vi.fn(),
   };
   let dispose: () => void = () => undefined;
   beforeAll(() => {
@@ -103,5 +106,15 @@ describe('the conversation channels', () => {
     expect(await call(IPC.resendAgentMessage, 'm1')).toEqual({ id: 'm1' });
     expect(engine.resendAgentMessage).toHaveBeenCalledWith('m1');
     expect(await call(IPC.agentMessages)).toEqual(['message']);
+  });
+
+  it('pass the review asks to the engine', async () => {
+    expect(await call(IPC.askReviewPreview, 'org/repo', 7)).toEqual({ url: 'u' });
+    expect(engine.askReviewPreview).toHaveBeenCalledWith('org/repo', 7);
+    const ask = { to: [{ channel: 'a' }], text: 'hi' };
+    expect(await call(IPC.askReviewSend, 'org/repo', 7, ask)).toEqual([{ to: '#a', sent: true, problem: null }]);
+    expect(engine.askReviewSend).toHaveBeenCalledWith('org/repo', 7, ask);
+    await call(IPC.setReviewChannelsPath, '/x.json');
+    expect(engine.setReviewChannelsPath).toHaveBeenCalledWith('/x.json');
   });
 });

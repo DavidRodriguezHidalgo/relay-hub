@@ -146,9 +146,9 @@ describe('agent lifecycle', () => {
     await start();
     expect(() => engine!.setAgentRepo(root)).toThrow();
     engine!.setAgentRepo(repo);
-    expect(engine!.settings().agentRepo).toBe(repo);
+    expect((await engine!.settings()).agentRepo).toBe(repo);
     engine!.setAgentRepo(null);
-    expect(engine!.settings().agentRepo).toBeNull();
+    expect((await engine!.settings()).agentRepo).toBeNull();
   });
 
   it('launches an agent in a new worktree with the issue in its prompt, and marks it working', async () => {

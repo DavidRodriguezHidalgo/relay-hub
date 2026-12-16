@@ -1,0 +1,63 @@
+import type { AskRecipient, AskResult } from '@relay/shared';
+
+export interface SendDeps {
+  /** The Slack user token, or null when there is none. */
+  readToken(): Promise<string | null>;
+  fetch: typeof fetch;
+  /** Channel name → Slack id; only these go direct. */
+  ids: Map<string, string>;
+  /** The slow path: recipients the direct post could not serve. */
+  viaAgent(rest: AskRecipient[], text: string): Promise<AskResult[]>;
+}
+
+const POST_MESSAGE = 'https://slack.com/api/chat.postMessage';
+const POST_TIMEOUT_MS = 15_000;
+
+export const askLabel = (r: AskRecipient): string => ('channel' in r ? `#${r.channel}` : `@${r.dm}`);
+
+const redact = (token: string | null, s: string): string => (token ? s.split(token).join('[token]') : s);
+
+const message = (e: unknown): string => (e instanceof Error ? e.message : String(e));
+
+/** Posts as the token's owner; null when it arrived, else why not. */
+async function postDirect(deps: SendDeps, token: string, channel: string, text: string): Promise<string | null> {
+  try {
+    const res = await deps.fetch(POST_MESSAGE, {
+      method: 'POST',
+      signal: AbortSignal.timeout(POST_TIMEOUT_MS),
+      headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json; charset=utf-8' },
+      body: JSON.stringify({ channel, text }),
+    });
+    const body = (await res.json()) as { ok?: boolean; error?: string };
+    return body.ok ? null : redact(token, body.error || `HTTP ${res.status}`);
+  } catch (e) {
+    return redact(token, message(e));
+  }
+}
+
+/**
+ * Sends `text` to each recipient: a channel with a known id goes straight to Slack's API when a token
+ * exists, everything else, and any direct post that failed, goes through `viaAgent`. One result per
+ * recipient, in input order. The token never reaches a result.
+ */
+export async function sendAsk(to: AskRecipient[], text: string, deps: SendDeps): Promise<AskResult[]> {
+  const idOf = (r: AskRecipient) => ('channel' in r ? deps.ids.get(r.channel) : undefined);
+  const token = to.some(idOf) ? await deps.readToken().catch(() => null) : null;
+  const done = new Map<string, AskResult>();
+  if (token) {
+    await Promise.all(
+      to.filter(idOf).map(async (r) => {
+        const problem = await postDirect(deps, token, idOf(r)!, text);
+        if (!problem) done.set(askLabel(r), { to: askLabel(r), sent: true, problem: null });
+      }),
+    );
+  }
+  const rest = to.filter((r) => !done.has(askLabel(r)));
+  if (rest.length) {
+    const viaAgent = await deps.viaAgent(rest, text).catch((e: unknown) => rest.map((r) => ({ to: askLabel(r), sent: false, problem: redact(token, message(e)) })));
+    for (const r of rest) {
+      done.set(askLabel(r), viaAgent.find((x) => x.to === askLabel(r)) ?? { to: askLabel(r), sent: false, problem: 'sin respuesta del agente' });
+    }
+  }
+  return to.map((r) => done.get(askLabel(r))!);
+}

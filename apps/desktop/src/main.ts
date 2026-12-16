@@ -12,6 +12,7 @@ import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { JiraClient, RelayEngine, type AgentClient } from '@relay/engine';
 import { registerEngineIpc } from './ipc';
+import { readSlackToken } from './slack-token';
 import { loadWhenServing } from './dev-server-load';
 import { createCalendarReader } from './calendar-reader';
 import { meetingNotification } from './meeting-notification';
@@ -222,6 +223,7 @@ async function start(): Promise<void> {
     updates: releasesFor(app),
     jira: new JiraClient(),
     agent: noAgentRuntime,
+    readToken: () => readSlackToken(),
     // transcripts of the removed central chat
     hiddenCwds: [join(app.getPath('userData'), 'orchestrator')],
     readCalendar: createCalendarReader({
