@@ -274,6 +274,30 @@ describe('App', () => {
     expect(await screen.findByRole('button', { name: 'Pedir review' })).toBeInTheDocument();
   });
 
+  it('a review notification shows the PR over an open agent, and leaves the agent when the PR is gone', async () => {
+    let focusPr: ((url: string) => void) | null = null;
+    let focusAgent: ((id: string) => void) | null = null;
+    relay.onFocusPr.mockImplementation((l: (url: string) => void) => {
+      focusPr = l;
+      return () => undefined;
+    });
+    relay.onFocusAgent.mockImplementation((l: (id: string) => void) => {
+      focusAgent = l;
+      return () => undefined;
+    });
+    relay.agents.mockResolvedValue([agentFixture({ id: 'a1', key: 'FCT-1' })]);
+    relay.prs.mockResolvedValue({ prs: [ownPrFixture()], error: null, checkedAt: null });
+    relay.askReviewPreview.mockResolvedValue(previewFixture());
+    render(<App />);
+    await screen.findByRole('button', { name: /FCT-1/ });
+    act(() => focusAgent!('a1'));
+    act(() => focusPr!('https://github.com/demo/relay/pull/999'));
+    expect(screen.getByRole('region', { name: 'Conversación de FCT-1' })).toBeInTheDocument();
+    act(() => focusPr!(ownPrFixture().url));
+    expect(await screen.findByRole('button', { name: 'Pedir review' })).toBeInTheDocument();
+    expect(screen.queryByRole('region', { name: 'Conversación de FCT-1' })).toBeNull();
+  });
+
   it('opens the PR view a notification asked for before the window loaded', async () => {
     relay.takeFocusPr.mockResolvedValue(ownPrFixture().url);
     relay.prs.mockResolvedValue({ prs: [ownPrFixture()], error: null, checkedAt: null });

@@ -215,15 +215,16 @@ export function App() {
     void window.relay.takeFocusAgent().then((id) => id && setFocusedAgent(id), () => undefined);
     return window.relay.onFocusAgent(setFocusedAgent);
   }, []);
-  // a review notification click names a PR; the agent view comes first, so it is cleared
+  // a review notification click names a PR; one made before this window listened is kept by main
   useEffect(() => {
-    const open = (url: string) => {
-      setFocusedAgent(null);
-      setFocusedPr(url);
-    };
-    void window.relay.takeFocusPr().then((url) => url && open(url), () => undefined);
-    return window.relay.onFocusPr(open);
+    void window.relay.takeFocusPr().then((url) => url && setFocusedPr(url), () => undefined);
+    return window.relay.onFocusPr(setFocusedPr);
   }, []);
+  // the agent view comes first, so it is cleared once a PR view can show; a PR no longer on the desk leaves it open
+  const shownPr = openPr?.review ? openPr.url : null;
+  useEffect(() => {
+    if (shownPr) setFocusedAgent(null);
+  }, [shownPr]);
   /** Read each time Settings opens: the token can be saved while the app runs. */
   const readReviewSettings = useCallback(
     () =>

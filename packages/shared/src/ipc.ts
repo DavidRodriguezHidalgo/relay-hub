@@ -170,11 +170,13 @@ export interface RelayApi {
   onAgentsChanged(listener: (state: { agents: Agent[]; waits: AgentWait[]; messages: AgentMessage[] }) => void): () => void;
   /** A notification was clicked: the window should show this agent. */
   onFocusAgent(listener: (agentId: string) => void): () => void;
+  /** A review notification was clicked: the window should show this PR's view. */
   onFocusPr(listener: (url: string) => void): () => void;
   /** The window was minimised or hidden (false), or restored or shown (true). */
   onWindowShown(listener: (shown: boolean) => void): () => void;
   /** The agent the last notification click named, once; null when there is none or it was already taken. */
   takeFocusAgent(): Promise<string | null>;
+  /** The PR the last review notification click named, once; null when there is none or it was already taken. */
   takeFocusPr(): Promise<string | null>;
   /** Resolves with the agent, which may already be `stuck`; rejects without a repo or when the issue has an agent. */
   launchAgent(issueKey: string, note: string | null): Promise<Agent>;

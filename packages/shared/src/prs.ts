@@ -43,8 +43,7 @@ export interface DeskPr {
   review: PrReview | null;
 }
 
-/** A new review on one of the user's own PRs. */
-/** A new review that alerts: a dismissed one never does. */
+/** A new review on one of the user's own PRs that alerts: a dismissed one never does. */
 export interface PrReviewAlert { pr: DeskPr; review: PrReviewer & { state: Exclude<PrReviewer['state'], 'DISMISSED'> } }
 
 export interface PrDeskState {
