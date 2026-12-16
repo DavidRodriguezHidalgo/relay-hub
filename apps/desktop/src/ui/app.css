@@ -199,9 +199,27 @@
   .conversation__empty { @apply m-0 p-4 text-muted; }
   .conversation__list { @apply m-0 flex min-h-0 flex-1 list-none flex-col gap-2 overflow-auto px-4 py-3; }
   .conversation__text { @apply max-w-[80ch] rounded-lg px-3 py-2; }
-  .conversation__text--assistant { @apply self-start bg-surface; }
+  .conversation__text--assistant { @apply self-start px-0; }
   .conversation__text--user { @apply self-end border border-line bg-surface-2; }
-  .conversation__body { @apply m-0 whitespace-pre-wrap [overflow-wrap:anywhere]; }
+  .conversation__body { @apply m-0 [overflow-wrap:anywhere]; }
+  .markdown { @apply leading-relaxed; }
+  .markdown > :first-child { @apply mt-0; }
+  .markdown > :last-child { @apply mb-0; }
+  .markdown p { @apply my-2; }
+  .markdown strong { @apply font-semibold; }
+  .markdown a { @apply text-accent-fg underline underline-offset-2; }
+  .markdown :not(pre) > code { @apply rounded-md bg-surface-2 px-1.5 py-0.5 font-mono text-[0.9em]; }
+  .markdown pre { @apply my-2 overflow-auto rounded-lg border border-line bg-surface p-3 font-mono text-[0.9em]; }
+  .markdown pre code { @apply bg-transparent p-0; }
+  .markdown ul, .markdown ol { @apply my-2 pl-6; }
+  .markdown ul { @apply list-disc; }
+  .markdown ol { @apply list-decimal; }
+  .markdown li { @apply my-0.5; }
+  .markdown h1, .markdown h2, .markdown h3, .markdown h4 { @apply mb-2 mt-4 font-semibold; }
+  .markdown blockquote { @apply my-2 border-l-2 border-line pl-3 text-muted; }
+  .markdown table { @apply my-2 block max-w-full overflow-auto border-collapse; }
+  .markdown th, .markdown td { @apply border border-line px-2 py-1 text-left; }
+  .markdown hr { @apply my-3 border-line; }
   .conversation__mark { @apply m-0 mt-1 flex items-center gap-2 text-[11px] text-muted; }
   .conversation__mark--lost { @apply text-danger; }
   .conversation__notice { @apply flex max-w-[80ch] items-center gap-1.5 self-center rounded-full border border-line bg-surface px-3 py-1 text-[12px] text-muted; }

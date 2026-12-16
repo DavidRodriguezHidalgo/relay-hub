@@ -2,6 +2,7 @@ import { useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import type { Agent, AgentMessage, AgentWait, DeskPr, LiveEntry, RelayApi } from '@relay/shared';
 import { AGENT_STATE, RESUME_STATES, RETIRE_STATES, agentCiFailed, deleteFolderQuestion } from './agentStates';
 import { conversationItems, type ConversationItem } from './conversationItems';
+import { Markdown } from './Markdown';
 import { DeskWaits } from './DeskWaits';
 import { useConversation } from './useConversation';
 
@@ -164,7 +165,7 @@ function Session({ agent, sessionId, live, waits, messages, api }: SessionProps)
         {rows.map((r) =>
           r.kind === 'message' ? (
             <li key={`m:${r.message.id}`} className="conversation__text conversation__text--user">
-              <p className="conversation__body">{r.message.text}</p>
+              <Markdown text={r.message.text} />
               <Mark message={r.message} retired={retired} resend={api.resendAgentMessage} />
             </li>
           ) : (
@@ -216,7 +217,7 @@ export function Item({ item, children }: { item: ConversationItem; children?: Re
   if (item.kind === 'action') return <Action item={item} />;
   return (
     <li className={`conversation__text conversation__text--${item.role}`}>
-      <p className="conversation__body">{item.text}</p>
+      <Markdown text={item.text} />
       {children}
     </li>
   );
