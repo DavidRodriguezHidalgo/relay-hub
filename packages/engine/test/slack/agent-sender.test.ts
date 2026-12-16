@@ -27,7 +27,7 @@ describe('askViaAgentRequest', () => {
       'mcp__claude_ai_Slack__slack_search_users',
       SEND,
     ]);
-    expect(req.options.allowedTools).toEqual(SLACK_ALLOWED_TOOLS);
+    expect(req.options.allowedTools).toEqual([...SLACK_ALLOWED_TOOLS, 'ToolSearch']);
     expect(req.options.tools).toEqual(['ToolSearch']);
     expect(req.options.permissionMode).toBe('dontAsk');
     expect(req.options.maxTurns).toBe(15);
@@ -123,6 +123,22 @@ describe('createAgentSender', () => {
       await hookOf(options)!(pre(SEND, { channel_id: 'C', message: 'hi' }), undefined, signal);
     });
     expect((await send(rest, 'hi')).every((r) => r.problem !== NO_SLACK_CONNECTOR)).toBe(true);
+  });
+
+  it('warns that a send may have gone out when the agent stalls after one', async () => {
+    vi.useFakeTimers();
+    const send = createAgentSender('/h', async function* ({ options }) {
+      await hookOf(options)!(pre(SEND, { channel_id: 'C', message: 'hi' }), undefined, signal);
+      await new Promise(() => undefined);
+      yield init([]);
+    });
+    const pending = send(rest, 'hi');
+    await vi.advanceTimersByTimeAsync(AGENT_TIMEOUT_MS);
+    const problem = 'el agente tardó demasiado; puede que se enviara a alguno, revisa Slack antes de repetir';
+    expect(await pending).toEqual([
+      { to: '#a', sent: false, problem },
+      { to: '@ana', sent: false, problem },
+    ]);
   });
 
   it('gives up after the timeout: aborts the agent and marks every recipient', async () => {

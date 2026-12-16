@@ -4,6 +4,7 @@ import { askLabel } from './slack-sender';
 
 export const NO_SLACK_CONNECTOR = 'sin conector de Slack en Claude';
 const TIMED_OUT = 'el agente tardó demasiado';
+const TIMED_OUT_AFTER_SEND = 'el agente tardó demasiado; puede que se enviara a alguno, revisa Slack antes de repetir';
 const NOT_SENT = 'el agente no lo envió';
 export const AGENT_TIMEOUT_MS = 120_000;
 const MAX_TURNS = 15;
@@ -72,7 +73,7 @@ Return one result per recipient: \`to\` exactly as listed, \`sent\`, and \`probl
       persistSession: false,
       settingSources: ['user', 'project', 'local'],
       tools: ['ToolSearch'],
-      allowedTools: SLACK_ALLOWED_TOOLS,
+      allowedTools: [...SLACK_ALLOWED_TOOLS, 'ToolSearch'],
       permissionMode: 'dontAsk',
       maxTurns: MAX_TURNS,
       abortController: new AbortController(),
@@ -107,7 +108,7 @@ export function createAgentSender(cwd: string, queryFn: QueryFn = sdkQuery): (re
     try {
       if ((await Promise.race([turn.then(() => 'done' as const), timeout])) === 'timeout') {
         turn.catch(() => undefined);
-        return fail(TIMED_OUT);
+        return fail(sends() > 0 ? TIMED_OUT_AFTER_SEND : TIMED_OUT);
       }
     } finally {
       clearTimeout(timer);
