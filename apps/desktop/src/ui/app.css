@@ -293,3 +293,8 @@
   .settings__row:has(> input[type='text']) { @apply flex-wrap; }
   .settings__row > input[type='text'] { @apply min-w-0 flex-1 rounded-md border border-line bg-surface px-2 py-1 text-fg focus:border-focus focus:outline-none; }
 }
+
+@layer components {
+  .settings__steps { @apply my-1 list-decimal pl-5; }
+  .settings__command { @apply block whitespace-pre-wrap [overflow-wrap:anywhere] rounded-md bg-bg p-2; }
+}

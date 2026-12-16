@@ -55,10 +55,15 @@ describe('PrView', () => {
     ['APPROVED', 'Aprobado'],
     ['CHANGES_REQUESTED', 'Cambios pedidos'],
     ['REVIEW_REQUIRED', 'Pendiente de review'],
-    [null, 'Pendiente de review'],
   ] as const)('shows the decision %s as «%s»', (decision, text) => {
     setup(ownPrFixture({ review: reviewFixture({ decision }) }));
     expect(screen.getByText(text)).toBeInTheDocument();
+  });
+
+  it('hides the Review row when there is no decision', () => {
+    setup(ownPrFixture({ review: reviewFixture({ decision: null }) }));
+    expect(screen.queryByText('Review')).toBeNull();
+    expect(screen.queryByText('Pendiente de review')).toBeNull();
   });
 
   it('lists the latest review per reviewer with its age', () => {
@@ -128,6 +133,14 @@ describe('PrView', () => {
     const { api } = setup();
     await userEvent.click(screen.getByRole('button', { name: 'Actualizar' }));
     expect(api.refreshPrs).toHaveBeenCalledTimes(1);
+  });
+
+  it('shows the error GitHub gave when a refresh resolves with one', async () => {
+    const api = apiFixture();
+    api.refreshPrs.mockResolvedValue({ prs: [], error: 'gh: auth expired', checkedAt: null });
+    setup(ownPrFixture(), api);
+    await userEvent.click(screen.getByRole('button', { name: 'Actualizar' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('gh: auth expired');
   });
 
   it('says why a refresh failed', async () => {

@@ -312,10 +312,21 @@ export function Settings(p: Props) {
           <ReviewChannelsPath path={p.reviewChannelsPath} onSave={p.onReviewChannelsPath} />
           {p.slackTokenPresent !== null && <p className="settings__row">Token de Slack: {p.slackTokenPresent ? 'sí' : 'no'}</p>}
           {p.slackTokenPresent === false && (
-            <p className="settings__note">
-              Sin token, Relay envía con un agente de Claude y el conector de Slack. Para enviar directo, guarda un token de
-              usuario de Slack en el llavero con el servicio factorial-office-slack.
-            </p>
+            <>
+              <p className="settings__note">Sin token, Relay envía con un agente de Claude y el conector de Slack. Para enviar directo:</p>
+              <ol className="settings__note settings__steps">
+                <li>En api.slack.com/apps: Create New App → From scratch, en el workspace de Factorial.</li>
+                <li>
+                  OAuth &amp; Permissions → User Token Scopes → <code>chat:write</code>. Instálala en el workspace (puede pedir
+                  aprobación de un admin).
+                </li>
+                <li>
+                  Copia el User OAuth Token (xoxp-…) y guárdalo en el llavero con el comando siguiente, que lo pide sin dejarlo
+                  en el historial.
+                </li>
+              </ol>
+              <code className="settings__command">{'security add-generic-password -U -s factorial-office-slack -a "$USER" -w'}</code>
+            </>
           )}
         </section>
         </div>

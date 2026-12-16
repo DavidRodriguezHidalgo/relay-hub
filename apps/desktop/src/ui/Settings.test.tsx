@@ -461,15 +461,15 @@ describe('Settings review requests', () => {
     expect(screen.queryByText(/llavero/)).toBeNull();
   });
 
-  it('says there is no Slack token and how to add one, without showing a command', () => {
+  it('says there is no Slack token and gives the steps, with the command and no token', () => {
     const { container } = render(<Settings {...base} slackTokenPresent={false} />);
     expect(screen.getByText('Token de Slack: no')).toBeInTheDocument();
-    expect(
-      screen.getByText(
-        'Sin token, Relay envía con un agente de Claude y el conector de Slack. Para enviar directo, guarda un token de usuario de Slack en el llavero con el servicio factorial-office-slack.',
-      ),
-    ).toBeInTheDocument();
-    expect(container.textContent).not.toMatch(/security add-generic-password|xoxp/);
+    expect(screen.getByText(/Sin token, Relay envía con un agente de Claude y el conector de Slack/)).toBeInTheDocument();
+    expect(screen.getByText(/api\.slack\.com\/apps/)).toBeInTheDocument();
+    expect(screen.getByText(/User Token Scopes/)).toBeInTheDocument();
+    expect(screen.getByText(/User OAuth Token/)).toBeInTheDocument();
+    expect(screen.getByText('security add-generic-password -U -s factorial-office-slack -a "$USER" -w').tagName).toBe('CODE');
+    expect(container.textContent).not.toMatch(/xoxp-[A-Za-z0-9]/);
   });
 
   it('says nothing about the token before it is known', () => {

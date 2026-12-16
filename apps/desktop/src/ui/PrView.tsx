@@ -66,7 +66,8 @@ export function PrView({ pr, api, onBack }: Props) {
     setRefreshing(true);
     setRefreshError(null);
     try {
-      await api.refreshPrs();
+      const state = await api.refreshPrs();
+      setRefreshError(state.error);
       await loadPreview();
     } catch (e) {
       setRefreshError(message(e));
@@ -101,8 +102,12 @@ export function PrView({ pr, api, onBack }: Props) {
             {BADGES[pr.kind]}
             {pr.failingChecks.length > 0 && <span className="meeting-room__note">{pr.failingChecks.join(', ')}</span>}
           </dd>
-          <dt>Review</dt>
-          <dd>{DECISIONS[review.decision ?? 'REVIEW_REQUIRED']}</dd>
+          {review.decision && (
+            <>
+              <dt>Review</dt>
+              <dd>{DECISIONS[review.decision]}</dd>
+            </>
+          )}
           <dt>Revisiones</dt>
           <dd>
             {review.reviews.length === 0 ? (

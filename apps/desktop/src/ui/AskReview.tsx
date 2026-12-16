@@ -52,6 +52,8 @@ export function AskReview({ preview, send, onClose }: Props) {
   // a channel two teams share is asked once
   const all = [...teams.flatMap((t) => (t.choice ? [t.choice] : [])), ...people, ...added];
   const to = all.filter((c, i) => ticked.has(c.id) && all.findIndex((o) => o.id === c.id) === i).map((c) => c.recipient);
+  // the first control a person can use takes the focus, so Escape works at once
+  const firstId = [...teams.flatMap((t) => (t.choice ? [t.choice] : [])), ...people][0]?.id;
   const nobody = teams.length === 0 && people.length === 0 && added.length === 0;
 
   const submit = async () => {
@@ -68,7 +70,7 @@ export function AskReview({ preview, send, onClose }: Props) {
 
   const row = (c: Choice, label: ReactNode) => (
     <label key={c.id} className="settings__row">
-      <input type="checkbox" checked={ticked.has(c.id)} onChange={() => toggle(c.id)} />
+      <input type="checkbox" autoFocus={c.id === firstId} checked={ticked.has(c.id)} onChange={() => toggle(c.id)} />
       {label}
     </label>
   );
@@ -87,7 +89,7 @@ export function AskReview({ preview, send, onClose }: Props) {
               ))}
             </ul>
             <div className="ask-review__actions">
-              <button type="button" className="btn-primary" onClick={onClose}>
+              <button type="button" className="btn-primary" autoFocus onClick={onClose}>
                 Cerrar
               </button>
             </div>
@@ -121,6 +123,7 @@ export function AskReview({ preview, send, onClose }: Props) {
               <input
                 type="text"
                 aria-label="Canal"
+                autoFocus={firstId === undefined}
                 placeholder="canal"
                 value={typed}
                 onChange={(e) => setTyped(e.target.value)}

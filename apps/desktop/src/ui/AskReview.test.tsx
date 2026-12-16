@@ -27,6 +27,29 @@ describe('AskReview', () => {
     expect(within(dialog).getByRole('heading', { name: 'Personas' })).toBeInTheDocument();
   });
 
+  it('takes the focus when it opens, so Escape closes it at once', async () => {
+    const { onClose } = setup();
+    expect(screen.getByRole('checkbox', { name: /Payroll/ })).toHaveFocus();
+    await userEvent.keyboard('{Escape}');
+    expect(onClose).toHaveBeenCalled();
+  });
+
+  it('focuses the channel field when there is nobody to tick', async () => {
+    const { onClose } = setup({ preview: previewFixture({ teams: [], people: [] }) });
+    expect(screen.getByRole('textbox', { name: 'Canal' })).toHaveFocus();
+    await userEvent.keyboard('{Escape}');
+    expect(onClose).toHaveBeenCalled();
+  });
+
+  it('keeps the focus in the dialog once the results show', async () => {
+    const { onClose } = setup();
+    await userEvent.click(screen.getByRole('button', { name: 'Enviar' }));
+    await screen.findByRole('button', { name: 'Cerrar' });
+    expect(screen.getByRole('button', { name: 'Cerrar' })).toHaveFocus();
+    await userEvent.keyboard('{Escape}');
+    expect(onClose).toHaveBeenCalled();
+  });
+
   it('shows the editable message', () => {
     setup();
     expect(screen.getByRole('textbox', { name: 'Mensaje' })).toHaveValue(previewFixture().message);
