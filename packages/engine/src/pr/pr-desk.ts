@@ -58,6 +58,9 @@ export class PrDesk extends EventEmitter<DeskEvents> {
 
   state(): PrDeskState { return { ...this.current, prs: [...this.current.prs] }; }
 
+  /** The GitHub login the desk polls for; null until the first poll has read it. */
+  viewerLogin(): string | null { return this.viewer; }
+
   /** One pass; a call during a pass shares it. */
   poll(): Promise<void> {
     this.pass ??= this.run().finally(() => {

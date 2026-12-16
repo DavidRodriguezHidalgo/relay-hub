@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import type { AskPreview, DeskPr, PrReview, PrReviewer, RelayApi } from '@relay/shared';
+import type { Agent, AskPreview, AutofixEntry, DeskPr, PrReview, PrReviewer, RelayApi } from '@relay/shared';
 import { AskReview } from './AskReview';
 import { BADGES } from './DeskPrs';
 import { useNow } from './useNow';
@@ -7,7 +7,12 @@ import { useNow } from './useNow';
 interface Props {
   /** One of the user's own PRs: it carries its review state. */
   pr: DeskPr & { review: PrReview };
-  api: Pick<RelayApi, 'refreshPrs' | 'askReviewPreview' | 'askReviewSend'>;
+  api: Pick<RelayApi, 'refreshPrs' | 'askReviewPreview' | 'askReviewSend' | 'setAutofix'>;
+  /** The PR's autofix entry: null while autofix is off. */
+  autofix: AutofixEntry | null;
+  /** The PR's live agent, if any. */
+  agent: Agent | null;
+  onSelectAgent: (id: string) => void;
   onBack: () => void;
 }
 
@@ -37,7 +42,7 @@ function ago(at: string, now: Date): string {
 const threads = (n: number) => (n === 0 ? 'Sin hilos sin resolver' : n === 1 ? '1 hilo sin resolver' : `${n} hilos sin resolver`);
 
 /** A page for one of your own PRs: CI, review, threads, conflicts and who is asked, with the way to ask for review on Slack. */
-export function PrView({ pr, api, onBack }: Props) {
+export function PrView({ pr, api, autofix, agent, onSelectAgent, onBack }: Props) {
   const now = useNow(60_000);
   const { review } = pr;
   const [preview, setPreview] = useState<AskPreview | null>(null);
@@ -45,6 +50,8 @@ export function PrView({ pr, api, onBack }: Props) {
   const [asking, setAsking] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
   const [refreshError, setRefreshError] = useState<string | null>(null);
+  const [autofixError, setAutofixError] = useState<string | null>(null);
+  const [switching, setSwitching] = useState(false);
 
   const { repo, number } = pr;
   const loadPreview = useCallback(
@@ -76,6 +83,19 @@ export function PrView({ pr, api, onBack }: Props) {
     }
   };
 
+  const switchAutofix = async (on: boolean) => {
+    setSwitching(true);
+    setAutofixError(null);
+    try {
+      await api.setAutofix(pr.url, on);
+    } catch (e) {
+      setAutofixError(message(e));
+    } finally {
+      setSwitching(false);
+    }
+  };
+
+  const working = agent?.state === 'starting' || agent?.state === 'working';
   const requested = review.requests.map((r) => r.name || (r.kind === 'user' ? r.login : r.slug));
   const lastAsk = preview?.lastAsk;
 
@@ -121,7 +141,7 @@ export function PrView({ pr, api, onBack }: Props) {
             )}
           </dd>
           <dt>Hilos</dt>
-          <dd>{threads(review.unresolvedThreads)}</dd>
+          <dd>{threads(review.threads.length)}</dd>
           <dt>Rama</dt>
           <dd>{review.conflicting === null ? 'Comprobando conflictos…' : review.conflicting ? 'Conflictos' : 'Sin conflictos'}</dd>
           <dt>Pedido a</dt>
@@ -141,6 +161,33 @@ export function PrView({ pr, api, onBack }: Props) {
             Actualizar
           </button>
         </div>
+        <div className="pr-view__actions">
+          <label>
+            <input
+              type="checkbox"
+              checked={autofix !== null}
+              disabled={pr.crossRepository || switching}
+              aria-describedby="pr-view-autofix"
+              onChange={(e) => void switchAutofix(e.target.checked)}
+            />{' '}
+            Autofix
+          </label>
+          <span id="pr-view-autofix" className="meeting-room__note">
+            Arregla solo CI rojo, cambios pedidos, hilos sin resolver y conflictos mientras esté activo
+          </span>
+          {pr.crossRepository && <span className="meeting-room__note">PR desde un fork</span>}
+          {working && <span className="meeting-room__note">Arreglando…</span>}
+          {agent && (
+            <button type="button" onClick={() => onSelectAgent(agent.id)}>
+              Ver agente
+            </button>
+          )}
+        </div>
+        {(autofixError ?? autofix?.error) && (
+          <p role="alert" className="error">
+            {autofixError ?? `Autofix: ${autofix?.error}`}
+          </p>
+        )}
         {(previewError ?? refreshError) && (
           <p role="alert" className="error">
             {previewError ?? refreshError}

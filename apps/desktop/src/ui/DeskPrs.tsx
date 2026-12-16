@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { agentOnPr } from '@relay/shared';
-import type { Agent, DeskPr, PrDeskState } from '@relay/shared';
+import type { Agent, AutofixEntry, DeskPr, PrDeskState } from '@relay/shared';
 
 export const BADGES: Record<DeskPr['kind'], string> = {
   'ci-failed': 'CI rojo',
@@ -14,6 +14,8 @@ const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
 interface Props {
   state: PrDeskState | null;
   agents: Agent[];
+  /** The PRs with autofix on. */
+  autofix: AutofixEntry[];
   /** Rejects with the reason the agent could not start. */
   onFix: (pr: DeskPr) => Promise<unknown>;
   onSelectAgent: (id: string) => void;
@@ -22,7 +24,7 @@ interface Props {
 }
 
 /** The PRs on your desk, in the order given: your own with their CI, then reviews asked of you. */
-export function DeskPrs({ state, agents, onFix, onSelectAgent, onOpenPr }: Props) {
+export function DeskPrs({ state, agents, autofix, onFix, onSelectAgent, onOpenPr }: Props) {
   const [fixing, setFixing] = useState<string | null>(null);
   const [errors, setErrors] = useState<Record<string, string>>({});
   if (!state) return null;
@@ -60,6 +62,8 @@ export function DeskPrs({ state, agents, onFix, onSelectAgent, onOpenPr }: Props
             {p.kind === 'ci-failed' && p.failingChecks.length > 0 && (
               <span className="meeting-room__note">Falla: {p.failingChecks.join(', ')}</span>
             )}
+            {autofix.some((a) => a.url === p.url) && <span className="meeting-room__note">Autofix</span>}
+            {agent && (agent.state === 'starting' || agent.state === 'working') && <span className="meeting-room__note">Arreglando…</span>}
             {agent ? (
               <button type="button" onClick={() => onSelectAgent(agent.id)}>
                 Ver agente

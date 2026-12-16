@@ -54,11 +54,11 @@ describe('ExecGhClient.deskPrs', () => {
     number: 5, url: 'https://github.com/o/r/pull/5', title: 'Mine', mergeStateStatus: 'BLOCKED', headRefName: 'feat/mine', isCrossRepository: false,
     repository: { nameWithOwner: 'o/r' }, author: { login: 'me' },
     commits: { nodes: [{ commit: { oid: 'abc', statusCheckRollup: state === null ? null : { state } } }] },
-    reviewDecision: null, mergeable: 'MERGEABLE', baseRefName: 'main',
+    reviewDecision: null, mergeable: 'MERGEABLE', baseRefName: 'main', baseRefOid: '',
     latestReviews: { nodes: [] }, reviewThreads: { nodes: [] }, reviewRequests: { nodes: [] },
     ...over,
   });
-  const noReview = { decision: null, reviews: [], unresolvedThreads: 0, conflicting: false, requests: [], baseRefName: 'main' };
+  const noReview = { decision: null, reviews: [], threads: [], conflicting: false, requests: [], baseRefName: 'main', baseOid: '' };
   const reviewPr = {
     number: 9, url: 'https://github.com/o/r/pull/9', title: 'Theirs', repository: { nameWithOwner: 'o/r' }, author: { login: 'ana' },
   };
@@ -112,12 +112,17 @@ describe('ExecGhClient.deskPrs', () => {
 
   it('maps the review data of your own PRs, and leaves it null on a PR awaiting your review', async () => {
     const { run, calls } = gh([mine({
-      reviewDecision: 'CHANGES_REQUESTED', mergeable: 'CONFLICTING', baseRefName: 'develop',
+      reviewDecision: 'CHANGES_REQUESTED', mergeable: 'CONFLICTING', baseRefName: 'develop', baseRefOid: 'b1',
       latestReviews: { nodes: [
         { id: 'R1', author: { __typename: 'Bot', login: 'copilot' }, state: 'COMMENTED', submittedAt: '2026-12-01T10:00:00Z' },
         { id: 'R2', author: { __typename: 'User', login: 'ana' }, state: 'CHANGES_REQUESTED', submittedAt: '2026-12-02T10:00:00Z' },
       ] },
-      reviewThreads: { nodes: [{ isResolved: true }, { isResolved: false }, { isResolved: false }] },
+      reviewThreads: { nodes: [
+        { id: 'T0', isResolved: true, comments: { nodes: [{ author: { login: 'ana' } }] } },
+        { id: 'T1', isResolved: false, comments: { nodes: [{ author: { login: 'ana' } }] } },
+        { id: 'T2', isResolved: false, comments: { nodes: [] } },
+        { id: 'T3', isResolved: true, comments: { nodes: [{ author: null }] } },
+      ] },
       reviewRequests: { nodes: [
         { requestedReviewer: { __typename: 'Team', slug: 'core', name: 'Core' } },
         { requestedReviewer: { __typename: 'User', login: 'bo', name: 'Bo' } },
@@ -131,11 +136,15 @@ describe('ExecGhClient.deskPrs', () => {
         { id: 'R2', login: 'ana', state: 'CHANGES_REQUESTED', at: '2026-12-02T10:00:00Z', bot: false },
         { id: 'R1', login: 'copilot', state: 'COMMENTED', at: '2026-12-01T10:00:00Z', bot: true },
       ],
-      unresolvedThreads: 2,
+      threads: [{ id: 'T1', author: 'ana' }, { id: 'T2', author: null }],
       conflicting: true,
       requests: [{ kind: 'team', slug: 'core', name: 'Core' }, { kind: 'user', login: 'bo', name: 'Bo' }],
       baseRefName: 'develop',
+      baseOid: 'b1',
     });
+    const query = calls[0]!.find((a) => a.startsWith('query='))!;
+    expect(query).toContain('reviewThreads(first: 100) { nodes { id isResolved');
+    expect(query).toContain('baseRefOid');
     expect(theirs?.review).toBeNull();
     expect(calls).toHaveLength(1);
   });

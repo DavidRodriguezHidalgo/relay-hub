@@ -3,7 +3,7 @@ import { access, mkdir, realpath, rm, stat, writeFile } from 'node:fs/promises';
 import { basename, isAbsolute, join, resolve } from 'node:path';
 import { existsSync, readFileSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
-import { parseChannel, type ApprovalDecision, type DeskPr, type ExternalSessions, type PrDeskState, type SessionState, type DeliveryMode, type MessageOrigin, type RunnerEvent, type RunState, type SessionSummary, type TranscriptEntry, type UpdateCheck, type ModelChoice, type AccountUsage, type SessionFailure, type NewSessionModel, type RelaySettings, type MeetingReminder, type MeetingsState, type ConnectionsState, type Agent, type AgentMessage, type AgentWait, type QueuedMessage, type IssuesState, type LiveEntry, type AskPreview, type AskRecipient, type AskResult, type PrReviewAlert } from '@relay/shared';
+import { parseChannel, type ApprovalDecision, type DeskPr, type ExternalSessions, type PrDeskState, type SessionState, type DeliveryMode, type MessageOrigin, type RunnerEvent, type RunState, type SessionSummary, type TranscriptEntry, type UpdateCheck, type ModelChoice, type AccountUsage, type SessionFailure, type NewSessionModel, type RelaySettings, type MeetingReminder, type MeetingsState, type ConnectionsState, type Agent, type AgentMessage, type AgentWait, type QueuedMessage, type IssuesState, type LiveEntry, type AskPreview, type AskRecipient, type AskResult, type PrReviewAlert, type AutofixEntry, type AutofixTrigger } from '@relay/shared';
 import { MeetingWatcher, type ReadCalendar } from './meetings/meeting-watcher';
 import { ApprovalQueue } from './approvals/approval-queue';
 import { classifyCleanupToolUse, DEFAULT_CLEANUP_DIR } from './approvals/cleanup-rules';
@@ -18,6 +18,7 @@ import { turnOutcome } from './agents/turn-outcome';
 import { JiraClient } from './jira/jira-client';
 import { ExecGhClient, type GhClient } from './pr/gh-client';
 import { PrDesk } from './pr/pr-desk';
+import { Autofix } from './pr/autofix';
 import { channelIds, loadCurated, loadYamlTeams, resolveTeams } from './slack/review-channels';
 import { sendAsk, askLabel } from './slack/slack-sender';
 import { createAgentSender } from './slack/agent-sender';
@@ -199,6 +200,7 @@ export class RelayEngine {
   private readonly idleTimers = new Map<string, NodeJS.Timeout>();
   private readonly listeners = new Set<(e: RunnerEvent) => void>();
   private readonly prDesk: PrDesk;
+  private readonly prAutofix: Autofix;
   private closing = false;
   private updates: UpdateSource | null = null;
   private external: ExternalSessions = {};
@@ -242,6 +244,22 @@ export class RelayEngine {
     this.commands = new CommandCatalog(agent.describe?.bind(agent));
     this.approvals.setAllowAll(store.getMeta(ALLOW_ALL_KEY) === 'true');
     this.prDesk = new PrDesk({ gh, store, intervalMs: prDeskPollMs });
+    this.prAutofix = new Autofix({
+      store,
+      viewPr: (r, n) => this.gh.viewPr(r, n),
+      agentOnPr: (r, n) => agentOnPr(this.desk.list(), r, n),
+      launch: async (r, n, t) => {
+        // a launch that fails once the agent exists resolves with it stuck
+        const agent = await this.launchPrAgent(r, n, t);
+        if (agent.state === 'stuck') throw new Error(agent.failure?.message ?? 'El agente no pudo arrancar');
+      },
+      message: (id, text) => this.deliverToAgent(id, text),
+    });
+    this.prDesk.on('state', (state) => {
+      const viewer = this.prDesk.viewerLogin();
+      // a failed poll carries the PRs of the last good one, from before the agent's latest pushes
+      if (viewer && !state.error) this.prAutofix.run(state.prs, viewer).catch((err: unknown) => console.error('Autofix run failed', err));
+    });
     approvals.setMaxListeners(0); // every runner listens for its own approvals; they unsubscribe on close
     approvals.on('pending', (approval) => this.publish({ type: 'approval', approval }));
     approvals.on('resolved', (approvalId, decision) =>
@@ -469,13 +487,14 @@ export class RelayEngine {
   }
 
   /**
-   * Starts an agent that fixes the CI of a PR, on its own branch off the PR's, in a local clone of the PR's repo.
+   * Starts an agent that fixes a PR, on its own branch off the PR's, in a local clone of the PR's repo.
+   * Without `triggers` it fixes the PR's failing checks.
    *
    * Rejects, creating nothing, when no clone of the PR's repo is found, the PR is from a fork, its branch
    * is gone from origin, or it already has an agent; later failures leave the agent `stuck`, as with
    * `launchAgent`.
    */
-  async launchPrAgent(repo: string, number: number): Promise<Agent> {
+  async launchPrAgent(repo: string, number: number, triggers?: AutofixTrigger[]): Promise<Agent> {
     const [pr, root] = await Promise.all([this.gh.viewPr(repo, number), this.cloneOf(repo)]);
     if (pr.isCrossRepository) throw new Error('Este PR viene de un fork; el agente no puede empujar a su rama');
     if (!(await this.worktrees.branchOnOrigin(root, pr.headRefName))) {
@@ -488,7 +507,7 @@ export class RelayEngine {
       branch: agentBranch(`pr-${number}`, created.id), pr: { repo, number, url: pr.url },
     });
     const failingChecks = this.prDesk.state().prs.find((p) => p.repo === repo && p.number === number)?.failingChecks ?? [];
-    const prompt = prFixPrompt({ repo, number, title: pr.title, headRefName: pr.headRefName, failingChecks });
+    const prompt = prFixPrompt({ repo, number, title: pr.title, headRefName: pr.headRefName }, triggers ?? [{ kind: 'ci', checks: failingChecks }]);
     return this.startAgent(agent, async () => prompt, () => this.agentWorktree(root, agent.branch, pr.headRefName));
   }
 
@@ -617,6 +636,19 @@ export class RelayEngine {
    * permission, gets it queued behind its turn; any other agent gets it now and goes back to work.
    */
   async messageAgent(agentId: string, text: string): Promise<AgentMessage> {
+    const message = await this.deliverToAgent(agentId, text);
+    this.userSpokeTo(agentId);
+    return message;
+  }
+
+  /** Resets the autofix brake on the PR of the agent the user just spoke to. */
+  private userSpokeTo(agentId: string): void {
+    const pr = this.desk.list().find((a) => a.id === agentId)?.pr;
+    if (pr) this.prAutofix.userSpoke(pr.repo, pr.number).catch((err: unknown) => console.error('Autofix reset failed', err));
+  }
+
+  /** messageAgent without resetting the autofix brake, for the messages autofix itself sends. */
+  private async deliverToAgent(agentId: string, text: string): Promise<AgentMessage> {
     const agent = this.agentOrThrow(agentId);
     if (agent.state === 'retired') throw new Error(AGENT_RETIRED_ERROR);
     if (!agent.sessionId) throw new Error(AGENT_NO_SESSION_ERROR);
@@ -666,6 +698,7 @@ export class RelayEngine {
     if (!AGENT_RESUME_STATES.includes(agent.state)) throw new Error('Solo se retoma un agente interrumpido o atascado');
     if (this.desk.waits().some((w) => w.agentId === agentId)) throw new Error('Contesta primero lo que el agente tiene pendiente');
     await this.sendToAgent(agent, AGENT_RESUME_TEXT[agent.state]!);
+    this.userSpokeTo(agentId);
   }
 
   /**
@@ -679,6 +712,7 @@ export class RelayEngine {
     const wait = this.desk.waits().find((w) => agentWaitId(w) === waitId);
     if (!wait) throw new Error('Esa espera ya no está');
     if (this.agentOrThrow(wait.agentId).state === 'retired') throw new Error(AGENT_RETIRED_ERROR);
+    this.userSpokeTo(wait.agentId);
     let text: string;
     if (wait.kind === 'question' && answer.kind === 'question') {
       if (this.questions.pending().some((q) => q.id === waitId)) return this.questions.answer(waitId, answer.answers);
@@ -908,6 +942,23 @@ export class RelayEngine {
     const sent = results.filter((r) => r.sent).map((r) => r.to);
     if (sent.length) this.store.setMeta(askKey(pr.url), JSON.stringify({ at: this.now().toISOString(), to: sent }));
     return results;
+  }
+
+  /** The PRs with autofix on. */
+  autofix(): AutofixEntry[] {
+    return this.prAutofix.entries();
+  }
+
+  /** Switches autofix on or off for a PR on the desk; rejects when the PR is no longer there. */
+  async setAutofix(url: string, on: boolean): Promise<void> {
+    const pr = this.prDesk.state().prs.find((p) => p.url === url);
+    if (!pr) throw new Error('Ese PR ya no está en tu mesa');
+    await this.prAutofix.set(pr, on, this.prDesk.viewerLogin() ?? '');
+  }
+
+  onAutofix(listener: (entries: AutofixEntry[]) => void): () => void {
+    this.prAutofix.on('changed', listener);
+    return () => this.prAutofix.off('changed', listener);
   }
 
   onPrs(listener: (s: PrDeskState) => void): () => void {

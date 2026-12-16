@@ -78,6 +78,7 @@ function props(over: Partial<Props> = {}): Props {
     hidden: false,
     meetings: null,
     prs: { prs: [red], error: null, checkedAt: null },
+    autofix: [],
     approvals: [approval],
     sessions: [session],
     onDecide: vi.fn(),
@@ -170,6 +171,15 @@ describe('Office', () => {
     expect(given.onSelectAgent).toHaveBeenCalledWith('a1');
     await userEvent.click(screen.getByRole('button', { name: 'Alpha' }));
     expect(given.onSelectSession).toHaveBeenCalledWith('s1');
+  });
+
+  it('marks the PRs with autofix on and a working agent in the PRs panel', async () => {
+    const working = agentFixture({ id: 'a9', key: 'DEMO-9', state: 'working', pr: { repo: red.repo, number: red.number, url: red.url } });
+    await renderDesk({ agents: [working], autofix: [{ url: red.url, repo: red.repo, number: red.number, error: null, streak: 0 }] });
+    await userEvent.click(screen.getByRole('button', { name: /^PRs: / }));
+    const panel = screen.getByRole('complementary', { name: 'PRs' });
+    expect(within(panel).getByText('Autofix')).toBeInTheDocument();
+    expect(within(panel).getByText('Arreglando…')).toBeInTheDocument();
   });
 
   it('shows the PRs, and a second panel replaces the first', async () => {

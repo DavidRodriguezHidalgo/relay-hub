@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { agentBranch, agentPrompt, briefPrompt, cleanupPrompt, prFixPrompt } from '../../src/agents/agent-prompt';
+import { agentBranch, agentPrompt, autofixMessage, briefPrompt, cleanupPrompt, prFixPrompt } from '../../src/agents/agent-prompt';
 import { knownCleanupForm } from '../../src/approvals/cleanup-rules';
 
 const issue = { key: 'FCT-12', summary: 'Arreglar el PO', status: 'To Do', url: 'u', description: 'El PO falla al guardar.' };
@@ -20,21 +20,22 @@ describe('agentPrompt', () => {
 
 describe('cerrar_turno', () => {
   it('separates AskUserQuestion from the cerrar_turno question in every prompt that has both', () => {
-    const pr = { repo: 'org/repo', number: 7, title: 'T', headRefName: 'b', failingChecks: [] };
-    for (const p of [agentPrompt(issue, null), prFixPrompt(pr), briefPrompt('x'), cleanupPrompt([])]) {
+    const pr = { repo: 'org/repo', number: 7, title: 'T', headRefName: 'b' };
+    for (const p of [agentPrompt(issue, null), prFixPrompt(pr, [{ kind: 'ci', checks: [] }]), briefPrompt('x'), cleanupPrompt([])]) {
       expect(p).toContain('AskUserQuestion');
       expect(p).toContain('Nunca preguntes lo mismo con las dos');
     }
   });
 
   it('every agent prompt asks to close the turn with it', () => {
-    const pr = { repo: 'org/repo', number: 7, title: 'T', headRefName: 'b', failingChecks: [] };
-    for (const p of [agentPrompt(issue, null), prFixPrompt(pr), briefPrompt('x'), cleanupPrompt([])]) expect(p).toContain('cerrar_turno');
+    const pr = { repo: 'org/repo', number: 7, title: 'T', headRefName: 'b' };
+    for (const p of [agentPrompt(issue, null), prFixPrompt(pr, [{ kind: 'ci', checks: [] }]), briefPrompt('x'), cleanupPrompt([])]) expect(p).toContain('cerrar_turno');
   });
 });
 
 describe('prFixPrompt', () => {
-  const p = prFixPrompt({ repo: 'org/repo', number: 7, title: 'Export CSV', headRefName: 'feat/x', failingChecks: ['lint', 'test (node 20)'] });
+  const pr = { repo: 'org/repo', number: 7, title: 'Export CSV', headRefName: 'feat/x' };
+  const p = prFixPrompt(pr, [{ kind: 'ci', checks: ['lint', 'test (node 20)'] }]);
 
   it('gives the PR, its branch and its failing checks', () => {
     for (const s of ['org/repo#7', 'Export CSV', 'feat/x', 'lint', 'test (node 20)']) expect(p).toContain(s);
@@ -45,6 +46,52 @@ describe('prFixPrompt', () => {
       expect(p).toContain(s);
     }
     expect(p).toMatch(/[Nn]unca[^\n]*--force/);
+  });
+
+  it('keeps the CI wording it had before autofix, line for line', () => {
+    expect(p).toContain([
+      'Arregla el CI del PR org/repo#7: Export CSV',
+      'Rama del PR: feat/x. Trabajas en una rama local propia que parte de origin/feat/x.',
+      '',
+      'Checks que fallan: lint, test (node 20).',
+      '',
+      'Encuentra el fallo real: los checks agregadores no dicen nada, lee los checks con `gh pr checks` y los logs',
+      'del run con `gh run view --log-failed`.',
+      '',
+      'Arréglalo, haz commit y empuja con `git push origin HEAD:feat/x`.',
+      'Nunca uses `git push --force` ni reescribas commits que ya están empujados. Si la rama remota avanzó, haz',
+      '`git pull --rebase` de tus propios commits aún sin empujar, o pregúntame.',
+      'Después espera al CI del nuevo commit con `gh pr checks --watch` y, si sigue rojo, vuelve a empezar.',
+      '',
+      'Como mucho 3 rondas de arreglo y push. Si tras la tercera sigue rojo, o si ves que el fallo no está en el código',
+      '(test inestable, runner que no arranca, check que pide una aprobación, permisos), para y pregúntame con la',
+      'herramienta de preguntas (AskUserQuestion).',
+      'No escribas nada en GitHub aparte de tus pushes: ni comentarios, ni reviews, ni cambios de estado del PR, ni',
+      're-lanzar runs.',
+      '',
+      'Cuando todos los checks del último commit estén verdes, termina con un resumen de qué fallaba y qué cambiaste.',
+    ].join('\n'));
+  });
+
+  it('on review comments and threads, fetches them with gh and never answers or resolves on GitHub', () => {
+    for (const t of [{ kind: 'review', login: 'ana' }, { kind: 'thread', id: 'T1' }] as const) {
+      const q = prFixPrompt(pr, [t]);
+      for (const s of ['gh', 'Nunca respondas en GitHub', 'no resuelvas hilos', 'git push origin HEAD:feat/x']) expect(q).toContain(s);
+    }
+  });
+
+  it('on a conflict, merges the base branch and never force-pushes', () => {
+    const q = prFixPrompt(pr, [{ kind: 'conflict', base: 'main' }]);
+    for (const s of ['origin/main', 'Nunca uses `git push --force`']) expect(q).toContain(s);
+  });
+});
+
+describe('autofixMessage', () => {
+  const m = autofixMessage({ repo: 'org/repo', number: 7, headRefName: 'feat/x' }, [{ kind: 'ci', checks: ['lint'] }, { kind: 'thread', id: 'T1' }]);
+
+  it('names the PR, updates the branch from origin first, and gives the rules and the cap of this message', () => {
+    expect(m.startsWith('Hay novedades en el PR org/repo#7')).toBe(true);
+    for (const s of ['`git fetch origin`', '`git pull --rebase origin feat/x`', 'lint', 'Nunca respondas en GitHub', '3 rondas', 'AskUserQuestion']) expect(m).toContain(s);
   });
 });
 

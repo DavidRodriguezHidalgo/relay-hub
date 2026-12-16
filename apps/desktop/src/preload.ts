@@ -1,5 +1,5 @@
 import { contextBridge, ipcRenderer } from 'electron';
-import { IPC, type Agent, type DiskSpace, type AgentMessage, type AgentWait, type MeetingsState, type PrDeskState, type RelayApi, type RunnerEvent, type SessionSummary } from '@relay/shared';
+import { IPC, type Agent, type AutofixEntry, type DiskSpace, type AgentMessage, type AgentWait, type MeetingsState, type PrDeskState, type RelayApi, type RunnerEvent, type SessionSummary } from '@relay/shared';
 
 function subscribe<T>(channel: string, listener: (payload: T) => void): () => void {
   const handler = (_e: unknown, payload: T) => listener(payload);
@@ -35,6 +35,9 @@ const api: RelayApi = {
   refreshPrs: () => ipcRenderer.invoke(IPC.refreshPrs),
   connections: () => ipcRenderer.invoke(IPC.connections),
   onPrsChanged: (listener) => subscribe<PrDeskState>(IPC.prsChanged, listener),
+  getAutofix: () => ipcRenderer.invoke(IPC.getAutofix),
+  setAutofix: (url, on) => ipcRenderer.invoke(IPC.setAutofix, url, on),
+  onAutofixChanged: (listener) => subscribe<AutofixEntry[]>(IPC.autofixChanged, listener),
   setMeetingLeadMinutes: (minutes) => ipcRenderer.invoke(IPC.setMeetingLeadMinutes, minutes),
   issues: () => ipcRenderer.invoke(IPC.issues),
   agents: () => ipcRenderer.invoke(IPC.agents),

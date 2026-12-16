@@ -5,7 +5,7 @@ import type { AccountUsage } from './usage';
 import type { CheckoutPlan, CheckoutResult, UpdateCheck, UpdateMode } from './updates';
 import type { MeetingsState } from './meetings';
 import type { ConnectionsState } from './connections';
-import type { AskPreview, AskRecipient, AskResult, PrDeskState } from './prs';
+import type { AskPreview, AskRecipient, AskResult, AutofixEntry, PrDeskState } from './prs';
 import type { Agent, AgentMessage, AgentWait } from './agents';
 import type { TranscriptEntry } from './transcript';
 import type { IssuesState } from './jira';
@@ -74,6 +74,9 @@ export const IPC = {
   askReviewPreview: 'relay:askReviewPreview',
   askReviewSend: 'relay:askReviewSend',
   setReviewChannelsPath: 'relay:setReviewChannelsPath',
+  getAutofix: 'relay:getAutofix',
+  setAutofix: 'relay:setAutofix',
+  autofixChanged: 'relay:autofixChanged',
 } as const;
 
 /**
@@ -102,6 +105,7 @@ export const PUSH_CHANNELS: readonly string[] = [
   IPC.runnerEvent,
   IPC.meetingsChanged,
   IPC.prsChanged,
+  IPC.autofixChanged,
   IPC.agentsChanged,
   IPC.focusAgent,
   IPC.focusPr,
@@ -152,6 +156,11 @@ export interface RelayApi {
   /** Whether the calendar, gh and acli work; runs gh and acli each time it is asked. */
   connections(): Promise<ConnectionsState>;
   onPrsChanged(listener: (state: PrDeskState) => void): () => void;
+  /** The PRs with autofix on. */
+  getAutofix(): Promise<AutofixEntry[]>;
+  /** Rejects when the PR is no longer on the desk. */
+  setAutofix(url: string, on: boolean): Promise<void>;
+  onAutofixChanged(listener: (entries: AutofixEntry[]) => void): () => void;
   /** Whole minutes from 1 to 30; anything else is refused. */
   setMeetingLeadMinutes(minutes: number): Promise<void>;
   /** The user's open Jira issues; a failure comes back in `error`. */

@@ -7,8 +7,8 @@ const own: DeskPr = {
   kind: 'ci-failed', repo: 'demo/relay', number: 7, url: 'https://github.com/demo/relay/pull/7', title: 'DEMO-12 Ask for my review',
   author: 'demo', headOid: 'demo0001', failingChecks: ['CI / test'], headRefName: 'demo-12-login', crossRepository: false,
   review: {
-    decision: 'REVIEW_REQUIRED', reviews: [{ id: 'R1', login: 'ana', state: 'COMMENTED', at: now, bot: false }], unresolvedThreads: 2, conflicting: false,
-    requests: [{ kind: 'team', slug: 'team-x', name: 'Team X' }], baseRefName: 'main',
+    decision: 'REVIEW_REQUIRED', reviews: [{ id: 'R1', login: 'ana', state: 'COMMENTED', at: now, bot: false }], threads: [{ id: 'T0', author: 'ana' }, { id: 'T1', author: 'ana' }], conflicting: false,
+    requests: [{ kind: 'team', slug: 'team-x', name: 'Team X' }], baseRefName: 'main', baseOid: 'b1',
   },
 };
 const theirs: DeskPr = { ...own, kind: 'review-requested', number: 9, url: 'https://github.com/demo/relay/pull/9', title: 'Add export', author: 'ana', headRefName: '', headOid: '', failingChecks: [], review: null };
@@ -57,7 +57,7 @@ test('a PR of yours opens its view from «Tu mesa», and «Pedir review» sends 
   await page.getByRole('button', { name: /demo\/relay#7 DEMO-12 Ask for my review/ }).click();
   const view = page.getByRole('region', { name: 'PR demo/relay#7' });
   await expect(view.getByText('demo-12-login → main')).toBeVisible();
-  await expect(view.getByText('CI rojo')).toBeVisible();
+  await expect(view.getByText(/^CI rojo/)).toBeVisible();
   await expect(view.getByText('Pendiente de review')).toBeVisible();
   await expect(view.getByText('2 hilos sin resolver')).toBeVisible();
   await expect(view.getByText('Sin conflictos')).toBeVisible();

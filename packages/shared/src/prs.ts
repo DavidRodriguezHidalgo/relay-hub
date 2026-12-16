@@ -8,17 +8,25 @@ export interface PrReviewer {
 
 export type PrRequest = { kind: 'team'; slug: string; name: string } | { kind: 'user'; login: string; name: string };
 
+/** An unresolved review thread; `author` is the login of its first comment. */
+export interface PrThread {
+  id: string;
+  author: string | null;
+}
+
 /** Where one of the user's own PRs stands in review. */
 export interface PrReview {
   decision: 'APPROVED' | 'CHANGES_REQUESTED' | 'REVIEW_REQUIRED' | null;
   /** Latest review per reviewer, newest first. */
   reviews: PrReviewer[];
-  unresolvedThreads: number;
+  /** Unresolved review threads. */
+  threads: PrThread[];
   /** mergeable: CONFLICTING is true, MERGEABLE false, null while GitHub has not computed it (UNKNOWN). */
   conflicting: boolean | null;
   /** Open review requests, bots excluded. */
   requests: PrRequest[];
   baseRefName: string;
+  baseOid: string;
 }
 
 /** A PR on the virtual office desk: one of the user's own with its CI state, or one awaiting the user's review. */
@@ -77,4 +85,21 @@ const CHANNEL_NAME = /^[a-z0-9][a-z0-9._-]{0,79}$/;
 export function parseChannel(text: string): string | null {
   const name = text.trim().replace(/^#/, '').toLowerCase();
   return CHANNEL_NAME.test(name) ? name : null;
+}
+
+/** A problem autofix hands to a PR's fix agent: red CI, a changes-requested review, an unresolved thread, or a conflict with the base branch `base`. */
+export type AutofixTrigger =
+  | { kind: 'ci'; checks: string[] }
+  | { kind: 'review'; login: string }
+  | { kind: 'thread'; id: string }
+  | { kind: 'conflict'; base: string };
+
+/** A PR with autofix on; `error` is why its last launch or message failed, or why it is paused. */
+export interface AutofixEntry {
+  url: string;
+  repo: string;
+  number: number;
+  error: string | null;
+  /** Launches and messages in a row since the user last spoke to the PR's agent or switched autofix on. */
+  streak: number;
 }

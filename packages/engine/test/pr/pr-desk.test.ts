@@ -16,7 +16,7 @@ const review = (over: Partial<DeskPr> = {}): DeskPr => ({
 const rv = (id: string, login: string, state: PrReviewer['state'] = 'APPROVED', bot = false): PrReviewer => ({ id, login, state, at: '2026-12-09T09:00:00Z', bot });
 const own = (reviews: PrReviewer[]): DeskPr => ({
   ...red({ kind: 'ci-passing', failingChecks: [] }),
-  review: { decision: null, reviews, unresolvedThreads: 0, conflicting: false, requests: [], baseRefName: 'main' },
+  review: { decision: null, reviews, threads: [], conflicting: false, requests: [], baseRefName: 'main', baseOid: '' },
 });
 
 class FakeGh implements GhClient {

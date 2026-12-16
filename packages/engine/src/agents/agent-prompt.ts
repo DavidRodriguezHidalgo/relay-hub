@@ -1,4 +1,4 @@
-import type { JiraIssueDetail } from '@relay/shared';
+import type { AutofixTrigger, JiraIssueDetail } from '@relay/shared';
 
 /** Asked of every agent: the UI draws the reply box from this call. */
 const CLOSE_TURN =
@@ -25,32 +25,84 @@ export function agentPrompt(issue: JiraIssueDetail, note: string | null): string
   ].join('\n');
 }
 
-/** The first message of an agent that fixes a PR's CI: the PR, its failing checks, and the limits. */
-export function prFixPrompt(pr: { repo: string; number: number; title: string; headRefName: string; failingChecks: string[] }): string {
+/** The PR as the fix prompts name it. */
+type FixPr = { repo: string; number: number; headRefName: string };
+
+/** What to do about each kind of trigger, how to push, and the cap of 3 rounds. */
+function fixRules(pr: FixPr, triggers: AutofixTrigger[]): string[] {
+  const ci = triggers.find((t) => t.kind === 'ci');
+  const reviewers = triggers.flatMap((t) => (t.kind === 'review' ? [t.login] : []));
+  const threads = triggers.flatMap((t) => (t.kind === 'thread' ? [t.id] : []));
+  const conflict = triggers.find((t) => t.kind === 'conflict');
   return [
-    `Arregla el CI del PR ${pr.repo}#${pr.number}: ${pr.title}`,
-    `Rama del PR: ${pr.headRefName}. Trabajas en una rama local propia que parte de origin/${pr.headRefName}.`,
-    '',
-    pr.failingChecks.length > 0
-      ? `Checks que fallan: ${pr.failingChecks.join(', ')}.`
-      : 'La mesa no sabe qué checks fallan; míralo tú.',
-    '',
-    'Encuentra el fallo real: los checks agregadores no dicen nada, lee los checks con `gh pr checks` y los logs',
-    'del run con `gh run view --log-failed`.',
-    '',
-    `Arréglalo, haz commit y empuja con \`git push origin HEAD:${pr.headRefName}\`.`,
+    ...(ci
+      ? [
+          ci.checks.length > 0 ? `Checks que fallan: ${ci.checks.join(', ')}.` : 'La mesa no sabe qué checks fallan; míralo tú.',
+          '',
+          'Encuentra el fallo real: los checks agregadores no dicen nada, lee los checks con `gh pr checks` y los logs',
+          'del run con `gh run view --log-failed`.',
+          '',
+        ]
+      : []),
+    ...(reviewers.length > 0 || threads.length > 0
+      ? [
+          ...(reviewers.length > 0 ? [`Piden cambios en su review: ${reviewers.join(', ')}.`] : []),
+          ...(threads.length > 0 ? [`Hilos de review sin resolver: ${threads.join(', ')}.`] : []),
+          `Lee los comentarios con \`gh\` (\`gh pr view ${pr.number} --repo ${pr.repo} --comments\` y los hilos con \`gh api graphql\`),`,
+          'cambia el código y empuja. Nunca respondas en GitHub: no comentes y no resuelvas hilos.',
+          'Termina con un resumen, comentario por comentario, de qué cambiaste o por qué no cambiaste nada.',
+          '',
+        ]
+      : []),
+    ...(conflict
+      ? [
+          `El PR tiene conflictos con ${conflict.base}. Haz \`git fetch\` y fusiona origin/${conflict.base} en tu rama con`,
+          `\`git merge origin/${conflict.base}\`, resuelve los conflictos y haz commit.`,
+          '',
+        ]
+      : []),
+    `${ci ? 'Arréglalo, haz' : 'Haz'} commit y empuja con \`git push origin HEAD:${pr.headRefName}\`.`,
     'Nunca uses `git push --force` ni reescribas commits que ya están empujados. Si la rama remota avanzó, haz',
     '`git pull --rebase` de tus propios commits aún sin empujar, o pregúntame.',
-    'Después espera al CI del nuevo commit con `gh pr checks --watch` y, si sigue rojo, vuelve a empezar.',
+    ...(ci ? ['Después espera al CI del nuevo commit con `gh pr checks --watch` y, si sigue rojo, vuelve a empezar.'] : []),
     '',
-    'Como mucho 3 rondas de arreglo y push. Si tras la tercera sigue rojo, o si ves que el fallo no está en el código',
-    '(test inestable, runner que no arranca, check que pide una aprobación, permisos), para y pregúntame con la',
-    'herramienta de preguntas (AskUserQuestion).',
+    ...(ci
+      ? [
+          'Como mucho 3 rondas de arreglo y push. Si tras la tercera sigue rojo, o si ves que el fallo no está en el código',
+          '(test inestable, runner que no arranca, check que pide una aprobación, permisos), para y pregúntame con la',
+          'herramienta de preguntas (AskUserQuestion).',
+        ]
+      : [
+          'Como mucho 3 rondas de arreglo y push. Si tras la tercera sigue sin estar arreglado, para y pregúntame con la',
+          'herramienta de preguntas (AskUserQuestion).',
+        ]),
     'No escribas nada en GitHub aparte de tus pushes: ni comentarios, ni reviews, ni cambios de estado del PR, ni',
     're-lanzar runs.',
+    ...(ci ? ['', 'Cuando todos los checks del último commit estén verdes, termina con un resumen de qué fallaba y qué cambiaste.'] : []),
+  ];
+}
+
+/** The first message of an agent that fixes a PR: the PR, what to fix in it, and the limits. */
+export function prFixPrompt(pr: FixPr & { title: string }, triggers: AutofixTrigger[]): string {
+  const onlyCi = triggers.every((t) => t.kind === 'ci');
+  return [
+    `Arregla ${onlyCi ? 'el CI del' : 'el'} PR ${pr.repo}#${pr.number}: ${pr.title}`,
+    `Rama del PR: ${pr.headRefName}. Trabajas en una rama local propia que parte de origin/${pr.headRefName}.`,
     '',
-    'Cuando todos los checks del último commit estén verdes, termina con un resumen de qué fallaba y qué cambiaste.',
+    ...fixRules(pr, triggers),
     CLOSE_TURN,
+  ].join('\n');
+}
+
+/** What autofix sends the agent a PR already has when the PR gets new triggers; the cap of 3 rounds counts from this message. */
+export function autofixMessage(pr: FixPr, triggers: AutofixTrigger[]): string {
+  return [
+    `Hay novedades en el PR ${pr.repo}#${pr.number} que tienes que arreglar.`,
+    `Antes de nada, pon al día tu rama desde origin/${pr.headRefName}: \`git fetch origin\` y después`,
+    `\`git pull --rebase origin ${pr.headRefName}\`, que deja tus propios commits aún sin empujar encima.`,
+    '',
+    ...fixRules(pr, triggers),
+    'Las 3 rondas cuentan desde este mensaje.',
   ].join('\n');
 }
 

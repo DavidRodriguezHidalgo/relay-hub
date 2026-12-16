@@ -30,6 +30,7 @@ function renderFloor(over: Partial<Parameters<typeof Floor>[0]> = {}) {
     <Floor
       meetings={null}
       prs={null}
+      autofix={[]}
       approvals={[]}
       sessions={[session]}
       onDecide={vi.fn()}
@@ -192,6 +193,7 @@ describe('Floor', () => {
       <Floor
         meetings={null}
         prs={null}
+        autofix={[]}
         approvals={[]}
         sessions={[session]}
         onDecide={vi.fn()}
