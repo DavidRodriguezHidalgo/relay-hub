@@ -310,6 +310,25 @@ describe('SdkAgentClient', () => {
     expect(closed).toBe(true);
   });
 
+  it.each([
+    [true, ['relay']],
+    [false, []],
+    [undefined, []],
+  ])('with replyBox %s the run gets the servers %j', (replyBox, servers) => {
+    let seen: Parameters<SdkQueryFn>[0] | null = null;
+    const fakeQuery = ((params: Parameters<SdkQueryFn>[0]) => {
+      seen = params;
+      async function* gen() {}
+      const g = gen() as FakeGen;
+      g.interrupt = async () => undefined;
+      return g;
+    }) as unknown as SdkQueryFn;
+    new SdkAgentClient(fakeQuery).start({
+      sessionId: null, cwd: '/r', input: new AsyncQueue(), canUseTool: async () => ({ behavior: 'allow' }), replyBox,
+    });
+    expect(Object.keys(seen!.options?.mcpServers ?? {})).toEqual(servers);
+  });
+
   it('starts a run on a chosen model and can switch a live one', async () => {
     let seen: Parameters<SdkQueryFn>[0] | null = null;
     const switched: (string | undefined)[] = [];

@@ -4,6 +4,12 @@ import type { TranscriptEntry } from './transcript';
 /** The file extensions of the images a message can carry, in lower case with the dot. */
 export const ATTACHMENT_EXTENSIONS: readonly string[] = ['.png', '.jpg', '.jpeg', '.gif', '.webp'];
 
+/** The most an image can weigh: Claude rejects larger ones. */
+export const MAX_ATTACHMENT_BYTES = 5 * 1024 * 1024;
+
+/** Why an image over `MAX_ATTACHMENT_BYTES` is refused. */
+export const attachmentTooLarge = (name: string): string => `La imagen pesa más de ${MAX_ATTACHMENT_BYTES / 1024 / 1024} MB: ${name}`;
+
 /** The lower-case extension, with its dot, of an attachable image name; null when the name has no base or is not an image. */
 export function attachmentExtension(name: string): string | null {
   const dot = name.lastIndexOf('.');

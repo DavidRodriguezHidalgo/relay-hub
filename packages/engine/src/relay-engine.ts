@@ -34,7 +34,7 @@ import { accountUsageFrom } from './usage/account-usage';
 import { describeFailure } from './failures/classify';
 import { claudeDefaultModel, claudeSettingsPath } from './models/default-model';
 import { newSessionModel as resolveNewSessionModel } from './models/new-session-model';
-import { agentOnPr, attachmentExtension, modelInEffect } from '@relay/shared';
+import { MAX_ATTACHMENT_BYTES, agentOnPr, attachmentExtension, attachmentTooLarge, modelInEffect } from '@relay/shared';
 
 /** A transcript written more recently than this is assumed to have another writer. */
 const BUSY_WINDOW_MS = 15_000;
@@ -104,7 +104,8 @@ const DEFAULT_ATTACHMENTS_DIR = join(tmpdir(), 'relay-attachments');
 export { DEFAULT_CLEANUP_DIR };
 
 /** Something about an agent worth telling the user. */
-export type AgentEvent = { kind: 'needs-you' | 'done' | 'stuck'; agent: Agent };
+/** `question` is what the agent's closing `cerrar_turno` asked, when it asked one. */
+export type AgentEvent = { kind: 'needs-you' | 'done' | 'stuck'; agent: Agent; question: string | null };
 /**
  * Refuses to start where there is nothing to work in.
  *
@@ -604,6 +605,7 @@ export class RelayEngine {
   async saveAttachment(name: string, bytes: Uint8Array): Promise<string> {
     const ext = attachmentExtension(name);
     if (ext === null) throw new Error(`Solo se pueden adjuntar imágenes png, jpg, jpeg, gif o webp: ${name}`);
+    if (bytes.byteLength > MAX_ATTACHMENT_BYTES) throw new Error(attachmentTooLarge(name));
     await mkdir(this.attachmentsDir, { recursive: true });
     const path = join(this.attachmentsDir, `${randomUUID()}${ext}`);
     await writeFile(path, bytes);
@@ -769,8 +771,8 @@ export class RelayEngine {
     }
   }
 
-  private emitAgentEvent(kind: AgentEvent['kind'], agent: Agent): Agent {
-    for (const l of this.agentEventListeners) l({ kind, agent });
+  private emitAgentEvent(kind: AgentEvent['kind'], agent: Agent, question: string | null = null): Agent {
+    for (const l of this.agentEventListeners) l({ kind, agent, question });
     return agent;
   }
 
@@ -813,7 +815,7 @@ export class RelayEngine {
     const next = this.desk.update(agent.id, {
       state, summary: end.lastText, pr: pr && { repo: pr.repo, number: pr.number, url: pr.url }, failure: null,
     });
-    this.emitAgentEvent(state, next);
+    this.emitAgentEvent(state, next, end.question);
   }
 
   /** Done agents, and those that need you, whose PR has merged leave the floor as merged. */
