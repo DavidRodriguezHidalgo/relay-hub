@@ -25,6 +25,12 @@ export interface ResolvedTeam {
 
 const PLACEHOLDER_CHANNEL = /^channel-name-here$/i;
 
+/** A channel name without its '#'; null for none or a placeholder. */
+const cleanChannel = (channel: string | null | undefined): string | null => {
+  const name = channel?.replace(/^#/, '');
+  return name && !PLACEHOLDER_CHANNEL.test(name) ? name : null;
+};
+
 /** The top-level `name:`, `github-slug:` and `slack_channel_communications:` of a team YAML. */
 export function teamOfYaml(text: string): YamlTeam {
   const top = (key: string): string | null =>
@@ -58,7 +64,7 @@ export async function loadYamlTeams(dir: string): Promise<YamlTeam[]> {
 
 /** Slack channel name → Slack id, for the curated channels that have one. */
 export function channelIds(curated: Curated): Map<string, string> {
-  return new Map(Object.values(curated).flatMap((c) => (c?.channel && c.id ? [[c.channel, c.id] as const] : [])));
+  return new Map(Object.values(curated).flatMap((c) => (cleanChannel(c?.channel) && c?.id ? [[cleanChannel(c.channel)!, c.id] as const] : [])));
 }
 
 /**
@@ -72,9 +78,8 @@ export function resolveTeams(requests: PrRequest[], yamlTeams: YamlTeam[], curat
     if (r.kind !== 'team') return [];
     const slug = r.slug.toLowerCase();
     const short = slug.split('/').pop() ?? slug;
-    if (Object.hasOwn(curated, short)) return [{ name: r.name, slug: r.slug, channel: curated[short]?.channel || null }];
+    if (Object.hasOwn(curated, short)) return [{ name: r.name, slug: r.slug, channel: cleanChannel(curated[short]?.channel) }];
     const team = bySlug.get(short) ?? bySlug.get(slug) ?? byName.get(r.name.toLowerCase());
-    const channel = team?.channel?.replace(/^#/, '');
-    return [{ name: r.name, slug: r.slug, channel: channel && !PLACEHOLDER_CHANNEL.test(channel) ? channel : null }];
+    return [{ name: r.name, slug: r.slug, channel: cleanChannel(team?.channel) }];
   });
 }

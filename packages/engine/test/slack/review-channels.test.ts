@@ -39,6 +39,15 @@ describe('resolveTeams', () => {
     expect(t?.channel).toBeNull();
   });
 
+  it('strips # and drops a placeholder from curated channels too', () => {
+    const out = resolveTeams([team('o/a'), team('o/b'), team('o/c')], [], {
+      a: { channel: '#team-a' },
+      b: { channel: 'Channel-Name-Here' },
+      c: { channel: '#channel-name-here' },
+    });
+    expect(out.map((t) => t.channel)).toEqual(['team-a', null, null]);
+  });
+
   it('ignores user requests', () => {
     expect(resolveTeams([{ kind: 'user', login: 'ana', name: 'Ana' }], yaml, {})).toEqual([]);
   });
@@ -55,6 +64,10 @@ describe('channelIds', () => {
   it('maps each curated channel that has an id', () => {
     const ids = channelIds({ a: { channel: 'chan-a', id: 'C1' }, b: { channel: 'chan-b' }, c: { channel: null, id: 'C3' }, d: null });
     expect([...ids]).toEqual([['chan-a', 'C1']]);
+  });
+
+  it('keys a curated channel written with # by its bare name', () => {
+    expect([...channelIds({ a: { channel: '#chan-a', id: 'C1' }, b: { channel: 'channel-name-here', id: 'C2' } })]).toEqual([['chan-a', 'C1']]);
   });
 });
 
