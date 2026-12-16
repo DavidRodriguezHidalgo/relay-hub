@@ -61,14 +61,21 @@ function fixRules(pr: FixPr, triggers: AutofixTrigger[]): string[] {
           '',
         ]
       : []),
-    `Haz commit y empuja con \`git push origin HEAD:${pr.headRefName}\`.`,
+    `${ci ? 'Arréglalo, haz' : 'Haz'} commit y empuja con \`git push origin HEAD:${pr.headRefName}\`.`,
     'Nunca uses `git push --force` ni reescribas commits que ya están empujados. Si la rama remota avanzó, haz',
     '`git pull --rebase` de tus propios commits aún sin empujar, o pregúntame.',
     ...(ci ? ['Después espera al CI del nuevo commit con `gh pr checks --watch` y, si sigue rojo, vuelve a empezar.'] : []),
     '',
-    'Como mucho 3 rondas de arreglo y push. Si tras la tercera sigue sin estar arreglado, o si ves que el fallo no está en el',
-    'código (test inestable, runner que no arranca, check que pide una aprobación, permisos), para y pregúntame con la',
-    'herramienta de preguntas (AskUserQuestion).',
+    ...(ci
+      ? [
+          'Como mucho 3 rondas de arreglo y push. Si tras la tercera sigue rojo, o si ves que el fallo no está en el código',
+          '(test inestable, runner que no arranca, check que pide una aprobación, permisos), para y pregúntame con la',
+          'herramienta de preguntas (AskUserQuestion).',
+        ]
+      : [
+          'Como mucho 3 rondas de arreglo y push. Si tras la tercera sigue sin estar arreglado, para y pregúntame con la',
+          'herramienta de preguntas (AskUserQuestion).',
+        ]),
     'No escribas nada en GitHub aparte de tus pushes: ni comentarios, ni reviews, ni cambios de estado del PR, ni',
     're-lanzar runs.',
     ...(ci ? ['', 'Cuando todos los checks del último commit estén verdes, termina con un resumen de qué fallaba y qué cambiaste.'] : []),

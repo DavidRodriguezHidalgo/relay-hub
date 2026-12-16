@@ -4,7 +4,7 @@ import { existsSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { REPLY_TOOL, type Agent, type PendingQuestion } from '@relay/shared';
+import { REPLY_TOOL, type Agent, type DeskPr, type PendingQuestion } from '@relay/shared';
 import { DEFAULT_CLEANUP_DIR, RelayEngine } from '../../src/relay-engine';
 import { classifyCleanupToolUse } from '../../src/approvals/cleanup-rules';
 import { ApprovalQueue } from '../../src/approvals/approval-queue';
@@ -24,6 +24,7 @@ class FakeGh implements GhClient {
   state: PrData['state'] = 'OPEN';
   headRefName = 'b';
   isCrossRepository = false;
+  desk: DeskPr[] = [];
   async viewer() {
     return 'me';
   }
@@ -37,7 +38,7 @@ class FakeGh implements GhClient {
     return this.found;
   }
   async deskPrs() {
-    return [];
+    return this.desk;
   }
 }
 
@@ -66,7 +67,7 @@ describe('agent lifecycle', () => {
     await rm(root, { recursive: true, force: true });
   });
 
-  async function start(opts: { agentPrPollMs?: number; fresh?: boolean; origin?: string; branchGone?: boolean; clones?: Record<string, string>; cleanupDir?: string; attachmentsDir?: boolean } = {}) {
+  async function start(opts: { agentPrPollMs?: number; fresh?: boolean; origin?: string; branchGone?: boolean; clones?: Record<string, string>; cleanupDir?: string; attachmentsDir?: boolean; worktreeFails?: boolean } = {}) {
     if (opts.fresh !== false) {
       root = await realpath(await mkdtemp(join(tmpdir(), 'relay-agents-')));
       repo = join(root, 'repo');
@@ -89,6 +90,7 @@ describe('agent lifecycle', () => {
       worktrees: {
         repoRoot: async (cwd) => (cwd === repo || cwd in (opts.clones ?? {}) ? cwd : null),
         createWorktree: async (r, branch, from) => {
+          if (opts.worktreeFails) throw new Error('fatal: could not create work tree');
           worktreeArgs.push([r, branch, from]);
           const dir = join(`${r}-worktrees`, branch.replaceAll('/', '-'));
           await mkdir(dir, { recursive: true });
@@ -663,6 +665,22 @@ describe('agent lifecycle', () => {
     engine!.setAgentRepo(repo);
     const agent = await launchWith(() => engine!.launchPrAgent('org/repo', 7));
     expect(agent).toMatchObject({ key: 'org/repo#7', state: 'working' });
+  });
+
+  it('saves on the autofix entry a launch that leaves the agent stuck', async () => {
+    await start({ worktreeFails: true });
+    engine!.setAgentRepo(repo);
+    gh.desk = [{
+      kind: 'ci-failed', repo: 'org/repo', number: 7, url: PR.url, title: 'T', author: 'me', headOid: 'h', failingChecks: ['lint'],
+      headRefName: 'b', crossRepository: false,
+      review: { decision: null, reviews: [], threads: [], conflicting: false, requests: [], baseRefName: 'main', baseOid: 'm' },
+    }];
+    // the first refresh shares the poll the start began, before the desk had this PR
+    await engine!.refreshPrs();
+    await engine!.refreshPrs();
+    await engine!.setAutofix(PR.url, true);
+    expect(engine!.agents()[0]?.state).toBe('stuck');
+    expect(engine!.autofix()[0]?.error).toContain('could not create work tree');
   });
 
   it('marks a PR agent done when its turn ends without a question', async () => {

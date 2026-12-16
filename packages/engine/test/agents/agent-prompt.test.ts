@@ -48,6 +48,31 @@ describe('prFixPrompt', () => {
     expect(p).toMatch(/[Nn]unca[^\n]*--force/);
   });
 
+  it('keeps the CI wording it had before autofix, line for line', () => {
+    expect(p).toContain([
+      'Arregla el CI del PR org/repo#7: Export CSV',
+      'Rama del PR: feat/x. Trabajas en una rama local propia que parte de origin/feat/x.',
+      '',
+      'Checks que fallan: lint, test (node 20).',
+      '',
+      'Encuentra el fallo real: los checks agregadores no dicen nada, lee los checks con `gh pr checks` y los logs',
+      'del run con `gh run view --log-failed`.',
+      '',
+      'Arréglalo, haz commit y empuja con `git push origin HEAD:feat/x`.',
+      'Nunca uses `git push --force` ni reescribas commits que ya están empujados. Si la rama remota avanzó, haz',
+      '`git pull --rebase` de tus propios commits aún sin empujar, o pregúntame.',
+      'Después espera al CI del nuevo commit con `gh pr checks --watch` y, si sigue rojo, vuelve a empezar.',
+      '',
+      'Como mucho 3 rondas de arreglo y push. Si tras la tercera sigue rojo, o si ves que el fallo no está en el código',
+      '(test inestable, runner que no arranca, check que pide una aprobación, permisos), para y pregúntame con la',
+      'herramienta de preguntas (AskUserQuestion).',
+      'No escribas nada en GitHub aparte de tus pushes: ni comentarios, ni reviews, ni cambios de estado del PR, ni',
+      're-lanzar runs.',
+      '',
+      'Cuando todos los checks del último commit estén verdes, termina con un resumen de qué fallaba y qué cambiaste.',
+    ].join('\n'));
+  });
+
   it('on review comments and threads, fetches them with gh and never answers or resolves on GitHub', () => {
     for (const t of [{ kind: 'review', login: 'ana' }, { kind: 'thread', id: 'T1' }] as const) {
       const q = prFixPrompt(pr, [t]);

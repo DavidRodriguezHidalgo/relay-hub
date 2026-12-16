@@ -248,7 +248,11 @@ export class RelayEngine {
       store,
       viewPr: (r, n) => this.gh.viewPr(r, n),
       agentOnPr: (r, n) => agentOnPr(this.desk.list(), r, n),
-      launch: (r, n, t) => this.launchPrAgent(r, n, t),
+      launch: async (r, n, t) => {
+        // a launch that fails once the agent exists resolves with it stuck
+        const agent = await this.launchPrAgent(r, n, t);
+        if (agent.state === 'stuck') throw new Error(agent.failure?.message ?? 'El agente no pudo arrancar');
+      },
       message: (id, text) => this.messageAgent(id, text),
     });
     this.prDesk.on('state', (state) => {
