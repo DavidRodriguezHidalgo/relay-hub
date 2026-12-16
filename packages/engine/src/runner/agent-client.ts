@@ -1,4 +1,4 @@
-import type { Invocable, MessageOrigin, ModelChoice, TranscriptBlock } from '@relay/shared';
+import type { Invocable, MessageOrigin, ModelChoice, SessionTask, TranscriptBlock } from '@relay/shared';
 import type { PermissionOutcome } from '../approvals/approval-queue';
 
 export interface AgentInput {
@@ -10,7 +10,17 @@ export interface AgentInput {
   origin: MessageOrigin;
 }
 
+/** What the runtime says about a subagent or background command; ambient tasks never reach this. */
+export type TaskEvent =
+  | { kind: 'started'; id: string; toolUseId: string | null; taskKind: SessionTask['kind']; description: string; subagentType: string | null; background: boolean }
+  | { kind: 'progress'; id: string; toolUses: number; lastTool: string | null; summary: string | null; description: string }
+  | { kind: 'updated'; id: string; status: string | null; background: boolean | null; description: string | null }
+  | { kind: 'ended'; id: string }
+  /** The ids of every live background task. */
+  | { kind: 'background-set'; ids: string[] };
+
 export type AgentMessage =
+  | { type: 'task'; event: TaskEvent }
   | { type: 'init'; sessionId: string; model?: string }
   | {
       type: 'assistant' | 'tool-results';

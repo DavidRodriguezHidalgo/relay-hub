@@ -957,6 +957,20 @@ describe('RelayEngine', () => {
     await startWithBasic(new FakeAgentClient());
     expect(await engine!.checkForUpdate()).toMatchObject({ newer: false, error: expect.stringContaining('releases') });
   });
+  it('publishes a session\'s running tasks and keeps them for a window opened later', async () => {
+    const client = new FakeAgentClient();
+    await startWithBasic(client);
+    const seen: RunnerEvent[] = [];
+    engine!.onEvent((e) => seen.push(e));
+    await engine!.send({ sessionId: 's-basic', prompt: 'hi', mode: 'steer', origin: 'user' });
+    await tick();
+    expect(engine!.runState().tasks['s-basic']).toEqual([]);
+    client.taskStarted('k1');
+    await tick();
+    expect(engine!.runState().tasks['s-basic']).toMatchObject([{ id: 'k1', description: 'revisar' }]);
+    expect(seen).toContainEqual({ type: 'tasks', sessionId: 's-basic', tasks: expect.arrayContaining([expect.objectContaining({ id: 'k1' })]) });
+  });
+
   it('reports what was sent to a session and what became of it', async () => {
     const client = new FakeAgentClient();
     await startWithBasic(client);

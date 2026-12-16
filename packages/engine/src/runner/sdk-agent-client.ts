@@ -7,8 +7,8 @@ import {
 import { replyServer } from './reply-tool';
 import { blocksFromContent } from '../transcript/parse-transcript';
 import { RECOMMENDED_MODEL_ID } from '@relay/shared';
-import type { Invocable, ModelChoice } from '@relay/shared';
-import type { AgentCapabilities, AgentClient, AgentInput, AgentMessage, AgentRun, AgentStartOptions } from './agent-client';
+import type { Invocable, ModelChoice, SessionTask } from '@relay/shared';
+import type { AgentCapabilities, AgentClient, AgentInput, AgentMessage, AgentRun, AgentStartOptions, TaskEvent } from './agent-client';
 
 /** The shape of `query` we depend on, so tests can inject a fake. */
 export type SdkQueryFn = (params: {
@@ -67,11 +67,57 @@ function mapResult(m: ResultLike): AgentMessage {
   };
 }
 
+const TASK_KINDS: Record<string, SessionTask['kind']> = { local_agent: 'agent', local_bash: 'command' };
+
+/** The task messages Relay lists; ambient tasks are housekeeping and map to nothing. */
+function mapTask(m: SDKMessage): TaskEvent | null {
+  if (m.type !== 'system') return null;
+  switch (m.subtype) {
+    case 'task_started':
+      if (m.ambient || m.skip_transcript) return null;
+      return {
+        kind: 'started',
+        id: m.task_id,
+        toolUseId: m.tool_use_id ?? null,
+        taskKind: TASK_KINDS[m.task_type ?? ''] ?? 'other',
+        description: m.description,
+        subagentType: m.subagent_type ?? null,
+        background: m.is_backgrounded === true,
+      };
+    case 'task_progress':
+      return {
+        kind: 'progress',
+        id: m.task_id,
+        toolUses: m.usage.tool_uses,
+        lastTool: m.last_tool_name ?? null,
+        summary: m.summary ?? null,
+        description: m.description,
+      };
+    case 'task_updated':
+      return {
+        kind: 'updated',
+        id: m.task_id,
+        status: m.patch.status ?? null,
+        background: m.patch.is_backgrounded ?? null,
+        description: m.patch.description ?? null,
+      };
+    case 'task_notification':
+      return m.ambient || m.skip_transcript ? null : { kind: 'ended', id: m.task_id };
+    case 'background_tasks_changed':
+      return { kind: 'background-set', ids: m.tasks.map((t) => t.task_id) };
+    default:
+      return null;
+  }
+}
+
 function mapMessage(m: SDKMessage): AgentMessage | null {
   const now = new Date().toISOString();
   switch (m.type) {
-    case 'system':
-      return m.subtype === 'init' ? { type: 'init', sessionId: m.session_id, model: (m as { model?: string }).model } : null;
+    case 'system': {
+      if (m.subtype === 'init') return { type: 'init', sessionId: m.session_id, model: (m as { model?: string }).model };
+      const event = mapTask(m);
+      return event ? { type: 'task', event } : null;
+    }
     case 'assistant': {
       // Claude Code marks a synthetic 'the request failed' frame; the record on disk carries the same fields
       const failed = m as { isApiErrorMessage?: boolean; error?: string };

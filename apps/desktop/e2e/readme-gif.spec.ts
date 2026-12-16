@@ -147,7 +147,7 @@ const sessions = [
   { id: 's-demo-3', title: 'Ordenar las dependencias', minutesAgo: 95, external: null },
 ] as const;
 const external: ExternalSessions = Object.fromEntries(sessions.flatMap((s) => (s.external ? [[s.id, s.external]] : [])));
-const runState: RunState = { states: {}, approvals: [], questions: [], external, queue: {} };
+const runState: RunState = { states: {}, approvals: [], questions: [], external, queue: {}, tasks: {} };
 
 function transcript(s: (typeof sessions)[number], cwd: string): string {
   const line = { sessionId: s.id, cwd, gitBranch: 'main', isSidechain: false };

@@ -17,6 +17,7 @@ export type {
   RunnerEvent,
   RunState,
   SessionState,
+  SessionTask,
 } from './runner';
 export { attachmentExtension, REPLY_TOOL } from './runner';
 export type { CheckoutPlan, CheckoutResult, UpdateCheck, UpdateMode } from './updates';

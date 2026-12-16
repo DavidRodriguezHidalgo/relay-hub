@@ -1056,6 +1056,7 @@ export class RelayEngine {
       questions: this.questions.pending(),
       external: this.external,
       queue: Object.fromEntries([...this.runners].map(([id, r]) => [id, r.queue])),
+      tasks: Object.fromEntries([...this.runners].map(([id, r]) => [id, r.tasks])),
     };
   }
 
@@ -1110,6 +1111,7 @@ export class RelayEngine {
       this.scheduleIdleClose(sessionId, state);
     });
     runner.on('entry', (entry) => this.publish({ type: 'entry', sessionId, entry }));
+    runner.on('tasks', (tasks) => this.publish({ type: 'tasks', sessionId, tasks }));
     runner.on('queue', (queue) => {
       this.publish({ type: 'queue', sessionId, queue });
       this.agentQueueChanged(sessionId, queue);

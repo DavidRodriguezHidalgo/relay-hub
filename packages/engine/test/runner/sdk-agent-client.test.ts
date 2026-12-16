@@ -17,6 +17,39 @@ type FakeGen = AsyncGenerator<unknown, void> & {
 };
 
 describe('SdkAgentClient', () => {
+  it('maps the five task messages, and drops ambient tasks', async () => {
+    const fakeQuery = (() => {
+      const base = { session_id: 's', uuid: 'u' };
+      async function* gen() {
+        yield { ...base, type: 'system', subtype: 'task_started', task_id: 'k1', tool_use_id: 'tu1', description: 'revisar', subagent_type: 'Explore', is_backgrounded: true, task_type: 'local_agent' };
+        yield { ...base, type: 'system', subtype: 'task_started', task_id: 'k2', description: 'npm run dev', task_type: 'local_bash' };
+        yield { ...base, type: 'system', subtype: 'task_started', task_id: 'k3', description: 'flujo', task_type: 'local_workflow' };
+        yield { ...base, type: 'system', subtype: 'task_started', task_id: 'k4', description: 'vigilar', task_type: 'local_bash', ambient: true };
+        yield { ...base, type: 'system', subtype: 'task_started', task_id: 'k5', description: 'oculto', skip_transcript: true };
+        yield { ...base, type: 'system', subtype: 'task_progress', task_id: 'k1', description: 'revisando', usage: { total_tokens: 9, tool_uses: 3, duration_ms: 5 }, last_tool_name: 'Grep', summary: 'mirando tests' };
+        yield { ...base, type: 'system', subtype: 'task_progress', task_id: 'k2', description: 'npm run dev', usage: { total_tokens: 9, tool_uses: 1, duration_ms: 5 } };
+        yield { ...base, type: 'system', subtype: 'task_updated', task_id: 'k1', patch: { status: 'completed', is_backgrounded: false, description: 'hecho' } };
+        yield { ...base, type: 'system', subtype: 'task_updated', task_id: 'k2', patch: { end_time: 1 } };
+        yield { ...base, type: 'system', subtype: 'task_notification', task_id: 'k1', status: 'completed', output_file: '', summary: 'ok' };
+        yield { ...base, type: 'system', subtype: 'task_notification', task_id: 'k4', status: 'completed', output_file: '', summary: '', ambient: true };
+        yield { ...base, type: 'system', subtype: 'background_tasks_changed', tasks: [{ task_id: 'k2', task_type: 'local_bash', description: 'x' }, { task_id: 'k4', task_type: 'local_bash', description: 'y', ambient: true }] };
+      }
+      return Object.assign(gen(), { interrupt: async () => undefined });
+    }) as unknown as SdkQueryFn;
+    const run = new SdkAgentClient(fakeQuery).start({ sessionId: null, cwd: '/x', input: new AsyncQueue(), canUseTool: async () => ({ behavior: 'allow' }) });
+    expect((await collect(run.messages)).map((m) => (m.type === 'task' ? m.event : m))).toEqual([
+      { kind: 'started', id: 'k1', toolUseId: 'tu1', taskKind: 'agent', description: 'revisar', subagentType: 'Explore', background: true },
+      { kind: 'started', id: 'k2', toolUseId: null, taskKind: 'command', description: 'npm run dev', subagentType: null, background: false },
+      { kind: 'started', id: 'k3', toolUseId: null, taskKind: 'other', description: 'flujo', subagentType: null, background: false },
+      { kind: 'progress', id: 'k1', toolUses: 3, lastTool: 'Grep', summary: 'mirando tests', description: 'revisando' },
+      { kind: 'progress', id: 'k2', toolUses: 1, lastTool: null, summary: null, description: 'npm run dev' },
+      { kind: 'updated', id: 'k1', status: 'completed', background: false, description: 'hecho' },
+      { kind: 'updated', id: 'k2', status: null, background: null, description: null },
+      { kind: 'ended', id: 'k1' },
+      { kind: 'background-set', ids: ['k2', 'k4'] },
+    ]);
+  });
+
   it('passes updatedInput from an allow outcome to the SDK', async () => {
     let seen: { options?: Options } | undefined;
     const fakeQuery = ((args: { options?: Options }) => {

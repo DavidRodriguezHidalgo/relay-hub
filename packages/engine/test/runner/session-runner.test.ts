@@ -1,7 +1,7 @@
 import type { PendingQuestion } from '@relay/shared';
 import { QuestionQueue } from '../../src/questions/question-queue';
 import { describe, expect, it } from 'vitest';
-import type { LiveEntry, SessionState } from '@relay/shared';
+import type { LiveEntry, SessionState, SessionTask } from '@relay/shared';
 import { ApprovalQueue } from '../../src/approvals/approval-queue';
 import { REPLY_TOOL } from '@relay/shared';
 import { SessionRunner } from '../../src/runner/session-runner';
@@ -19,6 +19,85 @@ function setup(closeTimeoutMs = 5_000) {
 }
 
 const sent = (client: FakeAgentClient) => client.received.map((m) => [m.text, m.priority]);
+
+describe('SessionRunner tasks', () => {
+  async function started() {
+    const s = setup();
+    const lists: SessionTask[][] = [];
+    s.runner.on('tasks', (t) => lists.push(t));
+    await s.runner.send('go', { mode: 'steer', origin: 'user' });
+    await tick();
+    return { ...s, lists };
+  }
+
+  it('lists a task from start to its notification, with its progress in between', async () => {
+    const { client, runner, lists } = await started();
+    client.taskStarted('k1');
+    await tick();
+    expect(lists).toEqual([[{ id: 'k1', toolUseId: 'tu-k1', kind: 'agent', description: 'revisar', subagentType: 'Explore', background: false, startedAt: expect.any(String), toolUses: 0, lastTool: null, summary: null }]]);
+    client.task({ kind: 'progress', id: 'k1', toolUses: 4, lastTool: 'Grep', summary: 'mirando', description: 'revisando' });
+    await tick();
+    expect(lists[1]).toMatchObject([{ id: 'k1', toolUses: 4, lastTool: 'Grep', summary: 'mirando', description: 'revisando' }]);
+    expect(runner.tasks).toEqual(lists[1]);
+    client.task({ kind: 'ended', id: 'k1' });
+    await tick();
+    expect(lists[2]).toEqual([]);
+    expect(runner.tasks).toEqual([]);
+  });
+
+  it('ignores progress, updates and ends for an id it never saw', async () => {
+    const { client, runner, lists } = await started();
+    client.task({ kind: 'progress', id: 'ghost', toolUses: 1, lastTool: null, summary: null, description: 'x' });
+    client.task({ kind: 'updated', id: 'ghost', status: 'running', background: true, description: 'x' });
+    client.task({ kind: 'ended', id: 'ghost' });
+    await tick();
+    expect(lists).toEqual([]);
+    expect(runner.tasks).toEqual([]);
+  });
+
+  it.each(['completed', 'failed', 'killed'])('drops a task whose update says %s, and keeps one that is merely moved to the background', async (status) => {
+    const { client, runner } = await started();
+    client.taskStarted('k1');
+    client.taskStarted('k2');
+    client.task({ kind: 'updated', id: 'k1', status: 'running', background: true, description: null });
+    await tick();
+    expect(runner.tasks.map((t) => [t.id, t.background])).toEqual([['k1', true], ['k2', false]]);
+    client.task({ kind: 'updated', id: 'k1', status, background: null, description: null });
+    await tick();
+    expect(runner.tasks.map((t) => t.id)).toEqual(['k2']);
+  });
+
+  it('drops a background task the runtime no longer lists, and keeps foreground ones', async () => {
+    const { client, runner } = await started();
+    client.taskStarted('fg');
+    client.taskStarted('b1', 'uno', { background: true });
+    client.taskStarted('b2', 'dos', { background: true });
+    client.task({ kind: 'background-set', ids: ['b2'] });
+    await tick();
+    expect(runner.tasks.map((t) => t.id)).toEqual(['fg', 'b2']);
+  });
+
+  it('starts a new run with an empty list, telling listeners when there was something to clear', async () => {
+    const { client, runner, lists } = await started();
+    client.taskStarted('k1');
+    await tick();
+    await runner.close();
+    expect(runner.tasks).toHaveLength(1);
+    await runner.send('again', { mode: 'steer', origin: 'user' });
+    expect(runner.tasks).toEqual([]);
+    expect(lists.at(-1)).toEqual([]);
+  });
+
+  it('drops the tasks of a run that failed', async () => {
+    const { client, runner, lists } = await started();
+    client.taskStarted('k1');
+    await tick();
+    client.die(new Error('boom'));
+    await tick();
+    expect(runner.tasks).toEqual([]);
+    expect(lists.at(-1)).toEqual([]);
+  });
+});
 
 describe('SessionRunner', () => {
   it('starts lazily on the first send and reports entries with the origin, then idles on result', async () => {
