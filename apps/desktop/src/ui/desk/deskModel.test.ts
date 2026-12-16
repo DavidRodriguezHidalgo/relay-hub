@@ -7,7 +7,7 @@ const NOW = new Date('2026-12-15T10:00:00');
 
 const pr = (over: Partial<DeskPr> = {}): DeskPr => ({
   kind: 'ci-passing', repo: 'demo/relay', number: 1, url: 'https://github.com/demo/relay/pull/1', title: 'Una PR', author: 'ana',
-  headOid: 'abc', failingChecks: [], headRefName: 'b', crossRepository: false, ...over,
+  headOid: 'abc', failingChecks: [], headRefName: 'b', crossRepository: false, review: null, ...over,
 });
 const prState = (prs: DeskPr[], error: string | null = null): PrDeskState => ({ prs, error, checkedAt: null });
 const session = (id: string, over: Partial<SessionSummary> = {}) =>

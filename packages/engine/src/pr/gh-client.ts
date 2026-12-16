@@ -1,6 +1,6 @@
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
-import type { DeskPr } from '@relay/shared';
+import type { DeskPr, PrRequest, PrReview, PrReviewer } from '@relay/shared';
 import { isFailingConclusion } from './snapshot';
 
 const exec = promisify(execFile);
@@ -42,6 +42,10 @@ const DESK_QUERY = `query($mine: String!, $review: String!) {
     nodes { ... on PullRequest {
       ${PR_FIELDS} mergeStateStatus headRefName isCrossRepository
       commits(last: 1) { nodes { commit { oid statusCheckRollup { state } } } }
+      reviewDecision mergeable baseRefName
+      latestReviews(first: 20) { nodes { author { __typename login } state submittedAt } }
+      reviewThreads(first: 100) { nodes { isResolved } }
+      reviewRequests(first: 20) { nodes { requestedReviewer { __typename ... on Team { slug name } ... on User { login name } } } }
     } }
   }
   review: search(query: $review, type: ISSUE, first: 50) {
@@ -68,6 +72,12 @@ type GqlPr = {
   headRefName?: string;
   isCrossRepository?: boolean;
   commits?: { nodes: { commit: { oid: string; statusCheckRollup: { state: string } | null } }[] };
+  reviewDecision?: PrReview['decision'];
+  mergeable?: string;
+  baseRefName?: string;
+  latestReviews?: { nodes: { author: { __typename: string; login: string } | null; state: PrReviewer['state']; submittedAt: string }[] };
+  reviewThreads?: { nodes: { isResolved: boolean }[] };
+  reviewRequests?: { nodes: { requestedReviewer: { __typename: string; slug?: string; login?: string; name?: string } | null }[] };
 };
 type GqlContext = {
   __typename: string;
@@ -79,6 +89,22 @@ type GqlContext = {
   isRequired?: boolean;
 };
 type GqlChecks = { pullRequest: { commits: { nodes: { commit: { oid: string; statusCheckRollup: { contexts: { nodes: GqlContext[] } } | null } }[] } } | null } | null;
+
+const reviewOf = (pr: GqlPr): PrReview => ({
+  decision: pr.reviewDecision ?? null,
+  reviews: (pr.latestReviews?.nodes ?? [])
+    .flatMap((r) => (r.author ? [{ login: r.author.login, state: r.state, at: r.submittedAt, bot: r.author.__typename === 'Bot' }] : []))
+    .sort((a, b) => b.at.localeCompare(a.at)),
+  unresolvedThreads: (pr.reviewThreads?.nodes ?? []).filter((t) => !t.isResolved).length,
+  conflicting: pr.mergeable === 'CONFLICTING',
+  requests: (pr.reviewRequests?.nodes ?? []).flatMap((n): PrRequest[] => {
+    const r = n.requestedReviewer;
+    if (r?.__typename === 'Team') return [{ kind: 'team', slug: r.slug ?? '', name: r.name ?? '' }];
+    if (r?.__typename === 'User') return [{ kind: 'user', login: r.login ?? '', name: r.name ?? '' }];
+    return [];
+  }),
+  baseRefName: pr.baseRefName ?? '',
+});
 
 const isFailingContext = (c: GqlContext) =>
   isFailingConclusion((c.__typename === 'StatusContext' ? c.state : c.conclusion) ?? null);
@@ -163,7 +189,7 @@ export class ExecGhClient implements GhClient {
       author: pr.author?.login ?? '',
     });
     const mineBase = (pr: GqlPr, headOid: string) => ({
-      ...base(pr), headOid, failingChecks: [], headRefName: pr.headRefName ?? '', crossRepository: pr.isCrossRepository ?? false,
+      ...base(pr), headOid, failingChecks: [], headRefName: pr.headRefName ?? '', crossRepository: pr.isCrossRepository ?? false, review: reviewOf(pr),
     });
     const rows = data.mine.nodes.map((pr) => {
       const commit = pr.commits?.nodes[0]?.commit;
@@ -188,7 +214,7 @@ export class ExecGhClient implements GhClient {
       return { kind, ...mineBase(pr, oid), failingChecks: counted.map(checkName).sort() };
     });
     const review: DeskPr[] = data.review.nodes.map((pr) => ({
-      kind: 'review-requested' as const, ...base(pr), headOid: '', failingChecks: [], headRefName: '', crossRepository: false,
+      kind: 'review-requested' as const, ...base(pr), headOid: '', failingChecks: [], headRefName: '', crossRepository: false, review: null,
     }));
     return [...mine.filter((pr) => pr.kind === 'ci-failed'), ...mine.filter((pr) => pr.kind !== 'ci-failed'), ...review];
   }

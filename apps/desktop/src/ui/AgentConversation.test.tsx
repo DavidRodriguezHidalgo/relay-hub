@@ -43,7 +43,7 @@ describe('AgentConversation header', () => {
 
   it('shows key, title, state, PR, red CI and why it is stuck', () => {
     const pr = { repo: 'demo/relay', number: 7, url: 'u7' };
-    const red = { kind: 'ci-failed' as const, ...pr, title: 't', author: 'me', headOid: 'x', failingChecks: ['CI / test'], headRefName: 'b', crossRepository: false };
+    const red = { kind: 'ci-failed' as const, ...pr, title: 't', author: 'me', headOid: 'x', failingChecks: ['CI / test'], headRefName: 'b', crossRepository: false, review: null };
     setup({ agent: agentFixture({ state: 'stuck', pr, failure: { kind: 'authentication', message: 'Not logged in', at: 'x' } }), prs: [red] });
     expect(screen.getByText('FCT-1 · Validar IBAN en proveedores')).toBeInTheDocument();
     expect(screen.getByText('Atascado')).toBeInTheDocument();

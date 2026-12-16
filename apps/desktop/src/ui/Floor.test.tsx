@@ -94,7 +94,7 @@ describe('Floor', () => {
   });
 
   it('does not say nothing is pending while a PR needs you', () => {
-    const pr = { kind: 'review-requested' as const, repo: 'demo/relay', number: 9, url: 'u', title: 'Add export', author: 'ana', headOid: '', failingChecks: [], headRefName: '', crossRepository: false };
+    const pr = { kind: 'review-requested' as const, repo: 'demo/relay', number: 9, url: 'u', title: 'Add export', author: 'ana', headOid: '', failingChecks: [], headRefName: '', crossRepository: false, review: null };
     renderFloor({ prs: { prs: [pr], error: null, checkedAt: null } });
     expect(screen.queryByText('Nada pendiente')).not.toBeInTheDocument();
     expect(screen.getByRole('region', { name: 'Tu mesa' })).toHaveTextContent('demo/relay#9');
@@ -118,7 +118,7 @@ describe('Floor', () => {
     const api = agentApi();
     api.launchPrAgent.mockResolvedValue(agentFixture({ id: 'ag7' }));
     const onSelectAgent = vi.fn();
-    const red = { kind: 'ci-failed' as const, repo: 'demo/relay', number: 7, url: 'u', title: 'Fix', author: 'me', headOid: 'abc', failingChecks: [], headRefName: 'feat/x', crossRepository: false };
+    const red = { kind: 'ci-failed' as const, repo: 'demo/relay', number: 7, url: 'u', title: 'Fix', author: 'me', headOid: 'abc', failingChecks: [], headRefName: 'feat/x', crossRepository: false, review: null };
     renderFloor({ agentApi: api, onSelectAgent, prs: { prs: [red], error: null, checkedAt: null } });
     await userEvent.click(screen.getByRole('button', { name: 'Arreglar con agente' }));
     expect(api.launchPrAgent).toHaveBeenCalledWith('demo/relay', 7);

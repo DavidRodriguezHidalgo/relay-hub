@@ -7,11 +7,11 @@ import { agentFixture } from './agentFixtures';
 
 const red: DeskPr = {
   kind: 'ci-failed', repo: 'demo/relay', number: 7, url: 'https://github.com/demo/relay/pull/7', title: 'DEMO-12 Fix flaky login',
-  author: 'me', headOid: 'abc', failingChecks: ['CI / test', 'CI / lint'], headRefName: 'feat/x', crossRepository: false,
+  author: 'me', headOid: 'abc', failingChecks: ['CI / test', 'CI / lint'], headRefName: 'feat/x', crossRepository: false, review: null,
 };
 const review: DeskPr = {
   kind: 'review-requested', repo: 'demo/relay', number: 9, url: 'https://github.com/demo/relay/pull/9', title: 'Add export',
-  author: 'ana', headOid: '', failingChecks: [], headRefName: '', crossRepository: false,
+  author: 'ana', headOid: '', failingChecks: [], headRefName: '', crossRepository: false, review: null,
 };
 const running: DeskPr = { ...red, kind: 'ci-running', number: 8, url: 'https://github.com/demo/relay/pull/8', title: 'Running one', failingChecks: [] };
 const passing: DeskPr = { ...red, kind: 'ci-passing', number: 10, url: 'https://github.com/demo/relay/pull/10', title: 'Green one', failingChecks: [] };

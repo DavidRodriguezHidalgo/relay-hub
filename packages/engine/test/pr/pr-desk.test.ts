@@ -6,11 +6,11 @@ import { SessionStore } from '../../src/store/session-store';
 
 const red = (over: Partial<DeskPr> = {}): DeskPr => ({
   kind: 'ci-failed', repo: 'o/r', number: 1, url: 'https://github.com/o/r/pull/1', title: 'T', author: 'me',
-  headOid: 'a1', failingChecks: ['build'], headRefName: 'feat/a', crossRepository: false, ...over,
+  headOid: 'a1', failingChecks: ['build'], headRefName: 'feat/a', crossRepository: false, review: null, ...over,
 });
 const review = (over: Partial<DeskPr> = {}): DeskPr => ({
   kind: 'review-requested', repo: 'o/r', number: 2, url: 'https://github.com/o/r/pull/2', title: 'R', author: 'you',
-  headOid: '', failingChecks: [], headRefName: '', crossRepository: false, ...over,
+  headOid: '', failingChecks: [], headRefName: '', crossRepository: false, review: null, ...over,
 });
 
 class FakeGh implements GhClient {

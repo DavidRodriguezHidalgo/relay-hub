@@ -17,7 +17,7 @@ const session: SessionSummary = {
 };
 const red: DeskPr = {
   kind: 'ci-failed', repo: 'demo/shop', number: 42, url: 'https://github.com/demo/shop/pull/42', title: 'Fix the cart total', author: 'me',
-  headOid: 'abc', failingChecks: [], headRefName: 'fix/cart', crossRepository: false,
+  headOid: 'abc', failingChecks: [], headRefName: 'fix/cart', crossRepository: false, review: null,
 };
 const approval: PendingApproval = {
   id: 'p9', sessionId: 's1', toolName: 'Bash', input: { command: 'git push -f' }, summary: 'git push -f', reason: 'destructive-git', cwd: '/c',

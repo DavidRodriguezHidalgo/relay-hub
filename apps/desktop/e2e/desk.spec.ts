@@ -88,7 +88,7 @@ test('a mech opens its agent\'s conversation, and «← Oficina» comes back to 
   const agents = [agent(2, 'needs-you', 'Paginar la lista de pedidos'), agent(3, 'working', 'Exportar a CSV')];
   const pr = (number: number, kind: DeskPr['kind'], title: string): DeskPr => ({
     kind, repo: 'demo/relay', number, url: `https://github.com/demo/relay/pull/${number}`, title, author: 'demo',
-    headOid: `demo000${number}`, failingChecks: [], headRefName: `demo-${number}`, crossRepository: false,
+    headOid: `demo000${number}`, failingChecks: [], headRefName: `demo-${number}`, crossRepository: false, review: null,
   });
   const prs = { prs: [pr(7, 'ci-failed', 'DEMO-12 Fix flaky login'), pr(8, 'ci-running', 'DEMO-13 Cache the totals'), pr(9, 'ci-passing', 'DEMO-14 Tidy the footer')], error: null, checkedAt: now };
   const file: TranscriptEntry[] = [

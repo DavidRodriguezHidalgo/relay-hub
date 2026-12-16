@@ -138,7 +138,7 @@ describe('RelayEngine', () => {
     const client = new FakeAgentClient();
     const red = (n: number): DeskPr => ({
       kind: 'ci-failed', repo: 'org/repo', number: n, url: `https://github.com/org/repo/pull/${n}`, title: `PR ${n}`,
-      author: 'me', headOid: `h${n}`, failingChecks: ['CI / test'], headRefName: 'feat/x', crossRepository: false,
+      author: 'me', headOid: `h${n}`, failingChecks: ['CI / test'], headRefName: 'feat/x', crossRepository: false, review: null,
     });
     let prs: DeskPr[] = [red(1)];
     const gh: GhClient = {
