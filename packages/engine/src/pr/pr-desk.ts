@@ -86,7 +86,10 @@ export class PrDesk extends EventEmitter<DeskEvents> {
       this.current = { prs, error: null, checkedAt: this.now().toISOString() };
       const reviewsSeen = this.loadSeen(REVIEWS_SEEN_KEY);
       const reviews = prs.flatMap((pr) => (pr.review?.reviews ?? []).map((review) => ({ pr, review })));
-      this.store.setMeta(REVIEWS_SEEN_KEY, JSON.stringify([...new Set([...(reviewsSeen ?? []), ...reviews.map((a) => a.review.id)])].slice(-SEEN_REVIEW_LIMIT)));
+      const currentIds = new Set(reviews.map((a) => a.review.id));
+      // current ids go last, so the cap only ever drops ids of reviews no longer on a polled PR
+      const keptIds = [...(reviewsSeen ?? [])].filter((id) => !currentIds.has(id));
+      this.store.setMeta(REVIEWS_SEEN_KEY, JSON.stringify([...keptIds, ...currentIds].slice(-SEEN_REVIEW_LIMIT)));
       freshReviews = reviewsSeen ? reviews.filter((a) => !reviewsSeen.has(a.review.id) && this.alertsOnReview(a)) : [];
       fresh = seen ? prs.filter((pr) => { const key = deskKey(pr); return key !== null && !seen.has(key); }) : [];
     } catch (err) {
