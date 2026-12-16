@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
-import { attachmentExtension, type Agent, type AgentMessage, type AgentWait, type DeskPr, type LiveEntry, type RelayApi, type SessionTask } from '@relay/shared';
+import { MAX_ATTACHMENT_BYTES, attachmentExtension, attachmentTooLarge, type Agent, type AgentMessage, type AgentWait, type DeskPr, type LiveEntry, type RelayApi, type SessionTask } from '@relay/shared';
 import { AGENT_STATE, RESUME_STATES, RETIRE_STATES, agentCiFailed, deleteFolderQuestion } from './agentStates';
 import { conversationItems, type ConversationItem } from './conversationItems';
 import { Markdown } from './Markdown';
@@ -46,7 +46,7 @@ function useAct() {
       setBusy(false);
     }
   };
-  return { busy, error, act };
+  return { busy, error, act, setError };
 }
 
 /** One agent's whole conversation on its own screen: what it said and did, what you wrote, and what it waits on. */
@@ -382,7 +382,7 @@ const imagesIn = (files: FileList) => Array.from(files).filter((f) => attachment
 export function Compose({ label, placeholder, send, attach }: ComposeProps) {
   const [text, setText] = useState('');
   const [files, setFiles] = useState<File[]>([]);
-  const { busy, error, act } = useAct();
+  const { busy, error, act, setError } = useAct();
   const saved = useRef(new WeakMap<File, string>());
   const canSend = !busy && (text.trim() !== '' || files.length > 0);
   const submit = () => {
@@ -403,11 +403,13 @@ export function Compose({ label, placeholder, send, attach }: ComposeProps) {
       setFiles((now) => now.filter((f) => !sentFiles.includes(f)));
     });
   };
-  const take = (e: { preventDefault: () => void }, list: FileList) => {
+  const take = (e: { preventDefault: () => void }, list: FileList, keepDefault = false) => {
     const images = imagesIn(list);
     if (images.length === 0) return;
-    e.preventDefault();
-    setFiles((prev) => [...prev, ...images]);
+    if (!keepDefault) e.preventDefault();
+    const tooBig = images.filter((f) => f.size > MAX_ATTACHMENT_BYTES);
+    setError(tooBig.length > 0 ? attachmentTooLarge(tooBig.map((f) => f.name).join(', ')) : null);
+    setFiles((prev) => [...prev, ...images.filter((f) => !tooBig.includes(f))]);
   };
   return (
     <form
@@ -447,7 +449,12 @@ export function Compose({ label, placeholder, send, attach }: ComposeProps) {
             e.preventDefault();
             if (canSend) void submit();
           }}
-          onPaste={(e) => take(e, e.clipboardData.files)}
+          // the default paste inserts clipboard text at the cursor, unless the text is only the pasted files' names
+          onPaste={(e) => {
+            const names = new Set(Array.from(e.clipboardData.files, (f) => f.name));
+            const lines = e.clipboardData.getData('text/plain').trim().split('\n').map((l) => l.trim());
+            take(e, e.clipboardData.files, e.clipboardData.types.includes('text/plain') && !lines.every((l) => names.has(l)));
+          }}
           onDragOver={(e) => e.preventDefault()}
           onDrop={(e) => {
             // a dropped file the box does not take would otherwise open in the window

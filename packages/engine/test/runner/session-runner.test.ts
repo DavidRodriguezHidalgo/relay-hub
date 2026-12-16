@@ -425,7 +425,7 @@ describe('SessionRunner', () => {
     client.assistant('a2', 'final answer');
     client.result();
     await tick();
-    expect(ends).toEqual([{ origins: ['watch:ci_failed'], lastText: 'final answer', error: null, aborted: false, asked: false }]);
+    expect(ends).toEqual([{ origins: ['watch:ci_failed'], lastText: 'final answer', error: null, aborted: false, asked: false, question: null }]);
   });
 
   describe('lastText with cerrar_turno', () => {
@@ -538,6 +538,20 @@ describe('SessionRunner', () => {
       ).toBe(false);
     });
 
+    it('carries the question of the closing cerrar_turno, and null otherwise', async () => {
+      const ends: { question: string | null }[] = [];
+      for (const input of [{ recap: 'r', question: '¿Sigo?' }, { recap: 'r' }]) {
+        const { client, runner } = setup();
+        runner.on('turn-end', (e) => ends.push(e));
+        await runner.send('a', { mode: 'steer', origin: 'user' });
+        await tick();
+        client.toolUse('u1', REPLY_TOOL, input);
+        client.result();
+        await tick();
+      }
+      expect(ends.map((e) => e.question)).toEqual(['¿Sigo?', null]);
+    });
+
     it('resets with the next turn', async () => {
       const { client, runner } = setup();
       const ends: { asked: boolean }[] = [];
@@ -571,7 +585,7 @@ describe('SessionRunner', () => {
     await tick();
     client.result('api error');
     await tick();
-    expect(ends).toEqual([{ origins: ['watch:ci_failed'], lastText: null, error: 'api error', aborted: false, asked: false }]);
+    expect(ends).toEqual([{ origins: ['watch:ci_failed'], lastText: null, error: 'api error', aborted: false, asked: false, question: null }]);
   });
 
   it('an interrupted turn ends with aborted set', async () => {
@@ -584,7 +598,7 @@ describe('SessionRunner', () => {
     await tick();
     await runner.interrupt();
     await tick();
-    expect(ends).toEqual([{ origins: ['watch:ci_failed'], lastText: 'Starting the rebase, first I will', error: null, aborted: true, asked: false }]);
+    expect(ends).toEqual([{ origins: ['watch:ci_failed'], lastText: 'Starting the rebase, first I will', error: null, aborted: true, asked: false, question: null }]);
   });
 
   it("tags a queued send's turn with its own origin, and a running turn keeps the origin that started it", async () => {

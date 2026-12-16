@@ -514,6 +514,52 @@ describe('Compose', () => {
     expect(screen.queryByText('captura.png')).not.toBeInTheDocument();
   });
 
+  it('keeps the text of a paste that also holds an image, and adds the chip', async () => {
+    setup();
+    const notPrevented = fireEvent.paste(box(), { clipboardData: { files: [png()], getData: () => 'hola', types: ['text/plain', 'Files'] } });
+    expect(notPrevented).toBe(true);
+    expect(await screen.findByText('captura.png')).toBeInTheDocument();
+  });
+
+  it('prevents the default of a paste whose text is only the image file name, and adds the chip', async () => {
+    setup();
+    const data = { files: [png()], getData: () => 'captura.png\n', types: ['text/plain', 'Files'] };
+    expect(fireEvent.paste(box(), { clipboardData: data })).toBe(false);
+    expect(await screen.findByText('captura.png')).toBeInTheDocument();
+  });
+
+  it('keeps the default of a paste whose text is not the file name, and adds the chip', async () => {
+    setup();
+    const data = { files: [png()], getData: () => 'captura.png\notro', types: ['text/plain', 'Files'] };
+    expect(fireEvent.paste(box(), { clipboardData: data })).toBe(true);
+    expect(await screen.findByText('captura.png')).toBeInTheDocument();
+  });
+
+  it('prevents the default of a paste that holds only an image', () => {
+    setup();
+    expect(fireEvent.paste(box(), { clipboardData: { files: [png()], getData: () => '', types: ['Files'] } })).toBe(false);
+  });
+
+  it('rejects an image over 5 MB with the error and adds no chip', async () => {
+    setup();
+    const big = png('grande.png');
+    Object.defineProperty(big, 'size', { value: 5 * 1024 * 1024 + 1 });
+    paste([big]);
+    expect(await screen.findByRole('alert')).toHaveTextContent('La imagen pesa más de 5 MB: grande.png');
+    expect(screen.queryByRole('button', { name: /^Quitar/ })).not.toBeInTheDocument();
+  });
+
+  it('adds chips for the valid images and names only the oversized one in the error', async () => {
+    setup();
+    const big = png('grande.png');
+    Object.defineProperty(big, 'size', { value: 5 * 1024 * 1024 + 1 });
+    paste([png('bien.png'), big]);
+    expect(await screen.findByText('bien.png')).toBeInTheDocument();
+    expect(screen.getAllByRole('button', { name: /^Quitar/ })).toHaveLength(1);
+    expect(screen.getByRole('alert')).toHaveTextContent('La imagen pesa más de 5 MB: grande.png');
+    expect(screen.getByRole('alert')).not.toHaveTextContent('bien.png');
+  });
+
   it('adds no chip for pasted text', () => {
     setup();
     paste([], 'solo texto');
