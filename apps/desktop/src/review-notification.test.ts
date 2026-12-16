@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import type { PrReviewAlert, PrReviewer } from '@relay/shared';
+import type { PrReviewAlert } from '@relay/shared';
 import { ownPrFixture } from './ui/prFixtures';
 import { reviewNotification } from './review-notification';
 
-const alert = (state: PrReviewer['state']): PrReviewAlert => ({
+const alert = (state: PrReviewAlert['review']['state']): PrReviewAlert => ({
   pr: ownPrFixture({ repo: 'o/r', number: 7, title: 'Add X' }),
   review: { id: 'r1', login: 'ana', state, at: '2026-12-16T10:00:00Z', bot: false },
 });

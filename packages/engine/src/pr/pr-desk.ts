@@ -1,5 +1,5 @@
 import { EventEmitter } from 'node:events';
-import type { DeskPr, PrDeskState, PrReviewAlert } from '@relay/shared';
+import type { DeskPr, PrDeskState, PrReviewAlert, PrReviewer } from '@relay/shared';
 import type { SessionStore } from '../store/session-store';
 import type { GhClient } from './gh-client';
 
@@ -90,7 +90,7 @@ export class PrDesk extends EventEmitter<DeskEvents> {
       // current ids go last, so the cap only ever drops ids of reviews no longer on a polled PR
       const keptIds = [...(reviewsSeen ?? [])].filter((id) => !currentIds.has(id));
       this.store.setMeta(REVIEWS_SEEN_KEY, JSON.stringify([...keptIds, ...currentIds].slice(-SEEN_REVIEW_LIMIT)));
-      freshReviews = reviewsSeen ? reviews.filter((a) => !reviewsSeen.has(a.review.id) && this.alertsOnReview(a)) : [];
+      freshReviews = reviewsSeen ? reviews.filter((a): a is PrReviewAlert => !reviewsSeen.has(a.review.id) && this.alertsOnReview(a)) : [];
       fresh = seen ? prs.filter((pr) => { const key = deskKey(pr); return key !== null && !seen.has(key); }) : [];
     } catch (err) {
       this.current = { ...this.current, error: err instanceof Error ? err.message : String(err) };
@@ -114,7 +114,7 @@ export class PrDesk extends EventEmitter<DeskEvents> {
   }
 
   /** A review by someone else, not a bot, that is not dismissed. */
-  private alertsOnReview({ review }: PrReviewAlert): boolean {
+  private alertsOnReview({ review }: { review: PrReviewer }): boolean {
     return review.login.toLowerCase() !== this.viewer?.toLowerCase() && !review.bot && review.state !== 'DISMISSED';
   }
 
