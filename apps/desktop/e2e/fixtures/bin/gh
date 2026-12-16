@@ -16,6 +16,9 @@ JSON
         ;;
     esac
     ;;
+  "pr view") # the one PR, as a launch on it reads it
+    echo '{"number":7,"url":"https://github.com/demo/relay/pull/7","title":"DEMO-12 Fix flaky login","state":"OPEN","headRefName":"demo-12-login","headRefOid":"demo0001","baseRefName":"main","mergeable":"MERGEABLE","mergeStateStatus":"BLOCKED","isCrossRepository":false}'
+    ;;
   "auth status") ;;
   *) echo "gh stub: unsupported: $*" >&2; exit 1 ;;
 esac
