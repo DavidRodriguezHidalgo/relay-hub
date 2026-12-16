@@ -7,6 +7,8 @@ const ENTRIES_KEY = 'autofix.prs';
 const handledKey = (url: string) => `autofix.handled.${url}`;
 /** How many handled trigger keys are remembered per PR. */
 const HANDLED_LIMIT = 500;
+/** Agent states in which new triggers wait, unhandled, for a later poll. */
+const BUSY: Agent['state'][] = ['starting', 'working', 'needs-you'];
 
 /** The problems a PR has now, each under the key that makes it count once. */
 export function autofixTriggers(pr: DeskPr, viewer: string): { key: string; trigger: AutofixTrigger }[] {
@@ -93,6 +95,9 @@ export class Autofix extends EventEmitter<{ changed: [AutofixEntry[]] }> {
 
   /** The new triggers are marked handled before the launch or message, so a failure never repeats them. */
   private async act(pr: DeskPr, viewer: string): Promise<void> {
+    const agent = this.opts.agentOnPr(pr.repo, pr.number);
+    // a busy agent's own pushes would re-trigger it; its PR is read again at the first poll after its turn
+    if (agent && BUSY.includes(agent.state)) return;
     const handled = new Set(this.load<string>(handledKey(pr.url)));
     const fresh = autofixTriggers(pr, viewer).filter((t) => !handled.has(t.key));
     if (fresh.length === 0) return;
@@ -100,7 +105,6 @@ export class Autofix extends EventEmitter<{ changed: [AutofixEntry[]] }> {
     const triggers = fresh.map((t) => t.trigger);
     let error: string | null = null;
     try {
-      const agent = this.opts.agentOnPr(pr.repo, pr.number);
       if (agent) await this.opts.message(agent.id, autofixMessage(pr, triggers));
       else await this.opts.launch(pr.repo, pr.number, triggers);
     } catch (err) {

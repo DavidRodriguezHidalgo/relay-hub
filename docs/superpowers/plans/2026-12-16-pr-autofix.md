@@ -29,7 +29,8 @@
   - Reviews by bots count. A null `conflicting` (GitHub still checking) is not a trigger.
 - **One agent per PR, reused.**
   - With no agent on the PR, or only a retired one (`agentOnPr` from `@relay/shared` returns null), autofix starts a new fix agent with `launchPrAgent`.
-  - Otherwise it sends the new triggers as one message with `messageAgent`. That already queues behind a running turn and sends at once otherwise, so «while working, the trigger waits» needs no new code.
+  - While the PR's agent is `starting`, `working` or `needs-you`, triggers wait: nothing is marked handled or sent, and the PR is read again on the next poll after, so the agent's own pushes do not queue stale messages.
+  - Otherwise it sends the new triggers as one message with `messageAgent`, which resumes a done, stuck, merged or interrupted agent.
 - **The prompts** cover each trigger:
   - **Review comments:** fetch them with `gh`, change the code and push. Never reply on GitHub, never resolve threads, never comment. End with a summary per comment of what changed, or why nothing did.
   - **Conflicts:** rebase the agent's own unpushed work, or merge the base branch into the PR branch. Never force-push.

@@ -105,6 +105,32 @@ describe('Autofix', () => {
     expect(message.mock.calls[1]?.[1]).toContain('origin/feat/x');
   });
 
+  for (const busy of ['starting', 'working', 'needs-you'] as const) {
+    it(`waits while the agent is ${busy}, then sends only the triggers the PR has once it is done`, async () => {
+      const { autofix, launch, message, agentOnPr, store } = setup();
+      await autofix.set(own(), true, 'me');
+      agentOnPr.mockReturnValue(agentOf(busy));
+      await autofix.run([own({ kind: 'ci-failed', headOid: 'A' })], 'me');
+      expect(message).not.toHaveBeenCalled();
+      expect(store.getMeta(`autofix.handled.${URL}`)).toBe('[]');
+      agentOnPr.mockReturnValue(agentOf('done'));
+      await autofix.run([own({ kind: 'ci-failed', headOid: 'B', failingChecks: ['lint'] })], 'me');
+      expect(launch).not.toHaveBeenCalled();
+      expect(message).toHaveBeenCalledTimes(1);
+      expect(message.mock.calls[0]?.[1]).toContain('Checks que fallan: lint.');
+      expect(JSON.parse(store.getMeta(`autofix.handled.${URL}`) ?? '[]')).toEqual(['ci:B']);
+    });
+  }
+
+  it('does not act on switching on while the PR\'s agent is working', async () => {
+    const { autofix, launch, message, agentOnPr } = setup();
+    agentOnPr.mockReturnValue(agentOf('working'));
+    await autofix.set(own({ kind: 'ci-failed' }), true, 'me');
+    expect(launch).not.toHaveBeenCalled();
+    expect(message).not.toHaveBeenCalled();
+    expect(autofix.entries()).toHaveLength(1);
+  });
+
   it('starts a new agent when the only one is retired', async () => {
     const { autofix, launch, message, agentOnPr } = setup();
     agentOnPr.mockReturnValue(null);
