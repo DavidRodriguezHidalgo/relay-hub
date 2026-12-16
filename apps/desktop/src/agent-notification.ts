@@ -5,8 +5,9 @@ const MAX_BODY = 120;
 
 const shorten = (text: string): string => (text.length > MAX_BODY ? `${text.slice(0, MAX_BODY - 1)}…` : text);
 
-/** What a waiting agent is asking, else its last words. */
-function needsYouBody({ agent }: AgentEvent, waits: AgentWait[]): string {
+/** What the agent asked when it closed its turn, else what it is waiting on, else its last words. */
+function needsYouBody({ agent, question }: AgentEvent, waits: AgentWait[]): string {
+  if (question) return question;
   const wait = waits.find((w) => w.agentId === agent.id);
   if (wait?.kind === 'question') return wait.question.questions[0]?.question ?? '';
   if (wait?.kind === 'approval') return wait.approval.summary;

@@ -514,6 +514,27 @@ describe('Compose', () => {
     expect(screen.queryByText('captura.png')).not.toBeInTheDocument();
   });
 
+  it('keeps the text of a paste that also holds an image, and adds the chip', async () => {
+    setup();
+    const notPrevented = fireEvent.paste(box(), { clipboardData: { files: [png()], getData: () => 'hola', types: ['text/plain', 'Files'] } });
+    expect(notPrevented).toBe(true);
+    expect(await screen.findByText('captura.png')).toBeInTheDocument();
+  });
+
+  it('prevents the default of a paste that holds only an image', () => {
+    setup();
+    expect(fireEvent.paste(box(), { clipboardData: { files: [png()], getData: () => '', types: ['Files'] } })).toBe(false);
+  });
+
+  it('rejects an image over 5 MB with the error and adds no chip', async () => {
+    setup();
+    const big = png('grande.png');
+    Object.defineProperty(big, 'size', { value: 5 * 1024 * 1024 + 1 });
+    paste([big]);
+    expect(await screen.findByRole('alert')).toHaveTextContent('La imagen pesa más de 5 MB: grande.png');
+    expect(screen.queryByRole('button', { name: /^Quitar/ })).not.toBeInTheDocument();
+  });
+
   it('adds no chip for pasted text', () => {
     setup();
     paste([], 'solo texto');

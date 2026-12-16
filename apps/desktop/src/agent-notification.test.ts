@@ -7,7 +7,7 @@ const agent = (patch: Partial<Agent> = {}): Agent => ({
   id: 'a1', key: 'FCT-1', title: 'Fix it', task: { kind: 'issue' }, note: null, sessionId: 's1', cwd: null, branch: 'b', state: 'working',
   summary: null, pr: null, failure: null, createdAt: '2026-12-09T10:00:00.000Z', updatedAt: '2026-12-09T10:00:00.000Z', ...patch,
 });
-const event = (kind: AgentEvent['kind'], patch: Partial<Agent> = {}): AgentEvent => ({ kind, agent: agent(patch) });
+const event = (kind: AgentEvent['kind'], patch: Partial<Agent> = {}, question: string | null = null): AgentEvent => ({ kind, agent: agent(patch), question });
 const question = (text: string): AgentWait => ({
   kind: 'question', agentId: 'a1',
   question: { id: 'q1', sessionId: 's1', createdAt: '', questions: [{ question: text, header: 'h', options: [], multiSelect: false }] },
@@ -20,6 +20,10 @@ const approval = (summary: string, agentId = 'a1'): AgentWait => ({
 describe('agentNotification', () => {
   it('says what a waiting agent asks', () => {
     expect(agentNotification(event('needs-you'), [question('¿Qué rama uso?')])).toEqual({ title: 'FCT-1 te necesita', body: '¿Qué rama uso?' });
+  });
+
+  it('says the question of a closed turn instead of the summary', () => {
+    expect(agentNotification(event('needs-you', { summary: 'Hecho' }, '¿Abro el PR?'), []).body).toBe('¿Abro el PR?');
   });
 
   it('says which permission a waiting agent wants', () => {
