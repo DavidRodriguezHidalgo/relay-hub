@@ -287,6 +287,23 @@ describe('RelayEngine', () => {
     ).rejects.toBeInstanceOf(SessionBusyError);
   });
 
+  it('keeps an idle runner while it has tasks listed, and closes it once they end', async () => {
+    const client = new FakeAgentClient();
+    await startWithBasic(client, undefined, { idleTimeoutMs: 30 });
+    await engine!.send({ sessionId: 's-basic', prompt: 'a', mode: 'steer', origin: 'user' });
+    await tick();
+    client.taskStarted('k1', 'servidor', { taskKind: 'command', background: true });
+    client.result();
+    await tick();
+    await new Promise((r) => setTimeout(r, 80));
+    expect(engine!.runState().states['s-basic']?.state).toBe('idle');
+    expect(engine!.runState().tasks['s-basic']).toHaveLength(1);
+    client.task({ kind: 'ended', id: 'k1' });
+    await tick();
+    await new Promise((r) => setTimeout(r, 80));
+    expect(engine!.runState().states['s-basic']).toBeUndefined();
+  });
+
   it('closes an idle runner after the idle timeout and drops its state', async () => {
     const client = new FakeAgentClient();
     await startWithBasic(client, undefined, { idleTimeoutMs: 30 });

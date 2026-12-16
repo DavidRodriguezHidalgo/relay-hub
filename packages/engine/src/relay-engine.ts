@@ -1179,6 +1179,11 @@ export class RelayEngine {
       this.idleTimers.delete(sessionId);
       const runner = this.runners.get(sessionId);
       if (!runner || (runner.state !== 'idle' && runner.state !== 'error')) return;
+      // closing would end the subagents and background commands it still lists
+      if (runner.tasks.length > 0) {
+        this.scheduleIdleClose(sessionId, 'idle');
+        return;
+      }
       this.runners.delete(sessionId);
       void runner.close();
     }, this.idleTimeoutMs);

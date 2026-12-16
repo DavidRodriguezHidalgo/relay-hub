@@ -176,17 +176,11 @@ export class SessionRunner extends EventEmitter<RunnerEvents> {
 
   /** Applies what the runtime said about a task; an id it never announced adds nothing. */
   private applyTask(e: TaskEvent): void {
-    if (e.kind === 'background-set') {
-      const live = new Set(e.ids);
-      for (const t of this.taskMap.values()) if (t.background && !live.has(t.id)) this.taskMap.delete(t.id);
-      this.emit('tasks', this.tasks);
-      return;
-    }
-    const task = this.taskMap.get(e.id);
-    if (e.kind !== 'started' && !task) return;
+    const next = new Map(this.taskMap);
+    const task = e.kind === 'background-set' ? undefined : next.get(e.id);
     switch (e.kind) {
       case 'started':
-        this.taskMap.set(e.id, {
+        next.set(e.id, {
           id: e.id,
           toolUseId: e.toolUseId,
           kind: e.taskKind,
@@ -200,16 +194,28 @@ export class SessionRunner extends EventEmitter<RunnerEvents> {
         });
         break;
       case 'progress':
-        this.taskMap.set(e.id, { ...task!, toolUses: e.toolUses, lastTool: e.lastTool, summary: e.summary, description: e.description });
+        if (task) next.set(e.id, { ...task, toolUses: e.toolUses, lastTool: e.lastTool, summary: e.summary, description: e.description });
         break;
       case 'updated':
-        if (e.status === 'completed' || e.status === 'failed' || e.status === 'killed') this.taskMap.delete(e.id);
-        else this.taskMap.set(e.id, { ...task!, background: e.background ?? task!.background, description: e.description ?? task!.description });
+        if (!task) break;
+        if (e.status === 'completed' || e.status === 'failed' || e.status === 'killed') next.delete(e.id);
+        else next.set(e.id, { ...task, background: e.background ?? task.background, description: e.description ?? task.description });
         break;
       case 'ended':
-        this.taskMap.delete(e.id);
+        next.delete(e.id);
         break;
+      case 'background-set': {
+        const live = new Set(e.ids);
+        for (const t of next.values()) {
+          if (live.has(t.id)) next.set(t.id, { ...t, background: true });
+          else if (t.background) next.delete(t.id);
+        }
+        break;
+      }
     }
+    if (JSON.stringify([...next.values()]) === JSON.stringify(this.tasks)) return;
+    this.taskMap.clear();
+    for (const [id, t] of next) this.taskMap.set(id, t);
     this.emit('tasks', this.tasks);
   }
 
@@ -299,6 +305,7 @@ export class SessionRunner extends EventEmitter<RunnerEvents> {
     if (this.consuming) await bounded(this.consuming);
     this.run = null;
     this.input = null;
+    this.clearTasks();
   }
 
   private startRun(): void {

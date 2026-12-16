@@ -67,6 +67,36 @@ describe('SessionRunner tasks', () => {
     expect(runner.tasks.map((t) => t.id)).toEqual(['k2']);
   });
 
+  it('marks a task the runtime lists as background', async () => {
+    const { client, runner, lists } = await started();
+    client.taskStarted('k1');
+    client.task({ kind: 'background-set', ids: ['k1'] });
+    await tick();
+    expect(runner.tasks.map((t) => [t.id, t.background])).toEqual([['k1', true]]);
+    const seen = lists.length;
+    client.task({ kind: 'background-set', ids: ['k1'] });
+    await tick();
+    expect(lists).toHaveLength(seen);
+  });
+
+  it('emits nothing when an event changes nothing', async () => {
+    const { client, lists } = await started();
+    client.taskStarted('k1');
+    await tick();
+    client.task({ kind: 'updated', id: 'k1', status: 'running', background: null, description: null });
+    await tick();
+    expect(lists).toHaveLength(1);
+  });
+
+  it('clears the tasks when it closes, telling listeners', async () => {
+    const { client, runner, lists } = await started();
+    client.taskStarted('k1');
+    await tick();
+    await runner.close();
+    expect(runner.tasks).toEqual([]);
+    expect(lists.at(-1)).toEqual([]);
+  });
+
   it('drops a background task the runtime no longer lists, and keeps foreground ones', async () => {
     const { client, runner } = await started();
     client.taskStarted('fg');
@@ -82,7 +112,6 @@ describe('SessionRunner tasks', () => {
     client.taskStarted('k1');
     await tick();
     await runner.close();
-    expect(runner.tasks).toHaveLength(1);
     await runner.send('again', { mode: 'steer', origin: 'user' });
     expect(runner.tasks).toEqual([]);
     expect(lists.at(-1)).toEqual([]);
