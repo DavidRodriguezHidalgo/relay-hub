@@ -1,10 +1,10 @@
 import type { QueuedMessage } from './queue';
 import type { TranscriptEntry } from './transcript';
 
-/** The tool an agent calls to close its turn; the UI draws the reply box from the call. */
 /** The file extensions of the images a message can carry, in lower case with the dot. */
 export const ATTACHMENT_EXTENSIONS: readonly string[] = ['.png', '.jpg', '.jpeg', '.gif', '.webp'];
 
+/** The tool an agent calls to close its turn; the UI draws the reply box from the call. */
 export const REPLY_TOOL = 'mcp__relay__cerrar_turno';
 
 export type SessionState = 'idle' | 'running' | 'waiting-approval' | 'error';
