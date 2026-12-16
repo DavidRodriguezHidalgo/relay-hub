@@ -113,8 +113,8 @@ describe('ExecGhClient.deskPrs', () => {
     const { run, calls } = gh([mine({
       reviewDecision: 'CHANGES_REQUESTED', mergeable: 'CONFLICTING', baseRefName: 'develop',
       latestReviews: { nodes: [
-        { author: { __typename: 'Bot', login: 'copilot' }, state: 'COMMENTED', submittedAt: '2026-12-01T10:00:00Z' },
-        { author: { __typename: 'User', login: 'ana' }, state: 'CHANGES_REQUESTED', submittedAt: '2026-12-02T10:00:00Z' },
+        { id: 'R1', author: { __typename: 'Bot', login: 'copilot' }, state: 'COMMENTED', submittedAt: '2026-12-01T10:00:00Z' },
+        { id: 'R2', author: { __typename: 'User', login: 'ana' }, state: 'CHANGES_REQUESTED', submittedAt: '2026-12-02T10:00:00Z' },
       ] },
       reviewThreads: { nodes: [{ isResolved: true }, { isResolved: false }, { isResolved: false }] },
       reviewRequests: { nodes: [
@@ -127,8 +127,8 @@ describe('ExecGhClient.deskPrs', () => {
     expect(own?.review).toEqual({
       decision: 'CHANGES_REQUESTED',
       reviews: [
-        { login: 'ana', state: 'CHANGES_REQUESTED', at: '2026-12-02T10:00:00Z', bot: false },
-        { login: 'copilot', state: 'COMMENTED', at: '2026-12-01T10:00:00Z', bot: true },
+        { id: 'R2', login: 'ana', state: 'CHANGES_REQUESTED', at: '2026-12-02T10:00:00Z', bot: false },
+        { id: 'R1', login: 'copilot', state: 'COMMENTED', at: '2026-12-01T10:00:00Z', bot: true },
       ],
       unresolvedThreads: 2,
       conflicting: true,
@@ -139,18 +139,19 @@ describe('ExecGhClient.deskPrs', () => {
     expect(calls).toHaveLength(1);
   });
 
-  it('keeps only submitted reviews by a known author, and maps an APPROVED decision', async () => {
+  it('keeps only submitted reviews by a known author with an id, and maps an APPROVED decision', async () => {
     const { run } = gh([mine({
       reviewDecision: 'APPROVED',
       latestReviews: { nodes: [
-        { author: { __typename: 'User', login: 'ana' }, state: 'APPROVED', submittedAt: '2026-12-02T10:00:00Z' },
-        { author: { __typename: 'User', login: 'bo' }, state: 'PENDING', submittedAt: null },
-        { author: null, state: 'COMMENTED', submittedAt: '2026-12-03T10:00:00Z' },
+        { id: 'R3', author: { __typename: 'User', login: 'ana' }, state: 'APPROVED', submittedAt: '2026-12-02T10:00:00Z' },
+        { id: 'R4', author: { __typename: 'User', login: 'bo' }, state: 'PENDING', submittedAt: null },
+        { id: 'R5', author: null, state: 'COMMENTED', submittedAt: '2026-12-03T10:00:00Z' },
+        { author: { __typename: 'User', login: 'cy' }, state: 'COMMENTED', submittedAt: '2026-12-04T10:00:00Z' },
       ] },
     }, 'SUCCESS')]);
     const [pr] = await new ExecGhClient(run).deskPrs('me');
     expect(pr?.review?.decision).toBe('APPROVED');
-    expect(pr?.review?.reviews).toEqual([{ login: 'ana', state: 'APPROVED', at: '2026-12-02T10:00:00Z', bot: false }]);
+    expect(pr?.review?.reviews).toEqual([{ id: 'R3', login: 'ana', state: 'APPROVED', at: '2026-12-02T10:00:00Z', bot: false }]);
   });
 
   it.each([['MERGEABLE', false], ['UNKNOWN', null]])('maps mergeable %s to conflicting %s', async (mergeable, conflicting) => {
