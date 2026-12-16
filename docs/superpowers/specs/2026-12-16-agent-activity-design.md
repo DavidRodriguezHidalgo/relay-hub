@@ -42,6 +42,7 @@ The Claude app shows each subagent's task and progress, and keeps a list of what
      - how long it has been running.
    - The strip is hidden when nothing is running.
    - On an agent's page, the header shows «· N en segundo plano» next to the state while background tasks run, so a finished turn with work still going does not read as idle.
+   - The session page's header also shows «· N en segundo plano».
 
 ## Non-goals
 

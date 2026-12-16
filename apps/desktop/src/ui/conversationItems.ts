@@ -46,7 +46,8 @@ export function actionLine(name: string, input: unknown): string {
       case 'Agent':
       case 'Task': {
         const type = str(i.subagent_type);
-        return `Subagente: ${str(i.description)}${type ? ` (${type})` : ''}`;
+        const description = str(i.description).trim();
+        return `Subagente${description ? `: ${description}` : ''}${type ? ` (${type})` : ''}`;
       }
       case 'AskUserQuestion': {
         const first = (i.questions as { question?: unknown }[] | undefined)?.[0];

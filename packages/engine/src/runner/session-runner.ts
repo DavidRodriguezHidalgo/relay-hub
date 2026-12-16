@@ -338,8 +338,13 @@ export class SessionRunner extends EventEmitter<RunnerEvents> {
       needsApproval: (toolName, input) =>
         this.approvals.needsApproval({ sessionId: this.sessionId, toolName, input, cwd: this.cwd }),
     });
-    this.consuming = this.consume(this.run).catch((err: unknown) =>
-      this.fail(err instanceof Error ? err.message : String(err)),
+    const run = this.run;
+    this.consuming = this.consume(run).then(
+      // the stream ended on its own: the process that ran the tasks is gone (fail() already cleared a failed run)
+      () => {
+        if (this.run === run) this.clearTasks();
+      },
+      (err: unknown) => this.fail(err instanceof Error ? err.message : String(err)),
     );
   }
 

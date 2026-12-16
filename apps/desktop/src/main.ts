@@ -23,7 +23,7 @@ import { createTray } from './tray';
 import { calendarAlert, trayTitle } from './calendar-status';
 import { startCrashReporting, reportingChoice, setReportingChoice } from './telemetry';
 import { withHomebrewPath } from './homebrew-path';
-import { quitLabel } from './quit-warning';
+import { quitLabel, quitTitle } from './quit-warning';
 
 // MAIN_WINDOW_VITE_DEV_SERVER_URL and MAIN_WINDOW_VITE_NAME are declared by forge.env.d.ts.
 
@@ -326,7 +326,7 @@ async function confirmQuit(active: { title: string; state: string; background: n
     buttons: ['Salir', 'Cancelar'],
     defaultId: 1,
     cancelId: 1,
-    message: 'Hay agentes trabajando',
+    message: quitTitle(active),
     detail: `${active.map((s) => `• ${s.title} (${quitLabel(s)})`).join('\n')}\n\nSalir los interrumpe.`,
   });
   return response === 0;

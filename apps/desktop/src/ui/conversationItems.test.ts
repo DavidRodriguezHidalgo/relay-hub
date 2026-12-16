@@ -225,6 +225,11 @@ describe('actionLine', () => {
     expect(actionLine('Task', { description: 'Buscar X', prompt: 'p' })).toBe('Subagente: Buscar X');
   });
 
+  it('names a subagent without a description by its type, or not at all', () => {
+    expect(actionLine('Agent', { prompt: 'p' })).toBe('Subagente');
+    expect(actionLine('Agent', { prompt: 'p', subagent_type: 'Explore' })).toBe('Subagente (Explore)');
+  });
+
   it('counts no lines for an empty side of an edit', () => {
     expect(actionLine('Edit', { file_path: 'src/a.ts', old_string: '', new_string: 'x\ny' })).toBe('Editado src/a.ts · +2 −0');
   });

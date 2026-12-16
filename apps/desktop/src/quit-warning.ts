@@ -6,3 +6,8 @@ export function quitLabel(s: { state: string; background: number }): string {
   const parts = [STATE_LABEL[s.state], s.background > 0 ? `${s.background} en segundo plano` : undefined];
   return parts.filter((p) => p !== undefined).join(' · ');
 }
+
+/** The quit dialog's title: agents when any session is mid-turn or waiting for approval, else only background work. */
+export function quitTitle(active: { state: string }[]): string {
+  return active.some((s) => s.state in STATE_LABEL) ? 'Hay agentes trabajando' : 'Hay trabajo en segundo plano';
+}

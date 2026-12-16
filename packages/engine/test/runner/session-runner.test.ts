@@ -153,6 +153,17 @@ describe('SessionRunner tasks', () => {
     expect(lists.at(-1)).toEqual([]);
   });
 
+  it('drops the tasks of a run whose stream ended without an error', async () => {
+    const { client, runner, lists } = await started();
+    client.taskStarted('k1', 'pnpm test --watch', { background: true });
+    await tick();
+    expect(runner.tasks.map((t) => t.id)).toEqual(['k1']);
+    client.out.end();
+    await tick();
+    expect(runner.tasks).toEqual([]);
+    expect(lists.at(-1)).toEqual([]);
+  });
+
   it('drops the tasks of a run that failed', async () => {
     const { client, runner, lists } = await started();
     client.taskStarted('k1');
