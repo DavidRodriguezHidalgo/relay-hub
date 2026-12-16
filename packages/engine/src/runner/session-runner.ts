@@ -8,7 +8,7 @@ import type {
   QueuedMessage,
   SessionState,
 } from '@relay/shared';
-import { explainApiError } from '@relay/shared';
+import { explainApiError, REPLY_TOOL } from '@relay/shared';
 import type { ApprovalQueue } from '../approvals/approval-queue';
 import type { QuestionQueue } from '../questions/question-queue';
 import type { AgentClient, AgentInput, AgentRun } from './agent-client';
@@ -26,6 +26,8 @@ export interface SessionRunnerOptions {
   closeTimeoutMs?: number;
   /** Model every run of this session starts on; a switch replaces it. */
   model?: string;
+  /** Gives the agent the `cerrar_turno` tool. */
+  replyBox?: boolean;
 }
 
 /** A finished turn: who caused it, its last reply, and the error if it failed. */
@@ -35,6 +37,8 @@ export interface TurnEnd {
   error: string | null;
   /** The turn was interrupted before it completed. */
   aborted: boolean;
+  /** The turn's last tool call was `cerrar_turno` with a question. */
+  asked: boolean;
   /** The code Claude Code attached when the request itself failed, so the cause is not guessed from wording. */
   apiError?: string;
 }
@@ -62,11 +66,14 @@ export class SessionRunner extends EventEmitter<RunnerEvents> {
   private readonly closeTimeoutMs: number;
   private resumeId: string | null;
   private model: string | undefined;
+  private readonly replyBox: boolean | undefined;
   private running: string | null = null;
   private readonly originsById = new Map<string, MessageOrigin>();
   /** Origins settled since the last turn-end. */
   private settledOrigins: MessageOrigin[] = [];
   private lastText: string | null = null;
+  /** The last tool call of the turn's main thread. */
+  private lastToolUse: { name: string; input: unknown } | null = null;
   private input: AsyncQueue<AgentInput> | null = null;
   private run: AgentRun | null = null;
   private consuming: Promise<void> | null = null;
@@ -106,6 +113,7 @@ export class SessionRunner extends EventEmitter<RunnerEvents> {
     this.closeTimeoutMs = opts.closeTimeoutMs ?? 5_000;
     this.resumeId = opts.resume === undefined ? opts.sessionId : opts.resume;
     this.model = opts.model;
+    this.replyBox = opts.replyBox;
     this.approvals.on('pending', this.onPending);
     this.approvals.on('resolved', this.onResolved);
   }
@@ -241,6 +249,7 @@ export class SessionRunner extends EventEmitter<RunnerEvents> {
     this.run = this.client.start({
       sessionId: this.resumeId,
       model: this.model,
+      replyBox: this.replyBox,
       cwd: this.cwd,
       input: this.input,
       canUseTool: (toolName, input, blockedPath, signal) =>
@@ -266,6 +275,7 @@ export class SessionRunner extends EventEmitter<RunnerEvents> {
           if (m.type === 'assistant' && !m.sidechain) {
             const text = m.blocks.flatMap((b) => (b.kind === 'text' && b.text.trim() ? [b.text] : [])).join('\n');
             if (text) this.lastText = text;
+            for (const b of m.blocks) if (b.kind === 'tool_use') this.lastToolUse = { name: b.name, input: b.input };
           }
           this.emit('entry', {
             uuid: m.uuid,
@@ -343,10 +353,18 @@ export class SessionRunner extends EventEmitter<RunnerEvents> {
   }
 
   private emitTurnEnd(error: string | null, aborted = false, apiError?: string): void {
-    const end: TurnEnd = { origins: this.settledOrigins, lastText: this.lastText, error, aborted, ...(apiError ? { apiError } : {}) };
+    const end: TurnEnd = { origins: this.settledOrigins, lastText: this.lastText, error, aborted, asked: this.asked(), ...(apiError ? { apiError } : {}) };
     this.settledOrigins = [];
     this.lastText = null;
+    this.lastToolUse = null;
     this.emit('turn-end', end);
+  }
+
+  private asked(): boolean {
+    const call = this.lastToolUse;
+    if (call?.name !== REPLY_TOOL) return false;
+    const question = (call.input as { question?: unknown } | null)?.question;
+    return typeof question === 'string' && question.trim() !== '';
   }
 
   /** Drops the run so the next send starts a fresh one; pending approvals are denied first. */

@@ -524,7 +524,7 @@ export class RelayEngine {
       const cwd = await workdir();
       this.desk.update(id, { cwd });
       await this.createSession({
-        project: cwd, prompt: text, origin: 'user', inPlace: true,
+        project: cwd, prompt: text, origin: 'user', inPlace: true, replyBox: true,
         onSessionId: (sessionId) => {
           if (agent.task.kind === 'cleanup') this.approvals.useCleanupRules(sessionId, this.retiredWorktrees());
           this.desk.update(id, { sessionId, state: 'working' });
@@ -747,7 +747,7 @@ export class RelayEngine {
       ? agent.pr
       : agent.task.kind !== 'cleanup' && agent.cwd ? await this.gh.findPrForBranch(agent.cwd, agent.branch).catch(() => null) : null;
     if (this.closing || this.desk.get(agent.id)?.state === 'retired') return;
-    const state = turnOutcome(end.lastText, pr !== null, agent.task.kind === 'issue' || agent.task.kind === 'pr');
+    const state = turnOutcome(end.lastText, pr !== null, agent.task.kind === 'issue' || agent.task.kind === 'pr', end.asked);
     const next = this.desk.update(agent.id, {
       state, summary: end.lastText, pr: pr && { repo: pr.repo, number: pr.number, url: pr.url }, failure: null,
     });
@@ -912,6 +912,8 @@ export class RelayEngine {
      * the session living in it.
      */
     inPlace?: boolean;
+    /** Gives the session the `cerrar_turno` tool. */
+    replyBox?: boolean;
   }): Promise<{ sessionId: string; cwd: string }> {
     const dir = await this.resolveProject(req.project);
     if (!req.branch && !req.inPlace) await this.refuseMainCheckout(dir);
@@ -932,6 +934,7 @@ export class RelayEngine {
       questions: this.questions,
       // always asked for, so a new session never inherits whatever a past /model command saved
       model,
+      replyBox: req.replyBox,
     });
     // what the runner says before it has an id, the first prompt among it, is published once it is wired
     const early: LiveEntry[] = [];
@@ -1075,6 +1078,7 @@ export class RelayEngine {
       approvals: this.approvals,
       questions: this.questions,
       model: this.store.getMeta(modelKey(sessionId)) ?? undefined,
+      replyBox: this.desk.list().some((a) => a.sessionId === sessionId) || undefined,
     });
     this.wire(runner, session);
     return runner;

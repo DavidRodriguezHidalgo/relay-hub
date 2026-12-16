@@ -157,7 +157,7 @@ describe('agent lifecycle', () => {
     expect(agent).toMatchObject({ key: 'FCT-1', title: 'Arreglar el PO', state: 'working', sessionId: 's-agent' });
     expect(agent.branch).toBe(`agent/fct-1-${agent.id.slice(0, 6)}`);
     expect(agent.cwd).toBe(join(`${repo}-worktrees`, agent.branch.replaceAll('/', '-')));
-    expect(client.lastOpts).toMatchObject({ sessionId: null, cwd: agent.cwd });
+    expect(client.lastOpts).toMatchObject({ sessionId: null, cwd: agent.cwd, replyBox: true });
     expect(client.received[0]?.text).toContain('Arreglar el PO');
   });
 
@@ -274,7 +274,7 @@ describe('agent lifecycle', () => {
     const id = (engine!.agentWaits()[0] as { question: PendingQuestion }).question.id;
     await engine!.answerAgentWait(id, { kind: 'question', answers: { '¿A o B?': 'B' } });
     await until(() => client.received.length > 0, 'the answer to reach the session');
-    expect(client.starts[0]).toMatchObject({ sessionId: 's-agent', cwd: agent.cwd });
+    expect(client.starts[0]).toMatchObject({ sessionId: 's-agent', cwd: agent.cwd, replyBox: true });
     expect(client.received[0]!.text).toBe('Respuesta a tu pregunta «¿A o B?»: B');
     expect(engine!.agentWaits()).toEqual([]);
   });

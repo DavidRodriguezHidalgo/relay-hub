@@ -6,6 +6,7 @@ export { SessionStore } from './store/session-store';
 export type { CachedSession } from './store/session-store';
 export { AgentDesk } from './agents/agent-desk';
 export { agentBranch, agentPrompt } from './agents/agent-prompt';
+export { REPLY_TOOL } from '@relay/shared';
 export { turnOutcome } from './agents/turn-outcome';
 export { SessionIndex } from './index/session-index';
 export type { SessionIndexOptions } from './index/session-index';

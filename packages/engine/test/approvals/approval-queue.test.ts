@@ -183,6 +183,16 @@ describe('ApprovalQueue.needsApproval for AskUserQuestion', () => {
   });
 });
 
+describe('ApprovalQueue for cerrar_turno', () => {
+  it('needs no approval and is allowed without a card', async () => {
+    const q = new ApprovalQueue();
+    const req = { sessionId: 's1', toolName: 'mcp__relay__cerrar_turno', input: { recap: 'r' }, cwd: '/work' };
+    expect(q.needsApproval(req)).toBe(false);
+    await expect(q.request({ ...req, signal: new AbortController().signal })).resolves.toEqual({ behavior: 'allow' });
+    expect(q.pending()).toEqual([]);
+  });
+});
+
 describe('ApprovalQueue for a cleanup session', () => {
   const home = '/Users/demo';
   const cleanupCwd = '/tmp/relay-cleanup/a1';

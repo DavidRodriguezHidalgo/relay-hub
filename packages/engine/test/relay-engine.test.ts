@@ -482,6 +482,7 @@ describe('RelayEngine', () => {
     const creating = engine!.createSession({ project: 'myrepo', branch: 'feat/new', prompt: 'Add a README', origin: 'user' });
     for (let i = 0; !sessionClient.lastOpts && i < 100; i += 1) await tick();
     expect(sessionClient.lastOpts).toMatchObject({ sessionId: null, cwd: join(repo + '-worktrees', 'feat-new') });
+    expect(sessionClient.lastOpts!.replyBox).toBeUndefined();
     sessionClient.init('new-session-1');
     const created = await creating;
     expect(created).toEqual({ sessionId: 'new-session-1', cwd: join(repo + '-worktrees', 'feat-new') });

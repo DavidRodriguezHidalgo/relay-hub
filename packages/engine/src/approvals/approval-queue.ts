@@ -1,6 +1,6 @@
 import { EventEmitter } from 'node:events';
 import { randomUUID } from 'node:crypto';
-import type { ApprovalDecision, PendingApproval } from '@relay/shared';
+import { REPLY_TOOL, type ApprovalDecision, type PendingApproval } from '@relay/shared';
 import { classifyCleanupToolUse } from './cleanup-rules';
 import { classifyToolUse, tooBroadPattern, type Verdict } from './rules';
 
@@ -76,6 +76,7 @@ export class ApprovalQueue extends EventEmitter<QueueEvents> {
   }
 
   private classify(req: Omit<ApprovalRequest, 'signal'>): Verdict {
+    if (req.toolName === REPLY_TOOL) return { outcome: 'allow' };
     const retired = this.cleanupSessions.get(req.sessionId);
     return retired
       ? this.classifyCleanup(req.toolName, req.input, req.cwd, retired)
