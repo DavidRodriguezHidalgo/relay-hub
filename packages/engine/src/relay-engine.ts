@@ -887,7 +887,7 @@ export class RelayEngine {
   activeSessions(): { id: string; title: string; state: SessionState; background: number }[] {
     const titles = new Map(this.listSessions().map((s) => [s.id, s.title]));
     return [...this.runners.entries()]
-      .map(([id, r]) => ({ id, title: titles.get(id) ?? id, state: r.state, background: r.tasks.length }))
+      .map(([id, r]) => ({ id, title: titles.get(id) ?? id, state: r.state, background: r.tasks.filter((t) => t.background).length }))
       .filter((s) => s.state === 'running' || s.state === 'waiting-approval' || s.background > 0);
   }
 

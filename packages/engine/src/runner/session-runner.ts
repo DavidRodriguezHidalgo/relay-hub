@@ -228,7 +228,7 @@ export class SessionRunner extends EventEmitter<RunnerEvents> {
     if (kept.length === this.taskMap.size) return;
     this.taskMap.clear();
     for (const t of kept) this.taskMap.set(t.id, t);
-    this.emit("tasks", this.tasks);
+    this.emit('tasks', this.tasks);
   }
 
   /** Forgets every task: the process that ran them is gone. */
