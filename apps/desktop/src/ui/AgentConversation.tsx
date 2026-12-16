@@ -407,10 +407,9 @@ export function Compose({ label, placeholder, send, attach }: ComposeProps) {
     const images = imagesIn(list);
     if (images.length === 0) return;
     if (!keepDefault) e.preventDefault();
-    const tooBig = images.find((f) => f.size > MAX_ATTACHMENT_BYTES);
-    if (tooBig) return setError(attachmentTooLarge(tooBig.name));
-    setError(null);
-    setFiles((prev) => [...prev, ...images]);
+    const tooBig = images.filter((f) => f.size > MAX_ATTACHMENT_BYTES);
+    setError(tooBig.length > 0 ? attachmentTooLarge(tooBig.map((f) => f.name).join(', ')) : null);
+    setFiles((prev) => [...prev, ...images.filter((f) => !tooBig.includes(f))]);
   };
   return (
     <form
@@ -450,8 +449,12 @@ export function Compose({ label, placeholder, send, attach }: ComposeProps) {
             e.preventDefault();
             if (canSend) void submit();
           }}
-          // with text on the clipboard the default paste inserts it at the cursor
-          onPaste={(e) => take(e, e.clipboardData.files, e.clipboardData.types.includes('text/plain'))}
+          // the default paste inserts clipboard text at the cursor, unless the text is only the pasted files' names
+          onPaste={(e) => {
+            const names = new Set(Array.from(e.clipboardData.files, (f) => f.name));
+            const lines = e.clipboardData.getData('text/plain').trim().split('\n').map((l) => l.trim());
+            take(e, e.clipboardData.files, e.clipboardData.types.includes('text/plain') && !lines.every((l) => names.has(l)));
+          }}
           onDragOver={(e) => e.preventDefault()}
           onDrop={(e) => {
             // a dropped file the box does not take would otherwise open in the window

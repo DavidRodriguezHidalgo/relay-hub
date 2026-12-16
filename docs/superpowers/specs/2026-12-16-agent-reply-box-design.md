@@ -21,11 +21,14 @@ On an agent's page in Relay, the agent's messages show as raw text. When the age
    - Pressing a button sends its label to the agent, the same way as typing it. Once a button is pressed or another message is sent, the box no longer offers buttons.
    - The call never shows an approval card.
    - A turn that ends with a `cerrar_turno` call carrying a question counts as `needs-you`, the same as a turn whose last words end in «?».
+   - The «Te necesita» notification shows the question from `cerrar_turno` when there is one.
    - Only Relay's agents get the tool. A session you drive from Relay does not.
 3. **Attachments.** In the compose box, pasting (⌘V) or dropping an image adds it as a chip with a ✕ to remove it.
    - On send, Relay writes each image to its attachments folder (`<userData>/attachments/<uuid>.<ext>`) and appends its absolute path to the message text, one per line, so the agent reads it with Read.
    - A Read of a file in that folder needs no card, which keeps the attachments folder out of the outside-the-folder rule.
    - Attachments work in both compose boxes, the agent's and the session's.
+   - Images over 5 MB are refused, in the box and in the engine.
+   - Pasting an image together with text keeps the text, unless that text is only the file names.
 4. **Enter sends.** In both compose boxes, Enter sends and Shift+Enter inserts a new line. Enter during IME composition (`isComposing`) does not send.
 
 ## Look
