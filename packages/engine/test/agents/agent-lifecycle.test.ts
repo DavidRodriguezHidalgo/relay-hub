@@ -236,6 +236,18 @@ describe('agent lifecycle', () => {
     expect(engine!.agents()[0]).toMatchObject({ state: 'needs-you', summary: '¿Uso A o B?' });
   });
 
+  it('hands the question of the closing cerrar_turno to the needs-you event', async () => {
+    await start();
+    engine!.setAgentRepo(repo);
+    await launch();
+    const asked: (string | null)[] = [];
+    engine!.onAgentEvent((e) => asked.push(e.question));
+    client.toolUse('c1', REPLY_TOOL, { recap: 'Hecho', question: '¿Abro el PR?' });
+    client.result();
+    await until(() => asked.length > 0, 'the event');
+    expect(asked).toEqual(['¿Abro el PR?']);
+  });
+
   it('is stuck with the classified failure when the turn errors', async () => {
     await start();
     engine!.setAgentRepo(repo);
@@ -876,6 +888,12 @@ describe('agent lifecycle', () => {
     it.each(['captura', 'notas.txt', 'x.png.exe', 'x.svg'])('rejects %s', async (name) => {
       await start({ attachmentsDir: true });
       await expect(engine!.saveAttachment(name, bytes)).rejects.toThrow();
+    });
+
+    it('rejects an image over 5 MB and accepts one of exactly 5 MB', async () => {
+      await start({ attachmentsDir: true });
+      await expect(engine!.saveAttachment('grande.png', new Uint8Array(5 * 1024 * 1024 + 1))).rejects.toThrow('La imagen pesa más de 5 MB: grande.png');
+      await expect(engine!.saveAttachment('justa.png', new Uint8Array(5 * 1024 * 1024))).resolves.toMatch(/\.png$/);
     });
 
     it.each(['a.jpg', 'a.JPEG', 'a.gif', 'a.webp'])('accepts %s', async (name) => {

@@ -39,6 +39,8 @@ export interface TurnEnd {
   aborted: boolean;
   /** The turn's last tool call was `cerrar_turno` with a question. */
   asked: boolean;
+  /** That question; null when `asked` is false. */
+  question: string | null;
   /** The code Claude Code attached when the request itself failed, so the cause is not guessed from wording. */
   apiError?: string;
 }
@@ -370,7 +372,7 @@ export class SessionRunner extends EventEmitter<RunnerEvents> {
   }
 
   private emitTurnEnd(error: string | null, aborted = false, apiError?: string): void {
-    const end: TurnEnd = { origins: this.settledOrigins, lastText: this.replyRecap ?? this.lastText, error, aborted, asked: this.asked(), ...(apiError ? { apiError } : {}) };
+    const end: TurnEnd = { origins: this.settledOrigins, lastText: this.replyRecap ?? this.lastText, error, aborted, asked: this.question() !== null, question: this.question(), ...(apiError ? { apiError } : {}) };
     this.settledOrigins = [];
     this.lastText = null;
     this.replyRecap = null;
@@ -378,11 +380,11 @@ export class SessionRunner extends EventEmitter<RunnerEvents> {
     this.emit('turn-end', end);
   }
 
-  private asked(): boolean {
+  private question(): string | null {
     const call = this.lastToolUse;
-    if (call?.name !== REPLY_TOOL || call.failed) return false;
+    if (call?.name !== REPLY_TOOL || call.failed) return null;
     const question = (call.input as { question?: unknown } | null)?.question;
-    return typeof question === 'string' && question.trim() !== '';
+    return typeof question === 'string' && question.trim() !== '' ? question : null;
   }
 
   /** Drops the run so the next send starts a fresh one; pending approvals are denied first. */

@@ -18,7 +18,7 @@ export type {
   RunState,
   SessionState,
 } from './runner';
-export { attachmentExtension, REPLY_TOOL } from './runner';
+export { MAX_ATTACHMENT_BYTES, attachmentExtension, attachmentTooLarge, REPLY_TOOL } from './runner';
 export type { CheckoutPlan, CheckoutResult, UpdateCheck, UpdateMode } from './updates';
 export type { ModelChoice, NewSessionModel, RelaySettings } from './models';
 export { RECOMMENDED_MODEL_ID, newSessionModelSentence, newSessionModelIsTrouble } from './models';
