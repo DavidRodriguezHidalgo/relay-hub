@@ -557,10 +557,6 @@ export class RelayEngine {
     return () => this.agentMessageListeners.delete(listener);
   }
 
-  /**
-   * Sends the user's words to an agent. A run that is mid-turn, or stopped on a question or
-   * permission, gets it queued behind its turn; any other agent gets it now and goes back to work.
-   */
   /** Saves an image the user attached and returns its absolute path, where agents can read it. */
   async saveAttachment(name: string, bytes: Uint8Array): Promise<string> {
     const ext = extname(name).toLowerCase();
@@ -571,6 +567,10 @@ export class RelayEngine {
     return path;
   }
 
+  /**
+   * Sends the user's words to an agent. A run that is mid-turn, or stopped on a question or
+   * permission, gets it queued behind its turn; any other agent gets it now and goes back to work.
+   */
   async messageAgent(agentId: string, text: string): Promise<AgentMessage> {
     const agent = this.agentOrThrow(agentId);
     if (agent.state === 'retired') throw new Error(AGENT_RETIRED_ERROR);

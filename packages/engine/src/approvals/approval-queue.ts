@@ -85,7 +85,7 @@ export class ApprovalQueue extends EventEmitter<QueueEvents> {
   private classify(req: Omit<ApprovalRequest, 'signal'>): Verdict {
     if (req.toolName === REPLY_TOOL) return { outcome: 'allow' };
     const file = req.toolName === 'Read' ? req.input.file_path : undefined;
-    if (typeof file === 'string' && this.readableDirs.some((dir) => isUnder(resolve(file), dir))) return { outcome: 'allow' };
+    if (typeof file === 'string' && this.readableDirs.some((dir) => isUnder(resolve(req.cwd, file), dir))) return { outcome: 'allow' };
     const retired = this.cleanupSessions.get(req.sessionId);
     return retired
       ? this.classifyCleanup(req.toolName, req.input, req.cwd, retired)

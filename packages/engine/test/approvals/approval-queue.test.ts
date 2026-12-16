@@ -1,3 +1,4 @@
+import { dirname } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 import type { PendingApproval } from '@relay/shared';
 import { ApprovalQueue, type AllowedPatternStore } from '../../src/approvals/approval-queue';
@@ -384,5 +385,23 @@ describe('ApprovalQueue reads under the attachments folder', () => {
 
   it('leaves Bash alone', () => {
     expect(withDir().needsApproval({ sessionId: 's1', toolName: 'Bash', input: { command: 'cat /work/att/x.png' }, cwd })).toBe(true);
+  });
+});
+
+describe('ApprovalQueue reads by relative path under the attachments folder', () => {
+  const sessionCwd = '/work/other';
+  const needs = (dir: string, file_path: string) => {
+    const q = new ApprovalQueue();
+    q.allowReadsUnder(dir);
+    return q.needsApproval({ sessionId: 's1', toolName: 'Read', input: { file_path }, cwd: sessionCwd });
+  };
+
+  it('resolves against the session cwd, not the process cwd', () => {
+    // the process cwd's parent is the attachments dir; the session cwd's parent is not
+    expect(needs(dirname(process.cwd()), '../x.png')).toBe(true);
+  });
+
+  it('allows a relative path that lands in the folder from the session cwd', () => {
+    expect(needs('/work/att', '../att/x.png')).toBe(false);
   });
 });
