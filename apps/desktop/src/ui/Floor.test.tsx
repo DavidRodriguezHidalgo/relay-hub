@@ -62,10 +62,10 @@ describe('Floor', () => {
       activityOf: (id) => activity[id as keyof typeof activity] ?? null,
     });
     const list = screen.getByRole('region', { name: 'Sesiones' });
-    expect(within(list).getByRole('button', { name: /^A/ })).toHaveTextContent('Trabajando');
-    expect(within(list).getByRole('button', { name: /^B/ })).toHaveTextContent('Te espera');
-    expect(within(list).getByRole('button', { name: /^C/ })).toHaveTextContent('Abierta, parada');
-    expect(within(list).getByRole('button', { name: /^D/ })).not.toHaveTextContent(/Trabajando|Te espera|Abierta|Falló/);
+    expect(within(list).getByRole('button', { name: /A$/ })).toHaveTextContent('Trabajando');
+    expect(within(list).getByRole('button', { name: /B$/ })).toHaveTextContent('Te espera');
+    expect(within(list).getByRole('button', { name: /C$/ })).toHaveTextContent('Abierta, parada');
+    expect(within(list).getByRole('button', { name: /D$/ })).not.toHaveTextContent(/Trabajando|Te espera|Abierta|Falló/);
   });
 
   it('lists your own sessions newest first, without agents\' sessions, ones continued elsewhere or ones in dot-folders', async () => {

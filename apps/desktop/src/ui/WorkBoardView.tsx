@@ -23,13 +23,11 @@ export function WorkBoard({ sessions, agents, activityOf, onSelect, now = new Da
         return (
           <li key={s.id} className="work-board__card">
             <button type="button" className="work-board__main" onClick={() => onSelect(s.id)}>
-              <span className="work-board__title">{s.title}</span>
-              <span className="work-board__meta">
-                {s.repo}
-                {s.branch && ` · ${s.branch}`} · {when(s.lastActivity)}
+              <span className="work-board__head">
+                {state && <span className={`work-board__state work-board__state--${state}`}>{SESSION_ACTIVITY[state]}</span>}
+                {ticket && <span className="work-board__ticket">{ticket}</span>}
+                <span className="work-board__title">{s.title}</span>
               </span>
-              {state && <span className={`work-board__state work-board__state--${state}`}>{SESSION_ACTIVITY[state]}</span>}
-              {ticket && <span className="work-board__meta">{ticket}</span>}
               {step && <span className="work-board__meta">{step}</span>}
               {text && (
                 <span className={`work-board__text${asking ? ' work-board__state--needs-you' : ''}`} title={text}>
@@ -37,19 +35,18 @@ export function WorkBoard({ sessions, agents, activityOf, onSelect, now = new Da
                 </span>
               )}
             </button>
-            {(s.prUrl || claudeLink) && (
-              <span className="work-board__links">
-                {s.prUrl && (
-                  <a href={s.prUrl} target="_blank" rel="noreferrer">
-                    #{s.prNumber}
-                  </a>
-                )}
-                {claudeLink && (
-                  <a href={claudeLink} target="_blank" rel="noreferrer">
-                    Abrir en Claude
-                  </a>
-                )}
-              </span>
+            <span className="work-board__aside">
+              {s.prUrl && (
+                <a href={s.prUrl} target="_blank" rel="noreferrer">
+                  #{s.prNumber}
+                </a>
+              )}
+              <time dateTime={s.lastActivity}>{when(s.lastActivity)}</time>
+            </span>
+            {claudeLink && (
+              <a className="work-board__open" href={claudeLink} target="_blank" rel="noreferrer">
+                Abrir en Claude
+              </a>
             )}
           </li>
         );

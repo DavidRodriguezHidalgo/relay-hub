@@ -32,6 +32,24 @@ describe('WorkBoard', () => {
     expect(card).toHaveTextContent('Two points fixed.');
   });
 
+  it('puts state, ticket, title and PR on the first line, in that order, with the time beside them', () => {
+    renderBoard(
+      [sess('a', { title: 'FCT-1 fix', prNumber: 7, prUrl: 'https://github.com/o/r/pull/7', lastActivity: '2026-12-16T12:00:00Z' })],
+      { a: 'working' },
+    );
+    const card = screen.getByRole('listitem');
+    const badge = screen.getByText('Trabajando');
+    const ticket = screen.getByText('FCT-1', { selector: '.work-board__ticket' });
+    const title = screen.getByText('FCT-1 fix');
+    const pr = screen.getByRole('link', { name: '#7' });
+    const follows = (a: Node, b: Node) => Boolean(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING);
+    expect(follows(badge, ticket) && follows(ticket, title) && follows(title, pr)).toBe(true);
+    expect(card.querySelector('button a')).toBeNull();
+    const time = card.querySelector('time')!;
+    expect(time).toHaveAttribute('datetime', '2026-12-16T12:00:00Z');
+    expect(time.textContent).toMatch(/\d/);
+  });
+
   it('shows the ask instead of the recap, first, for a session that needs you', () => {
     renderBoard(
       [sess('a', { recap: 'Old recap.', lastActivity: '2026-12-16T10:00:00Z' }), sess('b', { ask: 'Merge it?', recap: 'Recap B.', lastActivity: '2026-12-15T10:00:00Z' })],
