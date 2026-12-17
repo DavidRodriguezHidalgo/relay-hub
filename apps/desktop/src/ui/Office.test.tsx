@@ -14,6 +14,10 @@ const session: SessionSummary = {
   id: 's1', filePath: '/f', cwd: '/c', cwdExists: true, repo: 'repo', branch: 'main', title: 'Alpha',
   lastActivity: '2026-09-20T00:00:00.000Z', messageCount: 1, prNumber: null, prUrl: null, continuedIn: null, context: null,
   isStale: false,
+  plan: null,
+  recap: null,
+  ask: null,
+  fromDesktop: false,
 };
 const red: DeskPr = {
   kind: 'ci-failed', repo: 'demo/shop', number: 42, url: 'https://github.com/demo/shop/pull/42', title: 'Fix the cart total', author: 'me',

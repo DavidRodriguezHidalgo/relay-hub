@@ -10,6 +10,10 @@ const session: SessionSummary = {
   id: 'a', filePath: '/f', cwd: '/c', cwdExists: true, repo: 'repo', branch: 'main', title: 'Alpha',
   lastActivity: '2026-09-20T00:00:00.000Z', messageCount: 1, prNumber: null, prUrl: null, continuedIn: null, context: null,
   isStale: false,
+  plan: null,
+  recap: null,
+  ask: null,
+  fromDesktop: false,
 };
 const approval: PendingApproval = {
   id: '1', sessionId: 'a', toolName: 'Bash', input: { command: 'git push -f' }, summary: 'git push -f', reason: 'destructive-git', cwd: '/c',

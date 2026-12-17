@@ -145,7 +145,7 @@ export class SessionIndex extends EventEmitter<IndexEvents> {
   private async summarize(filePath: string): Promise<SessionSummary | null> {
     const st = await stat(filePath);
     const cached = this.opts.store.get(filePath);
-    if (cached && cached.mtimeMs === st.mtimeMs && cached.size === st.size) {
+    if (cached && cached.mtimeMs === st.mtimeMs && cached.size === st.size && 'fromDesktop' in cached.summary) {
       const cwdExists = await exists(cached.summary.cwd);
       if (cwdExists === cached.summary.cwdExists) return this.refreshStale(cached.summary);
     }
@@ -175,6 +175,10 @@ export class SessionIndex extends EventEmitter<IndexEvents> {
       continuedIn: parsed.continuedIn,
       context: parsed.contextUse,
       isStale: false,
+      plan: parsed.plan,
+      recap: parsed.recap,
+      ask: parsed.ask,
+      fromDesktop: parsed.fromDesktop,
     };
     const fresh = this.refreshStale(summary);
     this.opts.store.upsert({ summary: fresh, mtimeMs: st.mtimeMs, size: st.size });

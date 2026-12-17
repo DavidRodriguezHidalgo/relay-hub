@@ -156,6 +156,36 @@ describe('SessionIndex', () => {
     expect(basics[0]!.filePath).toBe(join(projectsDir, 'proj-a', 's-basic.jsonl'));
   });
 
+  it('summaries carry plan, recap, ask and fromDesktop', async () => {
+    const fields = { plan: { done: 1, total: 2, current: 'B' }, recap: 'R', ask: 'Q?', fromDesktop: true };
+    const idx = make(undefined, {
+      read: async (file: string, opts?: { entries?: boolean }) => ({
+        ...(await (await import('../../src/transcript/parse-transcript')).readTranscript(file, opts)),
+        ...fields,
+      }),
+    });
+    const [, basic] = await idx.scan();
+    expect(basic).toMatchObject(fields);
+  });
+
+  it('a cached summary without the new fields is read again', async () => {
+    await make().scan();
+    const file = join(projectsDir, 'proj-a', 's-basic.jsonl');
+    const cached = store.get(file)!;
+    const { plan, recap, ask, fromDesktop, ...old } = cached.summary;
+    store.upsert({ ...cached, summary: old as typeof cached.summary });
+    const reads: string[] = [];
+    const idx = make(undefined, {
+      read: async (f: string, opts?: { entries?: boolean }) => {
+        reads.push(f);
+        return (await import('../../src/transcript/parse-transcript')).readTranscript(f, opts);
+      },
+    });
+    const [, basic] = await idx.scan();
+    expect(basic?.fromDesktop).toBe(false);
+    expect(reads).toContain(file);
+  });
+
   it('does not re-read a transcript it already found unusable (no cwd) until it changes', async () => {
     const reads: string[] = [];
     const idx = make(undefined, {

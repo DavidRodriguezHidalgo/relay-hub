@@ -1,6 +1,6 @@
 import { createReadStream } from 'node:fs';
 import { createInterface } from 'node:readline';
-import type { ContextUse, TranscriptBlock, TranscriptEntry } from '@relay/shared';
+import type { ContextUse, SessionPlan, TranscriptBlock, TranscriptEntry } from '@relay/shared';
 import { contextUseFrom } from '../context/context-use';
 
 export interface ParsedTranscript {
@@ -15,6 +15,10 @@ export interface ParsedTranscript {
   continuedIn: string | null;
   /** How full the context was at the last request; null if the model was never called. */
   contextUse: ContextUse | null;
+  plan: SessionPlan | null;
+  recap: string | null;
+  ask: string | null;
+  fromDesktop: boolean;
   entries: TranscriptEntry[];
 }
 
@@ -25,6 +29,38 @@ export interface ParseOptions {
 
 const TITLE_MAX = 80;
 const UNTITLED = 'Untitled session';
+const UPDATE_PLAN = 'mcp__ccd_turn__update_plan';
+const WRAP_UP = 'mcp__ccd_turn__wrap_up';
+const TODO_WRITE = 'TodoWrite';
+const INJECTED_MARKUP = ['<command-name>', '<task-notification>', '<system-reminder>', '<local-command-stdout>'];
+
+type PlanItem = { content: string; status: string };
+
+function planItems(value: unknown): PlanItem[] | null {
+  if (!Array.isArray(value)) return null;
+  return value.map((i) => ({
+    content: typeof i?.content === 'string' ? i.content : '',
+    status: typeof i?.status === 'string' ? i.status : 'pending',
+  }));
+}
+
+/** Applies one update_plan input (items, done, start, advance; steps are 1-based) to the list. */
+function updatePlan(list: PlanItem[], input: Record<string, unknown>): PlanItem[] {
+  const next = planItems(input.items) ?? list;
+  const mark = (n: unknown, status: string) => {
+    if (typeof n === 'number' && Number.isInteger(n) && n >= 1 && n <= next.length) next[n - 1]!.status = status;
+  };
+  if (Array.isArray(input.done)) for (const n of input.done) mark(n, 'completed');
+  mark(input.start, 'in_progress');
+  if (input.advance === true) {
+    const at = next.findIndex((i) => i.status === 'in_progress');
+    if (at >= 0) {
+      next[at]!.status = 'completed';
+      mark(at + 2, 'in_progress');
+    }
+  }
+  return next;
+}
 
 type RawBlock = {
   type: string;
@@ -43,6 +79,7 @@ type RawLine = {
   timestamp?: string;
   cwd?: string;
   gitBranch?: string;
+  entrypoint?: string;
   sessionId?: string;
   isSidechain?: boolean;
   isMeta?: boolean;
@@ -113,8 +150,13 @@ export class TranscriptParser {
     prUrl: null,
     continuedIn: null,
     contextUse: null,
+    plan: null,
+    recap: null,
+    ask: null,
+    fromDesktop: false,
     entries: [],
   };
+  private planList: PlanItem[] = [];
   private aiTitle: string | null = null;
   private customTitle: string | null = null;
   private promptTitle: string | null = null;
@@ -138,6 +180,7 @@ export class TranscriptParser {
     }
     const out = this.out;
     out.sessionId ??= raw.sessionId ?? null;
+    if (raw.entrypoint === 'claude-desktop') out.fromDesktop = true;
     if ((raw as { message?: { usage?: unknown } }).message?.usage) this.lastUsageRecord = raw;
     switch (raw.type) {
       case 'ai-title':
@@ -167,12 +210,15 @@ export class TranscriptParser {
           Array.isArray(content) &&
           content.some((b) => b.type === 'text') &&
           !content.some((b) => b.type === 'tool_result');
-        const wantsTitle =
-          this.promptTitle === null &&
-          raw.type === 'user' &&
-          !isSidechain &&
-          !isMeta &&
-          (typeof content === 'string' || typedBlocks);
+        const typedPrompt =
+          raw.type === 'user' && !isSidechain && !isMeta && (typeof content === 'string' || typedBlocks);
+        const wantsTitle = this.promptTitle === null && typedPrompt;
+        if (typedPrompt) {
+          const text =
+            typeof content === 'string' ? content : ((content as RawBlock[]).find((x) => x.type === 'text')?.text ?? '');
+          if (!INJECTED_MARKUP.some((m) => text.includes(m))) out.ask = null;
+        }
+        if (raw.type === 'assistant' && !isSidechain && Array.isArray(content)) this.scanToolUses(content);
         if (this.keepEntries) {
           out.entries.push({
             uuid: raw.uuid,
@@ -201,8 +247,30 @@ export class TranscriptParser {
     }
   }
 
+  private scanToolUses(blocks: RawBlock[]): void {
+    for (const b of blocks) {
+      const input = b.input;
+      if (b.type !== 'tool_use' || typeof input !== 'object' || input === null) continue;
+      const args = input as Record<string, unknown>;
+      if (b.name === UPDATE_PLAN) this.planList = updatePlan(this.planList, args);
+      else if (b.name === TODO_WRITE) this.planList = planItems(args.todos) ?? this.planList;
+      else if (b.name === WRAP_UP) {
+        this.out.recap = typeof args.recap === 'string' ? args.recap : null;
+        this.out.ask = typeof args.ask === 'string' ? args.ask : null;
+      }
+    }
+  }
+
   finish(): ParsedTranscript {
     const out = this.out;
+    const list = this.planList;
+    out.plan = list.length
+      ? {
+          done: list.filter((i) => i.status === 'completed').length,
+          total: list.length,
+          current: list.find((i) => i.status === 'in_progress')?.content ?? null,
+        }
+      : null;
     if (this.relocatedCwd) out.cwd = this.relocatedCwd;
     const title = this.customTitle ?? this.aiTitle ?? this.promptTitle;
     out.title = title ? title.trim().slice(0, TITLE_MAX) || UNTITLED : UNTITLED;

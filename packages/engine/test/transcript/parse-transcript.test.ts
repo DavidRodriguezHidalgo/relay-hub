@@ -91,3 +91,99 @@ describe('api error records', () => {
     expect(parseTranscriptLines([line]).entries[0]?.apiError).toBeUndefined();
   });
 });
+
+describe('plan, recap, ask and app', () => {
+  let n = 0;
+  const stamp = () => ({ uuid: `u${n++}`, timestamp: '2026-01-01T00:00:00.000Z', cwd: '/c', sessionId: 's' });
+  const tool = (name: string, input: unknown) => ({ type: 'tool_use', id: `t${n++}`, name, input });
+  const assistant = (blocks: unknown[], extra: object = {}) =>
+    JSON.stringify({ type: 'assistant', ...stamp(), message: { content: blocks }, ...extra });
+  const user = (content: unknown, extra: object = {}) =>
+    JSON.stringify({ type: 'user', ...stamp(), message: { role: 'user', content }, ...extra });
+  const parse = (...lines: string[]) => parseTranscriptLines(lines, { entries: false });
+  const plan = (input: unknown) => assistant([tool('mcp__ccd_turn__update_plan', input)]);
+  const items = (...s: string[]) => s.map((status, i) => ({ content: 'ABC'[i] ?? `S${i}`, status }));
+  const abc = items('completed', 'in_progress', 'pending');
+  const wrapUp = (input: unknown) => assistant([tool('mcp__ccd_turn__wrap_up', input)]);
+
+  it('plan from update_plan items', () => {
+    expect(parse(plan({ items: abc })).plan).toEqual({ done: 1, total: 3, current: 'B' });
+  });
+
+  it('advance completes the current step and starts the next', () => {
+    expect(parse(plan({ items: abc }), plan({ advance: true })).plan).toEqual({ done: 2, total: 3, current: 'C' });
+  });
+
+  it('advance with nothing in progress changes nothing', () => {
+    expect(parse(plan({ items: items('pending', 'pending', 'pending') }), plan({ advance: true })).plan).toEqual({
+      done: 0, total: 3, current: null,
+    });
+  });
+
+  it('done and start are 1-based; out of range is ignored', () => {
+    expect(parse(plan({ items: items('pending', 'pending', 'pending') }), plan({ done: [1, 9], start: 2 })).plan).toEqual({
+      done: 1, total: 3, current: 'B',
+    });
+  });
+
+  it('a new list replaces the old one', () => {
+    expect(parse(plan({ items: items('completed', 'completed') }), plan({ items: items('pending') })).plan).toEqual({
+      done: 0, total: 1, current: null,
+    });
+  });
+
+  it('TodoWrite todos count as a plan', () => {
+    const todos = [
+      { content: 'X', status: 'completed', activeForm: 'x' },
+      { content: 'Y', status: 'in_progress', activeForm: 'y' },
+    ];
+    expect(parse(assistant([tool('TodoWrite', { todos })])).plan).toEqual({ done: 1, total: 2, current: 'Y' });
+  });
+
+  it('an empty list is no plan', () => {
+    expect(parse(plan({ items: [] })).plan).toBeNull();
+  });
+
+  it('500 plan calls keep only the last state', () => {
+    const lines = Array.from({ length: 500 }, (_, i) => plan({ items: items(...Array(i + 1).fill('completed')) }));
+    expect(parse(...lines).plan?.done).toBe(500);
+  });
+
+  it('recap and ask from the last wrap_up', () => {
+    const t = parse(
+      wrapUp({ recap: 'R1', ask: 'Q1?' }),
+      wrapUp({ recap: 'R2', ask: 'Q2?', actions: [{ label: 'Sí' }] }),
+    );
+    expect([t.recap, t.ask]).toEqual(['R2', 'Q2?']);
+  });
+
+  it('a wrap_up without ask clears an older ask', () => {
+    expect(parse(wrapUp({ recap: 'R1', ask: 'Q1?' }), wrapUp({ recap: 'R2' })).ask).toBeNull();
+  });
+
+  it('a typed reply clears the ask', () => {
+    const t = parse(wrapUp({ recap: 'R', ask: 'Q?' }), user('Sí'));
+    expect([t.recap, t.ask]).toEqual(['R', null]);
+  });
+
+  it.each([
+    ['a tool result', user([{ type: 'tool_result', tool_use_id: 't', content: 'ok' }])],
+    ['a meta line', user('x', { isMeta: true })],
+    ['a sidechain line', user('x', { isSidechain: true })],
+    ['a command', user('<command-name>/btw</command-name>')],
+    ['a task notification', user('<task-notification>done</task-notification>')],
+    ['a system reminder', user('<system-reminder>r</system-reminder>')],
+    ['local command output', user('<local-command-stdout>o</local-command-stdout>')],
+  ])('%s keeps the ask', (_name, line) => {
+    expect(parse(wrapUp({ recap: 'R', ask: 'Q?' }), line).ask).toBe('Q?');
+  });
+
+  it('sidechain plan calls are ignored', () => {
+    expect(parse(assistant([tool('mcp__ccd_turn__update_plan', { items: abc })], { isSidechain: true })).plan).toBeNull();
+  });
+
+  it('fromDesktop', () => {
+    expect(parse(user('hi', { entrypoint: 'claude-desktop' })).fromDesktop).toBe(true);
+    expect(parse(user('hi', { entrypoint: 'cli' })).fromDesktop).toBe(false);
+  });
+});
