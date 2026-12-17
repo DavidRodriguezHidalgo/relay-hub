@@ -61,7 +61,7 @@ describe('stepLine', () => {
   it('says which step the plan is on', () => {
     expect(stepLine({ done: 2, total: 5, current: 'Trace' })).toBe('Paso 3 de 5 · Trace');
     expect(stepLine({ done: 5, total: 5, current: null })).toBe('Plan terminado');
-    expect(stepLine({ done: 1, total: 3, current: null })).toBe('Paso 2 de 3');
+    expect(stepLine({ done: 1, total: 3, current: null })).toBe('Paso 1 de 3');
     expect(stepLine(null)).toBeNull();
   });
 });

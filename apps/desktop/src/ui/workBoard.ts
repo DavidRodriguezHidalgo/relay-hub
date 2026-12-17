@@ -49,10 +49,13 @@ export function ticketKey(title: string, branch: string | null): string | null {
   return key.exec(title)?.[0] ?? (branch ? key.exec(branch)?.[0] : null) ?? null;
 }
 
+/** The step a plan is on: the one in progress, else the last one done. */
+export const stepNumber = (plan: SessionPlan): number => (plan.current ? plan.done + 1 : plan.done);
+
 export function stepLine(plan: SessionPlan | null): string | null {
   if (!plan) return null;
   if (plan.done === plan.total) return 'Plan terminado';
-  return `Paso ${plan.done + 1} de ${plan.total}${plan.current ? ` · ${plan.current}` : ''}`;
+  return `Paso ${stepNumber(plan)} de ${plan.total}${plan.current ? ` · ${plan.current}` : ''}`;
 }
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;

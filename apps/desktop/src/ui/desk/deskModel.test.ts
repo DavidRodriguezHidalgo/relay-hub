@@ -151,6 +151,18 @@ describe('deskModel sessions', () => {
     expect(labels(session('a', { plan: plan(2) }), null)).toBe('Sesión a: paso 3 de 5');
   });
 
+  it('monitor label says the last step done when none is in progress', () => {
+    const s = session('a', { plan: { done: 1, total: 3, current: null } });
+    expect(deskModel(input({ sessions: [s] })).sessions.shown[0]!.label).toBe('Sesión a: paso 1 de 3');
+  });
+
+  it('keeps the board order: a working session goes before a failed one', () => {
+    const sessions = [session('f', { lastActivity: '2026-12-15T09:00:00Z' }), session('w')];
+    const acts = { f: 'failed', w: 'working' } as const;
+    const { shown } = deskModel(input({ sessions, activityOf: (id) => acts[id as 'f'] })).sessions;
+    expect(shown.map((s) => s.id)).toEqual(['w', 'f']);
+  });
+
   it('monitor short is the ticket key', () => {
     const { shown } = deskModel(input({ sessions: [session('a', { title: 'FCT-71599 review' }), session('b')] })).sessions;
     expect(shown.map((s) => s.short)).toEqual(['FCT-71599', 'Sesión b']);

@@ -3,7 +3,7 @@ import type { Agent, AgentWait, DeskPr, DiskSpace, MeetingsState, PendingApprova
 import { AGENT_STATE, agentCiFailed } from '../agentStates';
 import { cleanupLabel, sessionApprovals } from '../officeData';
 import { roomState } from '../roomState';
-import { SESSION_ACTIVITY, type SessionActivity, workBoard } from '../workBoard';
+import { SESSION_ACTIVITY, type SessionActivity, stepNumber, workBoard } from '../workBoard';
 
 export type Glow = 'waits' | 'failed' | 'running' | 'working' | 'review' | 'done' | 'idle' | 'warning';
 export type SkyPhase = 'day' | 'dusk' | 'night';
@@ -90,18 +90,16 @@ export function deskModel(input: DeskInput): DeskModel {
     CAPACITY.prs,
   );
 
-  const sessions = ranked(
-    workBoard(input.sessions, agents, activityOf, now).map(({ session: s, state, ticket }) => {
-      const plan = s.plan;
-      const parts = [state && SESSION_ACTIVITY[state], plan && (plan.done === plan.total ? 'plan terminado' : `paso ${plan.done + 1} de ${plan.total}`)];
-      const detail = parts.filter(Boolean).join(', ');
-      return {
-        id: s.id, label: detail ? `${s.title}: ${detail}` : s.title, short: ticket ?? s.title,
-        glow: state ? SESSION_GLOW[state] : 'idle', ciRed: false, focused: s.id === focusedId,
-      };
-    }),
-    CAPACITY.sessions,
-  );
+  const board = workBoard(input.sessions, agents, activityOf, now).map(({ session: s, state, ticket }) => {
+    const plan = s.plan;
+    const parts = [state && SESSION_ACTIVITY[state], plan && (plan.done === plan.total ? 'plan terminado' : `paso ${stepNumber(plan)} de ${plan.total}`)];
+    const detail = parts.filter(Boolean).join(', ');
+    return {
+      id: s.id, label: detail ? `${s.title}: ${detail}` : s.title, short: ticket ?? s.title,
+      glow: state ? SESSION_GLOW[state] : 'idle', ciRed: false, focused: s.id === focusedId,
+    };
+  });
+  const sessions = { shown: board.slice(0, CAPACITY.sessions), more: Math.max(0, board.length - CAPACITY.sessions) };
 
   const count = waits.length + sessionApprovals(input.approvals, waits).length;
 
