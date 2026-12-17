@@ -114,6 +114,12 @@ describe('plan, recap, ask and app', () => {
     expect(parse(plan({ items: abc }), plan({ advance: true })).plan).toEqual({ done: 2, total: 3, current: 'C' });
   });
 
+  it('advance never reopens a completed step', () => {
+    expect(parse(plan({ items: items('in_progress', 'completed', 'pending') }), plan({ advance: true })).plan).toEqual({
+      done: 2, total: 3, current: 'C',
+    });
+  });
+
   it('advance with nothing in progress changes nothing', () => {
     expect(parse(plan({ items: items('pending', 'pending', 'pending') }), plan({ advance: true })).plan).toEqual({
       done: 0, total: 3, current: null,
@@ -173,6 +179,7 @@ describe('plan, recap, ask and app', () => {
     ['a command', user('<command-name>/btw</command-name>')],
     ['a task notification', user('<task-notification>done</task-notification>')],
     ['a system reminder', user('<system-reminder>r</system-reminder>')],
+    ['a local command caveat', user('<local-command-caveat>c</local-command-caveat>')],
     ['local command output', user('<local-command-stdout>o</local-command-stdout>')],
   ])('%s keeps the ask', (_name, line) => {
     expect(parse(wrapUp({ recap: 'R', ask: 'Q?' }), line).ask).toBe('Q?');

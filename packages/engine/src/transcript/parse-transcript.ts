@@ -32,7 +32,7 @@ const UNTITLED = 'Untitled session';
 const UPDATE_PLAN = 'mcp__ccd_turn__update_plan';
 const WRAP_UP = 'mcp__ccd_turn__wrap_up';
 const TODO_WRITE = 'TodoWrite';
-const INJECTED_MARKUP = ['<command-name>', '<task-notification>', '<system-reminder>', '<local-command-stdout>'];
+const INJECTED_MARKUP = ['<command-name>', '<task-notification>', '<system-reminder>', '<local-command'];
 
 type PlanItem = { content: string; status: string };
 
@@ -56,7 +56,8 @@ function updatePlan(list: PlanItem[], input: Record<string, unknown>): PlanItem[
     const at = next.findIndex((i) => i.status === 'in_progress');
     if (at >= 0) {
       next[at]!.status = 'completed';
-      mark(at + 2, 'in_progress');
+      const nextPending = next.findIndex((i, k) => k > at && i.status === 'pending');
+      if (nextPending >= 0) next[nextPending]!.status = 'in_progress';
     }
   }
   return next;
