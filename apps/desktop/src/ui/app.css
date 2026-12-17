@@ -186,12 +186,12 @@
   .issue-picker__status { @apply text-[11px] text-muted; }
   .issue-picker__note, .question__other { @apply flex flex-col gap-1 text-[12px] text-muted; }
   .work-board { @apply m-0 flex list-none flex-col gap-1 p-0; }
-  .work-board__card { @apply relative rounded-md hover:bg-surface-2; }
-  .work-board__main { @apply flex w-full flex-col items-start gap-0.5 rounded-md bg-transparent py-1.5 pl-2 pr-28 text-left; }
+  .work-board__card { @apply grid grid-cols-[minmax(0,1fr)_auto] rounded-md border border-solid border-line hover:bg-surface-2; }
+  .work-board__main { @apply flex w-full flex-col items-start gap-0.5 rounded-md border-0 bg-transparent py-1.5 pl-2 pr-2 text-left min-w-0; }
   .work-board__head { @apply flex w-full min-w-0 items-baseline gap-2; }
   .work-board__ticket { @apply shrink-0 font-mono text-[11px] text-muted; }
-  .work-board__aside { @apply absolute right-2 top-1.5 flex items-baseline gap-2 text-[11px] text-muted; }
-  .work-board__open { @apply block px-2 pb-1.5 text-[11px]; }
+  .work-board__aside { @apply flex items-baseline gap-2 whitespace-nowrap pr-2 pt-1.5 text-[11px] text-muted; }
+  .work-board__open { @apply col-span-2 block justify-self-start px-2 pb-1.5 text-[11px]; }
   .work-board__title { @apply min-w-0 truncate text-fg; }
   .work-board__meta { @apply text-[11px] text-muted; }
   .work-board__text { @apply line-clamp-2 text-[11px] text-fg; }
