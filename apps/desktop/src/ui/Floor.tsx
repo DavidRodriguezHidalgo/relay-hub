@@ -7,7 +7,8 @@ import { DeskWaits } from './DeskWaits';
 import { IssuePicker } from './IssuePicker';
 import { MeetingRoom } from './MeetingRoom';
 import { cleanupLabel, launchHandlers, sessionApprovals } from './officeData';
-import { SessionList, type SessionActivity } from './SessionList';
+import { SessionList } from './SessionList';
+import type { SessionActivity } from './workBoard';
 import { useCleanup } from './useCleanup';
 
 export interface FloorProps {

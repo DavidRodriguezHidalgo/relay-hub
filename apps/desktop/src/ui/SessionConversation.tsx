@@ -1,7 +1,7 @@
 import type { ApprovalDecision, ExternalState, LiveEntry, PendingApproval, RelayApi, SessionSummary, SessionTask } from '@relay/shared';
 import { ApprovalCard } from './ApprovalCard';
 import { Compose, Item, useFollow } from './AgentConversation';
-import { SESSION_ACTIVITY, type SessionActivity } from './SessionList';
+import { SESSION_ACTIVITY, type SessionActivity } from './workBoard';
 import { RunningTasks, backgroundCount } from './RunningTasks';
 import { conversationItems } from './conversationItems';
 import { useConversation } from './useConversation';

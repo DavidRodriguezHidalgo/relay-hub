@@ -10,9 +10,11 @@ import { loadOfficeView } from './officeView';
 
 const NOTICE = 'La mesa 3D no está disponible en este equipo: se muestra la vista lista.';
 
+const hoursAgo = (h: number) => new Date(Date.now() - h * 3_600_000).toISOString();
+
 const session: SessionSummary = {
   id: 's1', filePath: '/f', cwd: '/c', cwdExists: true, repo: 'repo', branch: 'main', title: 'Alpha',
-  lastActivity: '2026-09-20T00:00:00.000Z', messageCount: 1, prNumber: null, prUrl: null, continuedIn: null, context: null,
+  lastActivity: hoursAgo(1), messageCount: 1, prNumber: null, prUrl: null, continuedIn: null, context: null,
   isStale: false,
   plan: null,
   recap: null,
@@ -228,7 +230,7 @@ describe('Office', () => {
   });
 
   it('lists every session when there are more than fit on the desk', async () => {
-    const sessions = Array.from({ length: 7 }, (_, n) => ({ ...session, id: `s${n}`, title: `Sesión ${n}`, lastActivity: `2026-09-2${n}T00:00:00.000Z` }));
+    const sessions = Array.from({ length: 7 }, (_, n) => ({ ...session, id: `s${n}`, title: `Sesión ${n}`, lastActivity: hoursAgo(10 - n) }));
     const { given } = await renderDesk({ sessions, approvals: [] });
     await userEvent.click(screen.getByRole('button', { name: '1 sesiones más' }));
     await userEvent.click(within(screen.getByRole('complementary', { name: 'Tus sesiones' })).getByRole('button', { name: /Sesión 0/ }));

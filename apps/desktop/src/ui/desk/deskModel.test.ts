@@ -11,7 +11,7 @@ const pr = (over: Partial<DeskPr> = {}): DeskPr => ({
 });
 const prState = (prs: DeskPr[], error: string | null = null): PrDeskState => ({ prs, error, checkedAt: null });
 const session = (id: string, over: Partial<SessionSummary> = {}) =>
-  ({ id, cwd: '/x/y', title: `Sesión ${id}`, lastActivity: '2026-01-01T00:00:00Z', continuedIn: null, ...over }) as SessionSummary;
+  ({ id, cwd: '/x/y', title: `Sesión ${id}`, branch: null, lastActivity: '2026-12-14T00:00:00Z', continuedIn: null, plan: null, ask: null, fromDesktop: false, ...over }) as SessionSummary;
 const meetings = (over: Partial<MeetingsState> = {}): MeetingsState => ({ access: 'granted', next: null, leadMinutes: 5, error: null, ...over });
 const meeting = (startIso: string, endIso: string) => ({ id: 'm', title: 'Daily', start: startIso, end: endIso, link: null });
 const input = (over: Partial<DeskInput> = {}): DeskInput => ({
@@ -134,6 +134,33 @@ describe('deskModel sessions', () => {
     expect([by('a').glow, by('b').glow, by('c').glow, by('d').glow]).toEqual(['failed', 'working', 'idle', 'idle']);
     expect(by('d').label).toBe('Sesión d');
     expect(by('c').label).toMatch(/^Sesión c: /);
+  });
+
+  it('a session with an ask that a live idle process holds glows waits and goes first', () => {
+    const sessions = [session('a', { lastActivity: '2026-12-15T09:00:00Z' }), session('b', { ask: '¿Sigo?' })];
+    const { shown } = deskModel(input({ sessions, activityOf: () => 'open' })).sessions;
+    expect(shown[0]).toMatchObject({ id: 'b', glow: 'waits', label: 'Sesión b: Te espera' });
+    expect(shown[1]).toMatchObject({ id: 'a', glow: 'idle' });
+  });
+
+  it('monitor label carries the step', () => {
+    const plan = (done: number) => ({ done, total: 5, current: 'X' });
+    const labels = (s: SessionSummary, act: 'working' | null) => deskModel(input({ sessions: [s], activityOf: () => act })).sessions.shown[0]!.label;
+    expect(labels(session('a', { plan: plan(2) }), 'working')).toBe('Sesión a: Trabajando, paso 3 de 5');
+    expect(labels(session('a', { plan: plan(5) }), 'working')).toBe('Sesión a: Trabajando, plan terminado');
+    expect(labels(session('a', { plan: plan(2) }), null)).toBe('Sesión a: paso 3 de 5');
+  });
+
+  it('monitor short is the ticket key', () => {
+    const { shown } = deskModel(input({ sessions: [session('a', { title: 'FCT-71599 review' }), session('b')] })).sessions;
+    expect(shown.map((s) => s.short)).toEqual(['FCT-71599', 'Sesión b']);
+  });
+
+  it('sessions older than 7 days are left off the desk', () => {
+    const sessions = [session('old', { lastActivity: '2026-12-01T09:00:00Z' }), session('new')];
+    const model = deskModel(input({ sessions })).sessions;
+    expect(model.shown.map((s) => s.id)).toEqual(['new']);
+    expect(model.more).toBe(0);
   });
 });
 

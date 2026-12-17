@@ -27,7 +27,7 @@ import { Office } from './Office';
 import { AgentConversation } from './AgentConversation';
 import { PrView } from './PrView';
 import { SessionConversation } from './SessionConversation';
-import { sessionActivity } from './SessionList';
+import { sessionActivity } from './workBoard';
 
 /** Usage barely moves minute to minute, and the engine caches anyway; this is a slow background check. */
 const USAGE_POLL_MS = 5 * 60 * 1_000;
