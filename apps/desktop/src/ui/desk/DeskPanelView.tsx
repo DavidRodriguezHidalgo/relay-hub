@@ -7,7 +7,7 @@ import type { FloorProps } from '../Floor';
 import { IssuePicker } from '../IssuePicker';
 import { MeetingRoom } from '../MeetingRoom';
 import { launchHandlers, sessionApprovals } from '../officeData';
-import { SessionList } from '../SessionList';
+import { WorkBoard } from '../WorkBoardView';
 import type { DeskPanel } from './deskModel';
 
 const TITLE: Record<DeskPanel, string> = {
@@ -65,7 +65,7 @@ export function DeskPanelView({ panel, onPanel, meetings, prs, autofix, approval
       {panel === 'agents' && (
         <AgentZone agents={agents} focusedId={focusedId} prs={deskPrs} onLaunch={() => onPanel('launch')} onSelect={onSelectAgent} />
       )}
-      {panel === 'sessions' && <SessionList sessions={sessions} agents={agents} activityOf={activityOf} onSelect={onSelectSession} />}
+      {panel === 'sessions' && <WorkBoard sessions={sessions} agents={agents} activityOf={activityOf} onSelect={onSelectSession} />}
       {panel === 'launch' && (
         <IssuePicker
           load={agentApi.issues}

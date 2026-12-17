@@ -38,8 +38,8 @@ export function SessionConversation({ session, live, elsewhere, activity, approv
           {session.repo}
           {session.branch && ` · ${session.branch}`}
         </p>
-        {activity && <p className={`session-list__state session-list__state--${activity}`}>{SESSION_ACTIVITY[activity]}</p>}
-        {background && <p className="session-list__state">{background}</p>}
+        {activity && <p className={`work-board__state work-board__state--${activity}`}>{SESSION_ACTIVITY[activity]}</p>}
+        {background && <p className="work-board__state">{background}</p>}
         {session.prUrl && (
           <a href={session.prUrl} target="_blank" rel="noreferrer">
             PR #{session.prNumber}

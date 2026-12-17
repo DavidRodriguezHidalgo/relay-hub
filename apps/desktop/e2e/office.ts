@@ -1,5 +1,5 @@
 import { _electron as electron, type ElectronApplication, type Page } from '@playwright/test';
-import { copyFile, mkdir, mkdtemp } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { delimiter, join, resolve } from 'node:path';
 
@@ -17,12 +17,25 @@ export const env = (root: string) => ({
   GIT_ALLOW_PROTOCOL: 'file',
 });
 
-/** Starts the app on a folder of its own; a `root` an earlier run used starts it again with what that run saved. */
-export async function launchWithFixtures(names: string[], root?: string) {
+/** Moves every timestamp in a transcript by one amount, so its newest entry is an hour old and still on the work board. */
+const recentTranscript = (text: string) => {
+  const stamps = [...text.matchAll(/"timestamp":"([^"]+)"/g)].map((m) => Date.parse(m[1]!));
+  const shift = Date.now() - 3_600_000 - Math.max(...stamps);
+  return text.replace(/"timestamp":"([^"]+)"/g, (_, iso: string) => `"timestamp":"${new Date(Date.parse(iso) + shift).toISOString()}"`);
+};
+
+/**
+ * Starts the app on a folder of its own; a `root` an earlier run used starts it again with what that run saved.
+ * With `recent`, the fixtures' sessions are dated within the last day.
+ */
+export async function launchWithFixtures(names: string[], root?: string, recent = false) {
   root ??= await mkdtemp(join(tmpdir(), 'relay-e2e-'));
   await mkdir(join(root, 'projects', 'p'), { recursive: true });
   await mkdir(join(root, 'home'), { recursive: true });
-  for (const name of names) await copyFile(join(fixtures, name), join(root, 'projects', 'p', name));
+  for (const name of names) {
+    const text = await readFile(join(fixtures, name), 'utf8');
+    await writeFile(join(root, 'projects', 'p', name), recent ? recentTranscript(text) : text);
+  }
   return electron.launch({
     // its own data directory: a test must not read or write the real app's settings
     args: [resolve(__dirname, '../.vite/build/main.js'), `--user-data-dir=${join(root, 'userData')}`],

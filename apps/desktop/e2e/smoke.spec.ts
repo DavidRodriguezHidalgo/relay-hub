@@ -17,7 +17,7 @@ test('opens on the office floor, with no way into the old sessions view', async 
 });
 
 test('a session from the list opens its conversation, and «← Oficina» goes back', async () => {
-  const app = await launchWithFixtures(['basic.jsonl']);
+  const app = await launchWithFixtures(['basic.jsonl'], undefined, true);
   const page = await app.firstWindow();
   await useListView(page);
   await page.getByRole('region', { name: 'Sesiones' }).getByRole('button', { name: /Add tests for the zero-rate case/ }).click();
