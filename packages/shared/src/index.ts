@@ -42,3 +42,5 @@ export { agentOnPr } from './agents';
 export type { IssuesState, JiraIssue, JiraIssueDetail } from './jira';
 export type { AskPreview, AskRecipient, AskResult, AutofixEntry, AutofixTrigger, DeskPr, PrDeskState, PrRequest, PrReview, PrReviewAlert, PrReviewer, PrThread } from './prs';
 export { parseChannel } from './prs';
+export { INJECTED_TAGS, splitInjected } from './injected';
+export type { InjectedBlock } from './injected';

@@ -1,6 +1,6 @@
 import { createReadStream } from 'node:fs';
 import { createInterface } from 'node:readline';
-import type { ContextUse, SessionPlan, TranscriptBlock, TranscriptEntry } from '@relay/shared';
+import { splitInjected, type ContextUse, type SessionPlan, type TranscriptBlock, type TranscriptEntry } from '@relay/shared';
 import { contextUseFrom } from '../context/context-use';
 
 export interface ParsedTranscript {
@@ -32,7 +32,6 @@ const UNTITLED = 'Untitled session';
 const UPDATE_PLAN = 'mcp__ccd_turn__update_plan';
 const WRAP_UP = 'mcp__ccd_turn__wrap_up';
 const TODO_WRITE = 'TodoWrite';
-const INJECTED_MARKUP = ['<command-name>', '<task-notification>', '<system-reminder>', '<local-command'];
 
 type PlanItem = { content: string; status: string };
 
@@ -213,12 +212,14 @@ export class TranscriptParser {
           !content.some((b) => b.type === 'tool_result');
         const typedPrompt =
           raw.type === 'user' && !isSidechain && !isMeta && (typeof content === 'string' || typedBlocks);
+        const typedTexts = !typedPrompt
+          ? []
+          : typeof content === 'string'
+            ? [content]
+            : (content as RawBlock[]).flatMap((x) => (x.type === 'text' && typeof x.text === 'string' ? [x.text] : []));
         const wantsTitle = this.promptTitle === null && typedPrompt;
-        if (typedPrompt) {
-          const text =
-            typeof content === 'string' ? content : ((content as RawBlock[]).find((x) => x.type === 'text')?.text ?? '');
-          if (!INJECTED_MARKUP.some((m) => text.includes(m))) out.ask = null;
-        }
+        // a reply is user text left after the blocks the app writes at its start
+        if (typedTexts.some((t) => splitInjected(t).rest !== '')) out.ask = null;
         if (raw.type === 'assistant' && !isSidechain && Array.isArray(content)) this.scanToolUses(content);
         if (this.keepEntries) {
           out.entries.push({
@@ -236,12 +237,7 @@ export class TranscriptParser {
           out.lastActivity = raw.timestamp;
           if (raw.cwd) out.cwd = raw.cwd;
           if (raw.gitBranch) out.gitBranch = raw.gitBranch;
-          if (wantsTitle) {
-            this.promptTitle =
-              typeof content === 'string'
-                ? content
-                : ((content as RawBlock[]).find((x) => x.type === 'text')?.text ?? null);
-          }
+          if (wantsTitle) this.promptTitle = typedTexts[0] ?? null;
         }
         break;
       }

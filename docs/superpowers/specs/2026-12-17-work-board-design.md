@@ -76,9 +76,11 @@ The calls below arrive as `tool_use` blocks in assistant entries. Their shapes a
   - `current` is the content of the `in_progress` step;
   - the result is null when there is no list, or the list is empty.
 - **Recap.** The `recap` of the last `wrap_up` call.
-- **Question.** The `ask` of that same `wrap_up` call. It counts only while no typed user message follows the call.
-  - A typed message is one the parser already treats as a typed prompt for the title: a `user` entry, neither sidechain nor meta, whose content is a string or text blocks with no `tool_result`.
-  - Strings that hold injected markup are not typed messages. The markup to check for is `<command-name>`, `<local-command`, `<task-notification>` and `<system-reminder>`.
+- **Question.** The `ask` of that same `wrap_up` call. It counts only while no reply follows the call.
+  - A reply is a `user` entry, neither sidechain nor meta, whose content is a string or text blocks with no `tool_result`, and where at least one string or text block still holds text once the injected blocks at its start are stripped.
+  - Injected blocks are the ones Claude Code and the Claude desktop app write at the start of a message from the user's side: `task-notification`, `ci-monitor-event`, `system-reminder`, `side-sessions-event`, `cross-session-message`, `create-pr-command`, `artifact-view-context`, `bash-input`, `command-name`, `command-message`, `local-command-stdout`, `local-command-stderr` and `local-command-caveat`. The engine and the conversation screen share this list and the splitter (`splitInjected` in `@relay/shared`).
+  - So a message made only of injected blocks is not a reply. A message where the user's text follows a system reminder is one, and so is typed text that mentions a tag mid-sentence.
+  - A press on a `wrap_up` action button arrives as a plain string holding its label, and an interrupt as the text block «[Request interrupted by user]»; both are replies.
 - **App.** `fromDesktop`, true when any entry has `entrypoint: "claude-desktop"`.
 
 All four go on `SessionSummary`:

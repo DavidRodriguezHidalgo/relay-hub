@@ -173,7 +173,22 @@ describe('plan, recap, ask and app', () => {
   });
 
   it.each([
+    ['a button label', user('Keep this run')],
+    ['an interrupt', user([{ type: 'text', text: '[Request interrupted by user]' }])],
+    ['a reminder then typed text', user('<system-reminder>a</system-reminder>\n<system-reminder>b</system-reminder>\nSí, sigue')],
+    ['a reminder block then a typed block', user([{ type: 'text', text: '<system-reminder>r</system-reminder>' }, { type: 'text', text: 'Sí' }])],
+    ['a block with a reminder then typed text', user([{ type: 'text', text: '<system-reminder>r</system-reminder>\nSí' }])],
+    ['typed text that mentions a tag', user('why does <system-reminder> keep the ask?')],
+  ])('%s clears the ask', (_name, line) => {
+    expect(parse(wrapUp({ recap: 'R', ask: 'Q?' }), line).ask).toBeNull();
+  });
+
+  it.each([
     ['a tool result', user([{ type: 'tool_result', tool_use_id: 't', content: 'ok' }])],
+    ['only injected blocks', user([{ type: 'text', text: '<system-reminder>r</system-reminder>\n<ci-monitor-event>e</ci-monitor-event>' }])],
+    ['an Auto-fix event', user('<ci-monitor-event>e</ci-monitor-event>')],
+    ['a message from another session', user('<cross-session-message name="x">hi</cross-session-message>')],
+    ['local command error', user('<local-command-stderr>e</local-command-stderr>')],
     ['a meta line', user('x', { isMeta: true })],
     ['a sidechain line', user('x', { isSidechain: true })],
     ['a command', user('<command-name>/btw</command-name>')],
