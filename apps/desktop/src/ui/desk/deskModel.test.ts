@@ -11,7 +11,7 @@ const pr = (over: Partial<DeskPr> = {}): DeskPr => ({
 });
 const prState = (prs: DeskPr[], error: string | null = null): PrDeskState => ({ prs, error, checkedAt: null });
 const session = (id: string, over: Partial<SessionSummary> = {}) =>
-  ({ id, cwd: '/x/y', title: `Sesión ${id}`, branch: null, lastActivity: '2026-12-14T00:00:00Z', continuedIn: null, plan: null, ask: null, fromDesktop: false, ...over }) as SessionSummary;
+  ({ id, filePath: `/p/${id}.jsonl`, cwd: '/x/y', title: `Sesión ${id}`, branch: null, lastActivity: '2026-12-14T00:00:00Z', continuedIn: null, plan: null, ask: null, fromDesktop: false, ...over }) as SessionSummary;
 const meetings = (over: Partial<MeetingsState> = {}): MeetingsState => ({ access: 'granted', next: null, leadMinutes: 5, error: null, ...over });
 const meeting = (startIso: string, endIso: string) => ({ id: 'm', title: 'Daily', start: startIso, end: endIso, link: null });
 const input = (over: Partial<DeskInput> = {}): DeskInput => ({

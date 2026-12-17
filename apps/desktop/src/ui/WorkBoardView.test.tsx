@@ -8,7 +8,7 @@ import type { SessionActivity } from './workBoard';
 const NOW = new Date('2026-12-17T12:00:00Z');
 
 const sess = (id: string, over: Partial<SessionSummary> = {}): SessionSummary => ({
-  id, filePath: '/f', cwd: '/x/y', cwdExists: true, repo: 'repo', branch: null, title: `Sesión ${id}`,
+  id, filePath: `/p/${id}.jsonl`, cwd: '/x/y', cwdExists: true, repo: 'repo', branch: null, title: `Sesión ${id}`,
   lastActivity: '2026-12-16T09:00:00Z', messageCount: 1, prNumber: null, prUrl: null, continuedIn: null, context: null,
   isStale: false, plan: null, recap: null, ask: null, fromDesktop: false, ...over,
 });

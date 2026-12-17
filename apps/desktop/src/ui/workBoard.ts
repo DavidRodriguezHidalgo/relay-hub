@@ -60,8 +60,10 @@ export function stepLine(plan: SessionPlan | null): string | null {
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
+/** A desktop session's link back into the Claude app, by its transcript file name. */
 export function claudeLink(session: SessionSummary): string | null {
-  return session.fromDesktop && UUID.test(session.id) ? `claude://claude.ai/epitaxy/local_${session.id}` : null;
+  const id = session.filePath.split('/').pop()?.replace(/\.jsonl$/, '') ?? '';
+  return session.fromDesktop && UUID.test(id) ? `claude://claude.ai/epitaxy/local_${id}` : null;
 }
 
 const STATE_ORDER: (SessionActivity | null)[] = ['needs-you', 'working', 'failed', 'open', null];

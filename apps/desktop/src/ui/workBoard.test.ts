@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { approvalFixture } from './agentFixtures';
 import type { SessionSummary } from '@relay/shared';
-import { agentFixture } from './agentFixtures';
+import { agentFixture, approvalFixture } from './agentFixtures';
 import { BOARD_DAYS, boardState, claudeLink, sessionActivity, stepLine, ticketKey, workBoard } from './workBoard';
 
 const run = (over = {}) => ({ states: {}, external: {}, approvals: [], questions: [], ...over });
@@ -37,7 +36,7 @@ describe('sessionActivity', () => {
 });
 
 const sess = (id: string, over: Partial<SessionSummary> = {}) =>
-  ({ id, cwd: '/x/y', title: `Sesión ${id}`, branch: null, lastActivity: '2026-12-15T09:00:00Z', continuedIn: null, plan: null, ask: null, fromDesktop: false, ...over }) as SessionSummary;
+  ({ id, filePath: `/p/${id}.jsonl`, cwd: '/x/y', title: `Sesión ${id}`, branch: null, lastActivity: '2026-12-15T09:00:00Z', continuedIn: null, plan: null, ask: null, fromDesktop: false, ...over }) as SessionSummary;
 
 describe('boardState', () => {
   it('turns an idle open session that asks you something into needs-you', () => {
@@ -72,6 +71,12 @@ describe('claudeLink', () => {
     expect(claudeLink(sess(id, { fromDesktop: true }))).toBe(`claude://claude.ai/epitaxy/local_${id}`);
     expect(claudeLink(sess(id))).toBeNull();
     expect(claudeLink(sess('../x', { fromDesktop: true }))).toBeNull();
+  });
+
+  it('takes the id from the transcript file name', () => {
+    const other = '1c0e2b7e-9d4a-4f51-8a3b-2f6d0c9e7a11';
+    expect(claudeLink(sess(other, { filePath: `/p/${id}.jsonl`, fromDesktop: true }))).toBe(`claude://claude.ai/epitaxy/local_${id}`);
+    expect(claudeLink(sess(id, { filePath: '/p/notes.jsonl', fromDesktop: true }))).toBeNull();
   });
 });
 
