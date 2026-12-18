@@ -44,3 +44,4 @@ export type { AskPreview, AskRecipient, AskResult, AutofixEntry, AutofixTrigger,
 export { parseChannel } from './prs';
 export { INJECTED_TAGS, splitInjected } from './injected';
 export type { InjectedBlock } from './injected';
+export { claudeSessionLink, mayOpenExternally } from './claude-link';

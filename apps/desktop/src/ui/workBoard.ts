@@ -1,3 +1,4 @@
+import { claudeSessionLink } from '@relay/shared';
 import type { Agent, SessionPlan, SessionSummary } from '@relay/shared';
 import { mySessions } from './officeData';
 import type { RunView } from './useRunState';
@@ -58,12 +59,10 @@ export function stepLine(plan: SessionPlan | null): string | null {
   return `Paso ${stepNumber(plan)} de ${plan.total}${plan.current ? ` · ${plan.current}` : ''}`;
 }
 
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
-
 /** A desktop session's link back into the Claude app, by its transcript file name. */
 export function claudeLink(session: SessionSummary): string | null {
   const id = session.filePath.split('/').pop()?.replace(/\.jsonl$/, '') ?? '';
-  return session.fromDesktop && UUID.test(id) ? `claude://claude.ai/epitaxy/local_${id}` : null;
+  return session.fromDesktop ? claudeSessionLink(id) : null;
 }
 
 const STATE_ORDER: (SessionActivity | null)[] = ['needs-you', 'working', 'failed', 'open', null];

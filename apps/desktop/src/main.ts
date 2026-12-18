@@ -5,7 +5,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { readFile, rm, writeFile } from 'node:fs/promises';
 import { randomUUID } from 'node:crypto';
 import { ipcMain } from 'electron';
-import { IPC } from '@relay/shared';
+import { IPC, mayOpenExternally } from '@relay/shared';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { homedir } from 'node:os';
@@ -74,13 +74,13 @@ beginReporting();
 /** Links leave the app through the system browser; the renderer never navigates away. */
 function keepNavigationInside(win: BrowserWindow): void {
   win.webContents.setWindowOpenHandler(({ url }) => {
-    void shell.openExternal(url);
+    if (mayOpenExternally(url)) void shell.openExternal(url);
     return { action: 'deny' };
   });
   win.webContents.on('will-navigate', (event, url) => {
     if (url !== win.webContents.getURL()) {
       event.preventDefault();
-      void shell.openExternal(url);
+      if (mayOpenExternally(url)) void shell.openExternal(url);
     }
   });
 }

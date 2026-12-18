@@ -122,7 +122,7 @@ On the desk, a session with an `ask` and nothing else running glows amber (`wait
 
 - The monitors show the first 6 sessions in that order, as they do today.
 - What is written on a monitor is the ticket key when there is one, else the title.
-- The accessible label of a monitor reads `<title>: <state>, paso <done+1> de <total>`.
+- The accessible label of a monitor reads `<title>: <state>, paso <n> de <total>`. `n` is `done+1` while a step is in progress, else `done`: with no step in progress it names the last step done, not one nobody has started.
   - The step part is left out when there is no plan.
   - When every step is done it reads «plan terminado».
 
@@ -134,13 +134,13 @@ One card per session, in the order above. A card shows:
   - the ticket key;
   - the title;
   - `#<prNumber>`, linking to `prUrl`.
-- **Line 2, when there is a plan:** «Paso 3 de 5 · <current step>», or «Plan terminado».
+- **Line 2, when there is a plan:** «Paso 3 de 5 · <current step>», numbered as on the desk, or «Plan terminado».
 - **Line 3, when there is an `ask` and the session needs the user:** the ask, in amber.
 - **Line 4, otherwise:** the recap, clamped to 2 lines, with the full text in the title tooltip.
 - **On the right:** the last-activity time, as the session list shows it today.
 
 Actions:
-- **«Abrir en Claude»** opens `claude://claude.ai/epitaxy/local_<sessionId>` through Electron's `shell.openExternal`. It is shown only when `fromDesktop` is true.
+- **«Abrir en Claude»** opens `claude://claude.ai/epitaxy/local_<id>`, where `<id>` is the transcript file name, through Electron's `shell.openExternal`. It is shown only when `fromDesktop` is true.
 - **Clicking the card** elsewhere opens Relay's conversation screen, as today.
 
 With no session in the last 7 days, the board reads «Nada en los últimos 7 días».
@@ -153,7 +153,7 @@ The board replaces `SessionList` in both places it appears today, the desk's ses
 - No new dependency.
 - No test reads the real `~/.claude`. Parser tests use fixture lines.
 - Never read or write `~/Library/Application Support`.
-- The deep-link scheme is the Claude app's own. Only Relay's main process opens it, and only for an id taken from a transcript file name.
+- The deep-link scheme is the Claude app's own. Only Relay's main process opens it, and only for an id taken from a transcript file name. It refuses any `claude:` link that is not a session link with a UUID.
 
 ## Left to the builder
 
