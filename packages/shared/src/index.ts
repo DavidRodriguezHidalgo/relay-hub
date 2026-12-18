@@ -1,5 +1,5 @@
 export type { Invocable } from './commands';
-export type { SessionSummary } from './session';
+export type { SessionPlan, SessionSummary } from './session';
 export type { TranscriptBlock, TranscriptEntry } from './transcript';
 export { IPC, MAIN_CHANNELS, PUSH_CHANNELS } from './ipc';
 export type { DiskSpace, RelayApi } from './ipc';
@@ -42,3 +42,6 @@ export { agentOnPr } from './agents';
 export type { IssuesState, JiraIssue, JiraIssueDetail } from './jira';
 export type { AskPreview, AskRecipient, AskResult, AutofixEntry, AutofixTrigger, DeskPr, PrDeskState, PrRequest, PrReview, PrReviewAlert, PrReviewer, PrThread } from './prs';
 export { parseChannel } from './prs';
+export { INJECTED_TAGS, splitInjected } from './injected';
+export type { InjectedBlock } from './injected';
+export { claudeSessionLink, mayOpenExternally } from './claude-link';

@@ -566,7 +566,7 @@ export const createDeskScene: CreateDeskScene = async (canvas) => {
           g.fillRect(0, 0, w, 44);
           g.fillStyle = '#ffffff';
           g.font = `bold 21px ${SANS}`;
-          g.fillText(wrap(g, item.label, w - 20, 1).join(''), 10, 30);
+          g.fillText(wrap(g, item.short ?? item.label, w - 20, 1).join(''), 10, 30);
           g.fillStyle = '#4a4380';
           for (let line = 0; line < 7; line++) g.fillRect(12, 64 + line * 26, 24 + ((line * 37 + i * 53) % Math.max(24, w - 60)), 8);
         });

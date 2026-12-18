@@ -1,5 +1,12 @@
 import type { ModelInEffect } from './model-in-effect';
 import type { ContextUse } from './context';
+/** Progress through a session's step list. */
+export interface SessionPlan {
+  done: number;
+  total: number;
+  current: string | null;
+}
+
 /** One Claude Code session as shown in the session list. */
 export interface SessionSummary {
   id: string;
@@ -23,4 +30,12 @@ export interface SessionSummary {
   /** The model this session runs on, and how that is known; absent until the engine works it out. */
   model?: ModelInEffect | null;
   isStale: boolean;
+  /** Null: no step list, or an empty one. */
+  plan: SessionPlan | null;
+  /** The recap of the last wrap_up. */
+  recap: string | null;
+  /** The question of the last wrap_up, unless a typed message came after it. */
+  ask: string | null;
+  /** Some entry comes from the Claude desktop app. */
+  fromDesktop: boolean;
 }

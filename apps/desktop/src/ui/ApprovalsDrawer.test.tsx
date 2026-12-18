@@ -8,6 +8,10 @@ const s = (id: string, title: string): SessionSummary => ({
   id, filePath: '/f', cwd: '/c', cwdExists: true, repo: 'repo', branch: 'main', title,
   lastActivity: '2026-09-20T00:00:00.000Z', messageCount: 1, prNumber: null, prUrl: null, continuedIn: null, context: null,
   isStale: false,
+  plan: null,
+  recap: null,
+  ask: null,
+  fromDesktop: false,
 });
 const ap = (id: string, sessionId: string, summary: string): PendingApproval => ({
   id, sessionId, toolName: 'Bash', input: { command: summary }, summary, reason: 'destructive-git', cwd: '/c',

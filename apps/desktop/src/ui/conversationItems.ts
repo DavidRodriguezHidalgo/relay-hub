@@ -1,4 +1,4 @@
-import { REPLY_TOOL, type LiveEntry, type TranscriptBlock, type TranscriptEntry } from '@relay/shared';
+import { REPLY_TOOL, splitInjected, type LiveEntry, type TranscriptBlock, type TranscriptEntry } from '@relay/shared';
 
 /** A file entry, or a live one that also knows who caused it. */
 export type ViewEntry = TranscriptEntry & { origin?: LiveEntry['origin']; notice?: string };
@@ -154,14 +154,10 @@ const BLOCKS: Record<string, (block: string, body: string) => AppNotice> = {
     const out = [tag(b, 'bash-stdout'), tag(b, 'bash-stderr')].filter(Boolean).join('\n');
     return { icon: '$', text: unescape(tag(b, 'bash-input')), detail: out ? unescape(out) : undefined };
   },
+  'local-command-stdout': (_, body) => ({ icon: '$', text: 'Salida de un comando', detail: unescape(body.trim()) || undefined }),
+  'local-command-stderr': (_, body) => ({ icon: '$', text: 'Error de un comando', detail: unescape(body.trim()) || undefined }),
+  'local-command-caveat': (_, body) => ({ icon: 'ℹ️', text: 'Aviso del sistema', detail: body.trim() || undefined }),
   'command-name': (b) => ({ icon: '/', text: [tag(b, 'command-name') || `/${tag(b, 'command-message')}`, tag(b, 'command-args')].filter(Boolean).join(' ') }),
-};
-
-/** Tags that belong to the block before them: a command's message and arguments, a shell command's output. */
-const TRAILING: Record<string, string[]> = {
-  'command-name': ['command-message', 'command-args'],
-  'command-message': ['command-name', 'command-args'],
-  'bash-input': ['bash-stdout', 'bash-stderr'],
 };
 
 /**
@@ -170,33 +166,8 @@ const TRAILING: Record<string, string[]> = {
  * from another session…), each as a one-line notice with what it carries to open, and the text after them.
  */
 export function appParts(text: string): { notices: AppNotice[]; rest: string } {
-  const notices: AppNotice[] = [];
-  let rest = text.trim();
-  for (;;) {
-    const open = rest.match(/^<([a-z][a-z-]*)(?:\s[^>]*)?>/);
-    const name = open?.[1];
-    const kind = name === 'command-message' ? 'command-name' : name;
-    if (!open || !kind || !BLOCKS[kind]) break;
-    let end = rest.indexOf(`</${name}>`);
-    if (end < 0) end = rest.length;
-    else end += name!.length + 3;
-    // a block's own trailing tags, such as a command's arguments, belong to it
-    for (let more = true; more; ) {
-      more = false;
-      for (const next of TRAILING[name!] ?? []) {
-        const after = rest.slice(end).match(new RegExp(`^\\s*<${next}>[\\s\\S]*?</${next}>`));
-        if (after) {
-          end += after[0].length;
-          more = true;
-        }
-      }
-    }
-    const block = rest.slice(0, end);
-    const body = block.slice(open[0].length).replace(new RegExp(`</${name}>[\\s\\S]*$`), '');
-    notices.push(BLOCKS[kind]!(block, body));
-    rest = rest.slice(end).trim();
-  }
-  return { notices, rest };
+  const { blocks, rest } = splitInjected(text);
+  return { notices: blocks.map(({ name, block, body }) => BLOCKS[name === 'command-message' ? 'command-name' : name]!(block, body)), rest };
 }
 
 /** Flattens entries into what to draw: text, one-line actions paired with their result, and notices. */

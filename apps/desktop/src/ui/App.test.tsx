@@ -8,8 +8,8 @@ import { ownPrFixture, previewFixture } from './prFixtures';
 
 const s = (over: Partial<SessionSummary>): SessionSummary => ({
   id: 'x', filePath: '/f', cwd: '/c', cwdExists: true, repo: 'repo', branch: 'main', title: 'T',
-  lastActivity: '2026-09-20T00:00:00.000Z', messageCount: 1, prNumber: null, prUrl: null, continuedIn: null,
-  context: null, isStale: false, ...over,
+  lastActivity: new Date(Date.now() - 86_400_000).toISOString(), messageCount: 1, prNumber: null, prUrl: null, continuedIn: null,
+  context: null, isStale: false, plan: null, recap: null, ask: null, fromDesktop: false, ...over,
 });
 
 describe('App', () => {

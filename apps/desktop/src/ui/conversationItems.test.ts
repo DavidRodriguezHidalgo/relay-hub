@@ -171,6 +171,17 @@ describe('conversationItems', () => {
     ]);
   });
 
+  it('shows a local command\'s output and error as notices', () => {
+    const items = conversationItems([
+      entry('user', [{ kind: 'text', text: '<local-command-stdout>Set model to x</local-command-stdout>' }]),
+      entry('user', [{ kind: 'text', text: '<local-command-stderr>a &lt; b</local-command-stderr>' }]),
+    ]);
+    expect(items).toEqual([
+      expect.objectContaining({ kind: 'notice', text: 'Salida de un comando', detail: 'Set model to x' }),
+      expect.objectContaining({ kind: 'notice', text: 'Error de un comando', detail: 'a < b' }),
+    ]);
+  });
+
   it('names every situation an Auto-fix event reports, and keeps what conflicts say', () => {
     const event = [
       '<ci-monitor-event>x is watching a/b PR #7 and reports.',

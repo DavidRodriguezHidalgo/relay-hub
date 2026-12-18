@@ -1,9 +1,9 @@
 import { clockTime } from '@relay/shared';
 import type { Agent, AgentWait, DeskPr, DiskSpace, MeetingsState, PendingApproval, PrDeskState, SessionSummary } from '@relay/shared';
 import { AGENT_STATE, agentCiFailed } from '../agentStates';
-import { cleanupLabel, sessionApprovals, mySessions } from '../officeData';
+import { cleanupLabel, sessionApprovals } from '../officeData';
 import { roomState } from '../roomState';
-import { SESSION_ACTIVITY, type SessionActivity } from '../SessionList';
+import { SESSION_ACTIVITY, type SessionActivity, stepNumber, workBoard } from '../workBoard';
 
 export type Glow = 'waits' | 'failed' | 'running' | 'working' | 'review' | 'done' | 'idle' | 'warning';
 export type SkyPhase = 'day' | 'dusk' | 'night';
@@ -90,18 +90,16 @@ export function deskModel(input: DeskInput): DeskModel {
     CAPACITY.prs,
   );
 
-  const sessions = ranked(
-    [...mySessions(input.sessions, agents)]
-      .sort((a, b) => newestFirst(a.lastActivity, b.lastActivity))
-      .map((s) => {
-        const activity = activityOf(s.id);
-        return {
-          id: s.id, label: activity ? `${s.title}: ${SESSION_ACTIVITY[activity]}` : s.title,
-          glow: activity ? SESSION_GLOW[activity] : 'idle', ciRed: false, focused: s.id === focusedId,
-        };
-      }),
-    CAPACITY.sessions,
-  );
+  const board = workBoard(input.sessions, agents, activityOf, now).map(({ session: s, state, ticket }) => {
+    const plan = s.plan;
+    const parts = [state && SESSION_ACTIVITY[state], plan && (plan.done === plan.total ? 'plan terminado' : `paso ${stepNumber(plan)} de ${plan.total}`)];
+    const detail = parts.filter(Boolean).join(', ');
+    return {
+      id: s.id, label: detail ? `${s.title}: ${detail}` : s.title, short: ticket ?? s.title,
+      glow: state ? SESSION_GLOW[state] : 'idle', ciRed: false, focused: s.id === focusedId,
+    };
+  });
+  const sessions = { shown: board.slice(0, CAPACITY.sessions), more: Math.max(0, board.length - CAPACITY.sessions) };
 
   const count = waits.length + sessionApprovals(input.approvals, waits).length;
 

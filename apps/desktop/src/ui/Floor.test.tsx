@@ -6,10 +6,16 @@ import { Floor } from './Floor';
 import { ownPrFixture } from './prFixtures';
 import { agentFixture, approvalFixture } from './agentFixtures';
 
+const daysAgo = (n: number) => new Date(Date.now() - n * 86_400_000).toISOString();
+
 const session: SessionSummary = {
   id: 'a', filePath: '/f', cwd: '/c', cwdExists: true, repo: 'repo', branch: 'main', title: 'Alpha',
-  lastActivity: '2026-09-20T00:00:00.000Z', messageCount: 1, prNumber: null, prUrl: null, continuedIn: null, context: null,
+  lastActivity: daysAgo(1), messageCount: 1, prNumber: null, prUrl: null, continuedIn: null, context: null,
   isStale: false,
+  plan: null,
+  recap: null,
+  ask: null,
+  fromDesktop: false,
 };
 const approval: PendingApproval = {
   id: '1', sessionId: 'a', toolName: 'Bash', input: { command: 'git push -f' }, summary: 'git push -f', reason: 'destructive-git', cwd: '/c',
@@ -52,14 +58,14 @@ describe('Floor', () => {
   it('says which sessions are working, wait on a permission, or are open elsewhere', () => {
     const activity = { a: 'working', b: 'needs-you', c: 'open' } as const;
     renderFloor({
-      sessions: ['a', 'b', 'c', 'd'].map((id, n) => ({ ...session, id, title: id.toUpperCase(), lastActivity: `2026-09-2${n}T00:00:00.000Z` })),
+      sessions: ['a', 'b', 'c', 'd'].map((id, n) => ({ ...session, id, title: id.toUpperCase(), lastActivity: daysAgo(4 - n) })),
       activityOf: (id) => activity[id as keyof typeof activity] ?? null,
     });
     const list = screen.getByRole('region', { name: 'Sesiones' });
-    expect(within(list).getByRole('button', { name: /^A/ })).toHaveTextContent('Trabajando');
-    expect(within(list).getByRole('button', { name: /^B/ })).toHaveTextContent('Te espera');
-    expect(within(list).getByRole('button', { name: /^C/ })).toHaveTextContent('Abierta, parada');
-    expect(within(list).getByRole('button', { name: /^D/ })).not.toHaveTextContent(/Trabajando|Te espera|Abierta|Falló/);
+    expect(within(list).getByRole('button', { name: /A$/ })).toHaveTextContent('Trabajando');
+    expect(within(list).getByRole('button', { name: /B$/ })).toHaveTextContent('Te espera');
+    expect(within(list).getByRole('button', { name: /C$/ })).toHaveTextContent('Abierta, parada');
+    expect(within(list).getByRole('button', { name: /D$/ })).not.toHaveTextContent(/Trabajando|Te espera|Abierta|Falló/);
   });
 
   it('lists your own sessions newest first, without agents\' sessions, ones continued elsewhere or ones in dot-folders', async () => {
@@ -69,11 +75,11 @@ describe('Floor', () => {
       onSelectSession,
       agents: [agentFixture({ sessionId: 'ag' })],
       sessions: [
-        at('old', 'Vieja', '2026-09-01T00:00:00.000Z'),
-        at('new', 'Nueva', '2026-09-10T00:00:00.000Z'),
-        at('ag', 'Del agente', '2026-09-11T00:00:00.000Z'),
-        at('moved', 'Seguida en otra', '2026-09-12T00:00:00.000Z', { continuedIn: 'new' }),
-        at('mem', 'De claude-mem', '2026-09-13T00:00:00.000Z', { cwd: '/home/me/.claude-mem/observer-sessions' }),
+        at('old', 'Vieja', daysAgo(6)),
+        at('new', 'Nueva', daysAgo(5)),
+        at('ag', 'Del agente', daysAgo(4)),
+        at('moved', 'Seguida en otra', daysAgo(3), { continuedIn: 'new' }),
+        at('mem', 'De claude-mem', daysAgo(2), { cwd: '/home/me/.claude-mem/observer-sessions' }),
       ],
     });
     const list = screen.getByRole('region', { name: 'Sesiones' });

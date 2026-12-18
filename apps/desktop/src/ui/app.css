@@ -185,14 +185,20 @@
   .issue-picker__title { @apply min-w-0 flex-1 truncate; }
   .issue-picker__status { @apply text-[11px] text-muted; }
   .issue-picker__note, .question__other { @apply flex flex-col gap-1 text-[12px] text-muted; }
-  .session-list { @apply m-0 flex list-none flex-col p-0; }
-  .session-list__item { @apply flex w-full flex-col items-start gap-0.5 rounded-md bg-transparent px-2 py-1.5 text-left hover:bg-surface-2; }
-  .session-list__title { @apply w-full truncate text-fg; }
-  .session-list__meta { @apply text-[11px] text-muted; }
-  .session-list__state { @apply m-0 text-[11px] font-semibold text-muted; }
-  .session-list__state--working { @apply text-success; }
-  .session-list__state--needs-you { @apply text-accent-fg; }
-  .session-list__state--failed { @apply text-danger; }
+  .work-board { @apply m-0 flex list-none flex-col gap-1 p-0; }
+  .work-board__card { @apply grid grid-cols-[minmax(0,1fr)_auto] rounded-md border border-solid border-line hover:bg-surface-2; }
+  .work-board__main { @apply flex w-full flex-col items-start gap-0.5 rounded-md border-0 bg-transparent py-1.5 pl-2 pr-2 text-left min-w-0; }
+  .work-board__head { @apply flex w-full min-w-0 items-baseline gap-2; }
+  .work-board__ticket { @apply shrink-0 font-mono text-[11px] text-muted; }
+  .work-board__aside { @apply flex items-baseline gap-2 whitespace-nowrap pr-2 pt-1.5 text-[11px] text-muted; }
+  .work-board__open { @apply col-span-2 block justify-self-start px-2 pb-1.5 text-[11px]; }
+  .work-board__title { @apply min-w-0 truncate text-fg; }
+  .work-board__meta { @apply text-[11px] text-muted; }
+  .work-board__text { @apply line-clamp-2 text-[11px] text-fg; }
+  .work-board__state { @apply m-0 text-[11px] font-semibold text-muted; }
+  .work-board__state--working { @apply text-success; }
+  .work-board__state--needs-you { @apply text-accent-fg; }
+  .work-board__state--failed { @apply text-danger; }
   .conversation { @apply flex min-h-0 flex-1 flex-col; }
   .conversation__head { @apply flex shrink-0 flex-wrap items-center gap-x-3 gap-y-1 border-b border-line px-4 pb-2; }
   .conversation__head .error { @apply m-0 basis-full; }

@@ -13,7 +13,8 @@ The app's interface is in Spanish; this README uses its labels as they appear on
 The window opens on a desk in a neon apartment, with rain on the window, and each object on it is
 a thing of your day: the calendar is your next meeting, the folders are your pull requests, each
 small robot on a lit pad is an agent, the empty pad with a **＋** launches a new one, the monitors
-are your own Claude Code sessions, and the tray is the inbox of questions and permissions waiting
+are the first six cards of your work board, each showing its ticket key, or its title when it has
+none, and the tray is the inbox of questions and permissions waiting
 on you. An object's light is its state: amber needs you, red failed, blue is working, green is
 done. On a pull request's folder, a slow amber blink is CI still running. Click an object, or reach
 it with the keyboard, to open its panel beside the desk; a robot or a monitor opens its
@@ -44,11 +45,19 @@ whose CI it fixes, or a brief — and what it is doing: starting, working, needs
 the agent's conversation, which takes the whole window until **← Oficina** brings you back. The **＋** seat lists your open Jira issues
 to launch a new one, or lets you write a brief and launch an agent without an issue. See [How agents work](#how-agents-work).
 
-**Sesiones** lists your own Claude Code sessions, newest first: the last 30 that are not an agent's
-and were not continued in another. Clicking one opens its conversation the same way, read again whenever
-its file changes, and you can write to it from there, except while the Claude app or a terminal has it
-open: the screen says so, since two processes driving one session would overwrite each other. Sessions
-in dot-folders, such as the ones claude-mem runs, are left out of the list.
+**Sesiones** is your work board: a card for each of your own Claude Code sessions with activity in the
+last 7 days, among the last 30 that are not an agent's, were not continued in another, and are not in a
+dot-folder such as the ones claude-mem runs. Sessions that need you come first, then those working,
+those that failed, and the rest, newest first within each. A session needs you while it waits on a
+permission or an answer, or when its last end-of-turn box asked you something you have not replied to
+and the Claude app or a terminal still has it open. Each card shows its state, the ticket key from its
+title or branch, its title, its PR and when it was last active. Below that come the step its plan is on
+(«Paso 3 de 5 · …», or «Plan terminado») and then either the question waiting on you, in amber, or the
+recap from its last end-of-turn box. **Abrir en Claude** opens a session that was started in the Claude
+app back in the app. Clicking a card opens its conversation the same way, read again whenever its file
+changes, and you can write to it from there, except while the Claude app or a terminal has it open: the
+screen says so, since two processes driving one session would overwrite each other. With nothing in the
+last 7 days, the board says «Nada en los últimos 7 días».
 
 Relay also lives in the menu bar, with the time and title of your next meeting beside its icon.
 Closing the window does not quit it, so reminders still arrive.
